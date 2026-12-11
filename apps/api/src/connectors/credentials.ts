@@ -300,6 +300,15 @@ export function connectionSignedIn(
   );
 }
 
+/**
+ * Can the gateway call through this Composio account now? Its rule
+ * (`connectorUsable`, gateway.ts): a recorded Composio account, or a toolkit
+ * that needs none. A started sign-in that was never recorded is not signed in.
+ */
+export function composioAccountSignedIn(metadata: Record<string, unknown> | null | undefined): boolean {
+  return connectionSignedIn(metadata ?? null, false);
+}
+
 /** Which of these accounts hold a credential row. One query. */
 export async function connectionIdsWithCredentials(
   connectionIds: readonly string[],

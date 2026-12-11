@@ -33,6 +33,7 @@ import { connectorAttachmentStore } from './attachments';
 import { notifyConnectorSession } from './notify-session';
 import { type AdminConnector, type Connection, emptyWorkspaceConnectionSlot } from '@kortix/sdk';
 import {
+  composioAccountSignedIn,
   connectionIdsWithCredentials,
   connectionSignedIn,
   defaultConnectionIdForConnector,
@@ -353,16 +354,22 @@ export const dbConnectorRouterDeps: ConnectorRouterDeps = {
           views.map((item) => item.view),
         )
       : null;
+    // A Composio account is signed in only once its Composio account is
+    // recorded (or the toolkit needs none): the gateway answers needs_auth for
+    // every call through any other one, so it is never listed as connected.
+    const signedIn = (connection: (typeof entitled)[number]) =>
+      connection.connected !== false &&
+      (connectorRow?.providerType !== 'composio' || composioAccountSignedIn(connection.metadata));
     return views
       .filter((item) => item.view !== slot)
       // A call runs as the first connected account: those lead, in resolution order.
-      .sort((a, b) => Number(b.connection.connected !== false) - Number(a.connection.connected !== false))
+      .sort((a, b) => Number(signedIn(b.connection)) - Number(signedIn(a.connection)))
       .map(({ connection }) => ({
         connection_id: connection.connectionId,
         label: connection.label,
         owner_type: connection.ownerType,
         is_default: connection.isDefault,
-        status: connection.connected === false ? ('sign_in_not_finished' as const) : ('connected' as const),
+        status: signedIn(connection) ? ('connected' as const) : ('sign_in_not_finished' as const),
         connected_as: connectedAsOf(connection.metadata),
         credential_rejected_at: credentialRejectedAt(connection.metadata),
       }));
@@ -819,7 +826,9 @@ async function connectorAgentReach(
       connection_id: row.connectionId,
       label: row.label,
       is_default: row.isDefault,
-      connected: await connectorConnectionIsConnected({ connector, connection: { ...row, metadata: row.metadata ?? {} } }),
+      connected:
+        (connector.providerType !== 'composio' || composioAccountSignedIn(row.metadata)) &&
+        (await connectorConnectionIsConnected({ connector, connection: { ...row, metadata: row.metadata ?? {} } })),
       shared_with_everyone: everyone,
       // A deleted agent's grant names nobody: it stays a grant, under no name.
       allowed_agents: everyone ? [] : agentGrants.flatMap((grant) => agentNameOf.get(grant.principalId) ?? []).sort(),
