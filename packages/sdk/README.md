@@ -1566,6 +1566,126 @@ refused block again by itself) and `quota_exceeded` (403, the storage behind
 Kortix is at capacity). React: `useDriveUsage(driveId)` and
 `useAccountStorageUsage(accountId)` from `@kortix/sdk/react`.
 
+### Files sharing and suggestions
+
+A Files path has three levels: read, write and manage. To change who has
+access, you need manage on the path.
+
+- A Files folder can be shared with agents only (`shared_drives` on). A
+  person reaches it through an agent they may use.
+- With `path_access` on, Files also shows the workspace config (`/Agents`,
+  `/Skills`, `/Config`). A config path can be shared with a person
+  (`user`), a team (`group`) or an `agent`. People and teams are accepted
+  on config paths only, until the API accepts them on Files folders.
+- The `project` principal is deprecated. The API has not returned or
+  accepted it since 2026-11-03.
+
+```ts
+import {
+  getFolderAccess, shareFolder, unshareFolder, uploadDriveFile,
+  driveAccessRefusal, driveWriteHeld,
+} from "@kortix/sdk";
+
+const view = await getFolderAccess(driveId, "/Agents/writer.yaml");
+// view.grants: principalType "user" | "group" | "agent", principalId, label, level
+// view.generalAccess: the role rule of a config path ({ action, level, others: "read" }); undefined on a Files folder
+
+try {
+  await shareFolder(driveId, { path: "/Agents/writer.yaml", principalType: "user", principalId: userId, level: "write" });
+} catch (err) {
+  const refusal = driveAccessRefusal(err); // null when it is not a sharing refusal
+  if (refusal?.code === "principal_not_accepted") {
+    // a person or a team on a Files folder, or on any path while path_access is off
+  }
+}
+
+try {
+  await uploadDriveFile(driveId, "/Agents/writer.yaml", file);
+} catch (err) {
+  const held = driveWriteHeld(err); // the write became a suggestion: nothing was saved
+  if (held) console.log(held.message, held.change_request.number, held.reason?.code);
+}
+```
+
+- `DRIVE_ACCESS_REFUSAL_CODES` lists every code. The API sends two
+  refusals without a code, so the SDK names them:
+  - `level_insufficient` (403): the caller has less than write to write.
+    An API before 2026-12-11 also sends a manage refusal without a code.
+  - `principal_not_accepted` (400): see the example above.
+
+  The other codes come from the API:
+  - `share_needs_manage` (403): sharing, stopping a share, or moving or
+    deleting a shared folder needs manage there;
+  - `session_cannot_share`, `key_scope_insufficient` (403);
+  - `grantee_not_in_workspace`, `config_path_follows_agent` (400);
+  - `project_folder_not_shareable` (400, or 409 on a move);
+  - `agent_view_follows_release`, `files_reserved_name_taken` (409; its
+    `folders` names them), `files_move_crosses_config` (409);
+  - `config_tree_folder_needs_file`, `config_tree_block_upload` (400).
+
+  `shareFolder` and `unshareFolder` raise no app-wide error. The caller
+  shows the refusal.
+- **A held write is a suggestion, not a save.** Sometimes a save, a move
+  or a delete in the config tree needs a level the writer does not have.
+  The API then holds it as a change request (HTTP 202). `uploadDriveFile`,
+  `moveDriveFile` and `deleteDriveFile` reject that answer with an
+  `ApiError` (`status` 202, `code` `drive_write_held`). Read it with
+  `driveWriteHeld(err)`, which returns a `ConfigChangeHeld` (`change_request`,
+  `message`, `reason`). Never show a held write as saved.
+- **Suggestions** are the held config changes. There are two kinds:
+  - a person's suggestion (`path_access` on, one open per person);
+  - an agent session's held change.
+
+  Each is a change request, read with `heldConfigChangeOf(cr)`:
+  - `from`: `person` or `session`;
+  - `author`, `reason`, `detail`;
+  - `revision`: a person's suggestion only;
+  - `requires`: the level each changed path needs.
+
+```ts
+import { configSuggestionRefusal } from "@kortix/sdk";
+
+const changeRequests = kortix.workspace(workspaceId).changeRequests;
+const { suggestions, next_cursor } = await changeRequests.suggestions(); // open ones; { status, from, path, limit, cursor }
+const { change_request, held } = suggestions[0];
+const files = await changeRequests.diff(change_request.cr_id); // its files and patch
+try {
+  await changeRequests.merge(change_request.cr_id, { expected_revision: held.revision }); // accept
+} catch (err) {
+  const refusal = configSuggestionRefusal(err);
+  if (refusal?.code === "config_level_insufficient") {
+    // accepting needs write (manage where its change needs manage) on every path it changes
+  }
+}
+await changeRequests.close(change_request.cr_id); // reject
+```
+
+- `listConfigSuggestions(workspaceId, { status, from, path, limit, cursor })`
+  reads one page of suggestions. The API filters them before it cuts the
+  page: `from` is `person` or `session` (default: both), and `path` is a
+  Files tree path (`/Agents/writer.yaml`, `/Skills/triage`, `/Config`). A
+  `path` matches only open suggestions, because a merged or closed one
+  keeps no held files. `listChangeRequests` takes the same filters as
+  `held` (`person`, `session`, `any`) and `path`.
+- A suggestion's `held.reason` and a held write's `reason.code`
+  (`CONFIG_HOLD_REASON_CODES`): `config_level_insufficient` (a level below
+  the change's need), `removal_needs_manage` (the change removes what
+  another person, team or agent holds a grant on: AD37), `automerge` (an
+  agent may not save it alone), or another check's code.
+- `CONFIG_SUGGESTION_REFUSAL_CODES` lists every code:
+  - `config_level_insufficient`, `removal_needs_manage` (403; `action`
+    names the workspace action the caller is missing);
+  - `CR_HELD_NEEDS_PERSON` (403: a session, a service account or a bot key
+    never accepts one);
+  - `suggestion_changed` (409, `revision`: read it again);
+  - `MERGE_CONFLICT` (409, `conflicts`);
+  - `CR_HELD_MERGE_BUSY`, `CR_HELD_FILES_GONE`, `CR_HELD_BASE_UNAVAILABLE`
+    (409).
+- React: `useConfigSuggestions(workspaceId, options)` sits under
+  `changeRequestsKey`. Every `useChangeRequests` mutation refreshes it.
+  An accept (`merge`) also refreshes every read of the workspace and the
+  Files queries. After `driveWriteHeld`, invalidate `changeRequestsKey`.
+
 ## Entry points
 
 **There are nine stable entries, plus one internal.** Everything framework-free
@@ -2108,7 +2228,8 @@ await config.revert(versions[0].id, { message: 'Undo the rename' });
   nothing, a held change the change requests only. A failed write
   refreshes every read too (a 503 may have landed) and is never retried;
   a write without a workspace id rejects and sends nothing. A merge in
-  `useChangeRequests` refreshes every read of the workspace.
+  `useChangeRequests` refreshes every read of the workspace and Files.
+  Suggestions: see Files sharing and suggestions.
   `useConfigVersion(workspaceId, versionId)` reads one version.
 - The git export: every version becomes a commit in the workspace's
   repository. `getConfigExport` (or `config.export()`) reads what it did

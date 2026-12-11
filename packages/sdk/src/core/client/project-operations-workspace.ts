@@ -49,8 +49,16 @@ export function bindProjectOperationsWorkspace(projectId: string) {
       mergePreview: (crId: string) => P.getChangeRequestMergePreview(projectId, crId),
       open: (...a: DropFirst<Parameters<typeof P.openChangeRequest>>) =>
         P.openChangeRequest(projectId, ...a),
+      /** Accept a suggestion (a held config change) or merge any other request. */
       merge: (...a: DropFirst<Parameters<typeof P.mergeChangeRequest>>) =>
         P.mergeChangeRequest(projectId, ...a),
+      /**
+       * One page of the suggestions: the held config changes among the change
+       * requests, open ones by default. Accept one with `merge(crId, {
+       * expected_revision })`, reject it with `close(crId)`.
+       */
+      suggestions: (options?: Parameters<typeof P.listConfigSuggestions>[1]) =>
+        P.listConfigSuggestions(projectId, options),
       /** Undo a merged request with one new commit on its base branch. */
       revert: (...a: DropFirst<Parameters<typeof P.revertChangeRequest>>) =>
         P.revertChangeRequest(projectId, ...a),

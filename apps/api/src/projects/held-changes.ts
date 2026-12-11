@@ -85,9 +85,20 @@ import { and, asc, desc, eq, inArray, isNull, ne, sql, type SQL } from 'drizzle-
 import { createHash } from 'node:crypto';
 import { config } from '../config';
 import { resolveFeatureFlag } from '../feature-flags/registry';
+import { pathWithinFolder } from '../drives/folders';
 import { DriveStorageError, statVolumeFile } from '../drives/volumes';
 import { PROJECT_ACTIONS } from '../iam/actions';
-import { joinRequirements, loadSuggestionAccepter, readRequirements, refusalActionOf, requirementShortfall, treeWriteAction, type SuggestionRequirements } from '../iam/path-access';
+import {
+  isConfigTreePath,
+  joinRequirements,
+  loadSuggestionAccepter,
+  readRequirements,
+  refusalActionOf,
+  requirementShortfall,
+  treePath,
+  treeWriteAction,
+  type SuggestionRequirements,
+} from '../iam/path-access';
 import { authorize } from '../iam/authorize';
 import type { Actor } from '../iam/actor';
 import { buildDenialError } from '../iam/denial-message';
@@ -100,6 +111,7 @@ import {
   HELD_HEAD_REF_PREFIX,
   HELD_MERGE_KEY,
   OPENED_BY_SESSION_KEY,
+  PERSON_HELD_HEAD_REF,
   insertChangeRequest,
   isHeldChangeRequest,
   recordChangeRequestMerge,
@@ -215,13 +227,8 @@ export function heldHeadRef(sessionId: string): string {
  */
 export type HeldKey = { session: string } | { person: string };
 
-/**
- * The `head_ref` of a person's suggestion: no id in it. A read view takes
- * each UUID in a ref for a session (`projectReadView.refsVisible`), so a
- * person's id there would hide the request from its own author; the person
- * is `created_by`, and no session is named.
- */
-export const PERSON_HELD_HEAD_REF = `${HELD_HEAD_REF_PREFIX}person`;
+/** The `head_ref` of a person's suggestion (change-requests.ts, where the list filters by it). */
+export { PERSON_HELD_HEAD_REF };
 
 /** The `head_ref` of the held change of `key`: `held:<session_id>`, or `held:person` (its person is `created_by`). */
 export function heldKeyRef(key: HeldKey): string {
@@ -360,6 +367,35 @@ export async function heldChangeHolds(projectId: string, key: HeldKey | string |
     .where(and(eq(changeRequests.projectId, projectId), ...heldKeyWhere(keyOf(key)), eq(changeRequests.status, 'open'), inArray(configHeldFiles.path, named)))
     .limit(1);
   return rows.length > 0;
+}
+
+/**
+ * `raw` as a Files config tree path the change request list filters by
+ * (`?path=`): `/Agents`, `/Skills`, `/Config` or a path below one, with no
+ * empty, `.` or `..` segment and no trailing slash. Null for anything else.
+ */
+export function suggestionTreePath(raw: string): string | null {
+  if (!raw.startsWith('/') || raw.endsWith('/')) return null;
+  if (raw.slice(1).split('/').some((segment) => segment === '' || segment === '.' || segment === '..')) return null;
+  return isConfigTreePath(raw) ? raw : null;
+}
+
+/**
+ * The held change requests of `projectId` that change Files tree path `tree`
+ * or a path below it: one of their held files shows at `tree` or below it in
+ * the Files tree (`treePath`, the root manifest at `root`). One query of the
+ * held files' paths, never their bytes. A merged or closed request keeps no
+ * held files, so only an open one matches.
+ */
+export async function heldChangesAtTreePath(projectId: string, tree: string, root: string): Promise<string[]> {
+  const rows = await db
+    .select({ crId: configHeldFiles.crId, path: configHeldFiles.path })
+    .from(configHeldFiles)
+    .innerJoin(changeRequests, eq(changeRequests.crId, configHeldFiles.crId))
+    .where(eq(changeRequests.projectId, projectId));
+  const ids = new Set<string>();
+  for (const row of rows) if (pathWithinFolder(treePath(row.path, root), tree)) ids.add(row.crId);
+  return [...ids];
 }
 
 /**

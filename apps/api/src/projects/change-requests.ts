@@ -13,7 +13,7 @@
  * what.
  */
 
-import { type SQL, and, asc, desc, eq, getTableColumns, gt, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
+import { type SQL, and, asc, desc, eq, getTableColumns, gt, inArray, isNull, like, lt, ne, sql } from 'drizzle-orm';
 import type { ChangeRequest } from '@kortix/api-contract';
 import { changeRequests, configHeldFiles } from '@kortix/db';
 import { db, withDbTransaction } from '../shared/db';
@@ -113,6 +113,13 @@ const MERGE_PENDING_KEY = 'merge_pending';
  * the merge that runs on it. Its files are rows of `config_held_files`.
  */
 export const HELD_HEAD_REF_PREFIX = 'held:';
+/**
+ * The `head_ref` of a person's suggestion: no id in it. A read view takes
+ * each UUID in a ref for a session (`projectReadView.refsVisible`), so a
+ * person's id there would hide the request from its own author; the person
+ * is `created_by`, and no session is named.
+ */
+export const PERSON_HELD_HEAD_REF = `${HELD_HEAD_REF_PREFIX}person`;
 export const HELD_CHANGE_KEY = 'held_change';
 export const HELD_MERGE_KEY = 'held_merge';
 
@@ -267,6 +274,21 @@ export interface ListChangeRequestsForProjectOptions {
   cursor?: number;
   /** The caller's read filter (`ProjectReadView.where`); absent reads every row. */
   visibleTo?: SQL;
+  /** Only held config changes: a person's suggestion (`person`), an agent session's (`session`), or both (`any`). */
+  held?: ChangeRequestHeldFilter;
+  /** Only these requests (`heldChangesAtTreePath`); empty: none. Absent: no filter. */
+  crIds?: readonly string[];
+}
+
+/** The `held` filter of the change request list. */
+export const CHANGE_REQUEST_HELD_FILTERS = ['person', 'session', 'any'] as const;
+export type ChangeRequestHeldFilter = (typeof CHANGE_REQUEST_HELD_FILTERS)[number];
+
+/** The rows of one kind of held config change, by `head_ref` (no git ref has a colon). */
+function heldRequestsWhere(kind: ChangeRequestHeldFilter): SQL {
+  if (kind === 'person') return and(eq(changeRequests.headRef, PERSON_HELD_HEAD_REF), isNull(changeRequests.originSessionId))!;
+  const held = like(changeRequests.headRef, `${HELD_HEAD_REF_PREFIX}%`);
+  return kind === 'session' ? and(held, ne(changeRequests.headRef, PERSON_HELD_HEAD_REF))! : held;
 }
 
 /** A list cursor is the number of the last row of the page (rows are unique by
@@ -295,6 +317,9 @@ export async function listChangeRequestsForProject(
     whereClauses.push(lt(changeRequests.number, options.cursor));
   }
   if (options.visibleTo) whereClauses.push(options.visibleTo);
+  // The suggestion filters (Drive-style Access Plan A6.1) cut the rows before the page; absent, the query is as before.
+  if (options.held) whereClauses.push(heldRequestsWhere(options.held));
+  if (options.crIds) whereClauses.push(options.crIds.length > 0 ? inArray(changeRequests.crId, [...options.crIds]) : sql`false`);
   const limit = Math.min(
     options.limit ?? CHANGE_REQUEST_LIST_DEFAULT_LIMIT,
     CHANGE_REQUEST_LIST_MAX_LIMIT,

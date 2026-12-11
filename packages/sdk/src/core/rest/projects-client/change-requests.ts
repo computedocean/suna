@@ -3,6 +3,7 @@
 import { backendApi } from '../../http/api-client';
 import { unwrap } from './shared';
 import type { ProjectCommitFile } from './git-history';
+import type { ConfigHoldReasonCode } from './config-versions';
 
 // ---------------------------------------------------------------------------
 // Change Requests — Kortix-native PR layer. Backend-agnostic: the underlying
@@ -169,6 +170,18 @@ export interface ListChangeRequestsOptions {
   limit?: number;
   /** A previous page's `next_cursor`: continue the list after it. */
   cursor?: string;
+  /**
+   * Only held config changes (suggestions): a person's (`person`), an agent
+   * session's (`session`) or both (`any`). The API filters before it cuts the
+   * page. An API before 2026-12-11 ignores it.
+   */
+  held?: 'person' | 'session' | 'any';
+  /**
+   * Only the held config changes that change this Files tree path or a path
+   * below it (`/Agents`, `/Skills`, `/Config` and below). A merged or closed
+   * one keeps no held files and never matches. Another path answers 400.
+   */
+  path?: string;
 }
 
 /**
@@ -185,6 +198,8 @@ export async function listChangeRequests(
   const params = new URLSearchParams();
   if (status) params.set('status', status);
   if (options?.originSessionId) params.set('origin_session_id', options.originSessionId);
+  if (options?.held) params.set('held', options.held);
+  if (options?.path) params.set('path', options.path);
   if (options?.limit != null) params.set('limit', String(options.limit));
   if (options?.cursor) params.set('cursor', options.cursor);
   const query = params.toString() ? `?${params.toString()}` : '';
@@ -247,10 +262,29 @@ export async function openChangeRequest(
   );
 }
 
+/**
+ * Merge a change request. For a held config change (a suggestion,
+ * {@link heldConfigChangeOf}) the merge is its accept: it saves the change as
+ * one new config version, written as its author. With `path_access` on, a
+ * person's suggestion is accepted by a person with write on every path it
+ * changes (manage where its change needs manage); no session, service account
+ * or bot key accepts one. A refusal reads with {@link configSuggestionRefusal}.
+ */
 export async function mergeChangeRequest(
   projectId: string,
   crId: string,
-  input?: { message?: string },
+  input?: {
+    message?: string;
+    /** Merge although the secret check flags what the change adds (409 `CR_SECRET_DETECTED`). A person only. */
+    allow_secrets?: boolean;
+    /**
+     * A person's suggestion: the revision the caller read
+     * (`heldConfigChangeOf(cr).revision`). A later write of its author makes a
+     * new revision; merging another answers 409 `suggestion_changed`, nothing
+     * merged. Ignored for any other request.
+     */
+    expected_revision?: number;
+  },
 ) {
   return unwrap(
     await backendApi.post<ChangeRequestMergeResponse>(
@@ -298,6 +332,7 @@ export async function revertChangeRequest(
   );
 }
 
+/** Close a change request. For a held config change (a suggestion) this is its reject: its held files go. */
 export async function closeChangeRequest(projectId: string, crId: string) {
   return unwrap(
     await backendApi.post<ChangeRequest>(
@@ -370,4 +405,209 @@ export async function updateChangeRequest(
   return unwrap(
     await backendApi.patch<ChangeRequest>(`/workspaces/${projectId}/change-requests/${crId}`, input),
   );
+}
+
+// ---------------------------------------------------------------------------
+// Suggestions: held config changes. A config change that a person must decide
+// waits as a change request, never as a config version: an agent session's
+// change its agent may not save alone (`head_ref` `held:<session_id>`), and,
+// with `path_access` on, a person's change below their level on a path it
+// changes (`head_ref` `held:person`, one open per person per workspace, each
+// later write of theirs joins it as a new revision). Read one with
+// `getChangeRequest` and `getChangeRequestDiff` (its files and patch), accept
+// it with `mergeChangeRequest`, reject it with `closeChangeRequest`.
+// ---------------------------------------------------------------------------
+
+/** The `head_ref` prefix of a held config change: no git ref has a colon. */
+const HELD_HEAD_REF_PREFIX = 'held:';
+/** The `head_ref` of a person's suggestion: the person is `created_by`, and no session is named. */
+const PERSON_HELD_HEAD_REF = 'held:person';
+
+/** What accepting a person's suggestion asks: a level on each path it changes, the actions of the sections it changes, and the agents and skills an accepter must use. */
+export interface HeldConfigChangeRequirements {
+  /** Each Files tree path it changes (`/Agents/<name>.yaml`, `/Skills/<name>`, `/Config/<path>`) and the level its change needs there. */
+  paths: Array<{ tree: string; need: 'write' | 'manage' }>;
+  actions: string[];
+  agents: string[];
+  skills: string[];
+}
+
+/** A held config change's record: `metadata.held_change` of its change request, typed. */
+export interface HeldConfigChange {
+  /** `person`: a person's suggestion (`path_access` on). `session`: an agent session's change. */
+  from: 'person' | 'session';
+  /** The config version the change is based on: the first write's. */
+  base: string;
+  /** Who it is written as, and is saved as when accepted. */
+  author: { kind: string; id: string | null; label: string };
+  /** Why it waits: `automerge`, `config_level_insufficient`, `removal_needs_manage` (AD37), or another check's code ({@link ConfigHoldReasonCode}). */
+  reason: ConfigHoldReasonCode;
+  /** That check's sentence; null for `automerge`. */
+  detail: string | null;
+  /** Set once merged: the config version its accept saved. */
+  version_id?: string;
+  /** A person's suggestion: 1 when held, one more at each write that joins it. Pass it to `mergeChangeRequest` as `expected_revision`. */
+  revision?: number;
+  /** A person's suggestion: what accepting it asks. */
+  requires?: HeldConfigChangeRequirements;
+}
+
+/** A held config change waiting for a person, or decided by one: its change request and its typed record. */
+export interface ConfigSuggestion {
+  change_request: ChangeRequest;
+  held: HeldConfigChange;
+}
+
+/** `listConfigSuggestions` options. */
+export interface ListConfigSuggestionsOptions {
+  /** Default `open`: the suggestions that wait for a person. */
+  status?: ChangeRequestStatus | 'all';
+  /** Only a person's suggestions (`person`) or only agent sessions' held changes (`session`). Default: both. */
+  from?: HeldConfigChange['from'];
+  /** Only the ones that change this Files tree path or a path below it (`/Agents/<name>.yaml`, `/Skills/<slug>`, `/Config/...`); open ones only. */
+  path?: string;
+  /** Suggestions per page, 1 to 500. Default 50, the API's. */
+  limit?: number;
+  /** A previous page's `next_cursor`. */
+  cursor?: string;
+}
+
+const strings = (value: unknown): string[] | null =>
+  Array.isArray(value) && value.every((x) => typeof x === 'string') ? (value as string[]) : null;
+
+function requirementsOf(raw: unknown): HeldConfigChangeRequirements | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const actions = strings(r.actions);
+  const agents = strings(r.agents);
+  const skills = strings(r.skills);
+  if (!Array.isArray(r.paths) || !actions || !agents || !skills) return null;
+  const paths: HeldConfigChangeRequirements['paths'] = [];
+  for (const p of r.paths as unknown[]) {
+    const entry = p as { tree?: unknown; need?: unknown } | null;
+    if (!entry || typeof entry.tree !== 'string' || (entry.need !== 'write' && entry.need !== 'manage')) return null;
+    paths.push({ tree: entry.tree, need: entry.need });
+  }
+  return { paths, actions, agents, skills };
+}
+
+/**
+ * The held config change a change request holds (a suggestion), typed; null
+ * for any other change request, and for a record of another shape.
+ */
+export function heldConfigChangeOf(cr: Pick<ChangeRequest, 'head_ref' | 'origin_session_id' | 'metadata'>): HeldConfigChange | null {
+  if (!cr.head_ref.startsWith(HELD_HEAD_REF_PREFIX)) return null;
+  const raw = (cr.metadata as Record<string, unknown> | null | undefined)?.held_change;
+  if (!raw || typeof raw !== 'object') return null;
+  const record = raw as Record<string, unknown>;
+  const author = record.author as { kind?: unknown; id?: unknown; label?: unknown } | null | undefined;
+  if (typeof record.base !== 'string' || !author || typeof author.kind !== 'string') return null;
+  const requires = record.requires === undefined ? null : requirementsOf(record.requires);
+  return {
+    from: cr.head_ref === PERSON_HELD_HEAD_REF && cr.origin_session_id === null ? 'person' : 'session',
+    base: record.base,
+    author: { kind: author.kind, id: typeof author.id === 'string' ? author.id : null, label: typeof author.label === 'string' ? author.label : '' },
+    reason: typeof record.reason === 'string' ? record.reason : 'automerge',
+    detail: typeof record.detail === 'string' ? record.detail : null,
+    ...(typeof record.version_id === 'string' ? { version_id: record.version_id } : {}),
+    ...(typeof record.revision === 'number' ? { revision: record.revision } : {}),
+    ...(requires ? { requires } : {}),
+  };
+}
+
+/**
+ * One page of the workspace's suggestions: the held config changes among its
+ * change requests, newest number first. Open ones by default: what waits for
+ * a person. The API filters by kind (`from`) and by Files tree path (`path`)
+ * before it cuts the page (`held`, `path` on the change request list). Walk
+ * the rest with `next_cursor` → `{ cursor }`. The list holds only what the
+ * caller may read (with `path_access` on, a suggestion of paths they do not
+ * write is not listed to them).
+ */
+export async function listConfigSuggestions(
+  workspaceId: string,
+  options?: ListConfigSuggestionsOptions,
+): Promise<{ suggestions: ConfigSuggestion[]; next_cursor: string | null }> {
+  const page = await listChangeRequests(workspaceId, options?.status ?? 'open', {
+    held: options?.from ?? 'any',
+    ...(options?.path ? { path: options.path } : {}),
+    ...(options?.limit != null ? { limit: options.limit } : {}),
+    ...(options?.cursor ? { cursor: options.cursor } : {}),
+  });
+  // An API before the `held` filter ignores it and lists every request: only a held one is a suggestion.
+  const suggestions: ConfigSuggestion[] = [];
+  for (const change_request of page.change_requests ?? []) {
+    const held = heldConfigChangeOf(change_request);
+    if (held) suggestions.push({ change_request, held });
+  }
+  return { suggestions, next_cursor: page.next_cursor ?? null };
+}
+
+/**
+ * The `code` of every refusal of a suggestion's accept or reject that a host
+ * shows on its own ({@link ConfigSuggestionRefusal}):
+ * - `config_level_insufficient` (403): accepting needs write (manage where its
+ *   change needs manage) on every path it changes; `action` names the
+ *   workspace action of the first path short of it.
+ * - `removal_needs_manage` (403): it removes what another person, team or
+ *   agent holds a grant on, and the accepter lacks manage there (AD37);
+ *   `action` as above.
+ * - `CR_HELD_NEEDS_PERSON` (403): only a person accepts it; a session, a
+ *   service account or a bot key never does.
+ * - `suggestion_changed` (409): its author wrote again since the revision the
+ *   caller read; `revision` is the one it is at. Read it again.
+ * - `MERGE_CONFLICT` (409): another write changed `conflicts` since it was held. Reject it.
+ * - `CR_HELD_MERGE_BUSY` (409): another person is accepting it right now.
+ * - `CR_HELD_FILES_GONE` (409): it is closed; its files are gone.
+ * - `CR_HELD_BASE_UNAVAILABLE` (409): the version it is based on is not served now. Reject it.
+ */
+export const CONFIG_SUGGESTION_REFUSAL_CODES = [
+  'config_level_insufficient',
+  'removal_needs_manage',
+  'CR_HELD_NEEDS_PERSON',
+  'suggestion_changed',
+  'MERGE_CONFLICT',
+  'CR_HELD_MERGE_BUSY',
+  'CR_HELD_FILES_GONE',
+  'CR_HELD_BASE_UNAVAILABLE',
+] as const;
+
+export type ConfigSuggestionRefusalCode = (typeof CONFIG_SUGGESTION_REFUSAL_CODES)[number];
+
+/** A refused accept or reject of a suggestion, read off its error. */
+export interface ConfigSuggestionRefusal {
+  code: ConfigSuggestionRefusalCode;
+  status?: number;
+  /** `config_level_insufficient`, `removal_needs_manage`: the workspace action of the path short of its need. */
+  action?: string;
+  /** `suggestion_changed`: the revision the suggestion is at now. */
+  revision?: number;
+  /** `MERGE_CONFLICT`: the config paths another write changed. */
+  conflicts?: string[];
+  /** The server's sentence for people. */
+  message: string;
+}
+
+const SUGGESTION_CODES: ReadonlySet<string> = new Set(CONFIG_SUGGESTION_REFUSAL_CODES);
+
+/**
+ * The suggestion refusal an error of `mergeChangeRequest` or
+ * `closeChangeRequest` carries, or `null` when it is not one
+ * ({@link CONFIG_SUGGESTION_REFUSAL_CODES}).
+ */
+export function configSuggestionRefusal(error: unknown): ConfigSuggestionRefusal | null {
+  if (!error || typeof error !== 'object') return null;
+  const e = error as { status?: unknown; code?: unknown; message?: unknown; details?: unknown; data?: unknown };
+  if (typeof e.code !== 'string' || !SUGGESTION_CODES.has(e.code)) return null;
+  const raw = e.details ?? e.data;
+  const body = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const conflicts = strings(body.conflicts);
+  return {
+    code: e.code as ConfigSuggestionRefusalCode,
+    ...(typeof e.status === 'number' ? { status: e.status } : {}),
+    ...(typeof body.action === 'string' ? { action: body.action } : {}),
+    ...(typeof body.revision === 'number' ? { revision: body.revision } : {}),
+    ...(conflicts ? { conflicts } : {}),
+    message: typeof e.message === 'string' ? e.message : '',
+  };
 }

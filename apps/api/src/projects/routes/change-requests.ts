@@ -5,8 +5,10 @@ import { auth, errors, json, lenientBody, queryText } from '../../openapi';
 import { getProvider } from '../../platform/providers';
 import { db } from '../../shared/db';
 import {
+  CHANGE_REQUEST_HELD_FILTERS,
   CHANGE_REQUEST_LIST_DEFAULT_LIMIT,
   CHANGE_REQUEST_LIST_MAX_LIMIT,
+  type ChangeRequestHeldFilter,
   decodeChangeRequestCursor,
   getCrById,
   insertChangeRequest,
@@ -55,7 +57,7 @@ import { normalizeString } from '../lib/serializers';
 import { readJsonObject } from '../../shared/http-body';
 import { annotateAuditEvent } from '../../shared/audit-scope';
 import { deliverThroughQueue } from '../session-lifecycle';
-import { heldChangeDiff, heldMergePreview } from '../held-changes';
+import { heldChangeDiff, heldChangesAtTreePath, heldMergePreview, suggestionTreePath } from '../held-changes';
 import { mayRunSessionAgent } from '../lib/http-session-agent-gate';
 import { rethrowDatabaseError } from '../../shared/database-errors';
 import { workspaceIdParam } from '../../shared/route-params';
@@ -129,7 +131,8 @@ export function registerChangeRequestsRoutes(): void {
       tags: ['change-requests'],
       summary: 'List change requests of a project',
       description:
-        'One page, newest number first. Pass `next_cursor` back as `cursor` for the next page; `null` means the last page.',
+        'One page, newest number first. Pass `next_cursor` back as `cursor` for the next page; `null` means the last page. ' +
+        'The suggestions (held config changes) filter with `held` and `path`, in the query before the page is cut.',
       ...auth,
       request: {
         params: z.object({ workspaceId: z.string() }),
@@ -141,6 +144,12 @@ export function registerChangeRequestsRoutes(): void {
               `Change requests per page, an integer from 1 to ${CHANGE_REQUEST_LIST_MAX_LIMIT}. Default ${CHANGE_REQUEST_LIST_DEFAULT_LIMIT}. Anything else is a 400.`,
             ),
             cursor: queryText('The `next_cursor` of the previous page. A malformed cursor is a 400.'),
+            held: queryText(
+              'Only held config changes: `person` (a person\'s suggestion, `head_ref` `held:person`), `session` (an agent session\'s, `held:<session_id>`) or `any`. Anything else is a 400.',
+            ),
+            path: queryText(
+              'Only the held config changes that change this Files tree path or a path below it (`/Agents`, `/Skills`, `/Config` and below). A merged or closed one keeps no held files and never matches. Anything else is a 400.',
+            ),
           })
           .passthrough(),
       },
@@ -187,6 +196,15 @@ export function registerChangeRequestsRoutes(): void {
       const cursor = rawCursor ? decodeChangeRequestCursor(rawCursor) : null;
       if (rawCursor && cursor == null) return c.json({ error: 'Invalid cursor' }, 400);
 
+      // The suggestions (Drive-style Access Plan A6.1): filtered before the page is cut. Absent, the query is as before.
+      const held = normalizeString(c.req.query('held'))?.toLowerCase();
+      if (held && !(CHANGE_REQUEST_HELD_FILTERS as readonly string[]).includes(held)) {
+        return c.json({ error: 'Invalid held filter: person, session or any' }, 400);
+      }
+      const rawPath = normalizeString(c.req.query('path'));
+      const tree = rawPath != null ? suggestionTreePath(rawPath) : null;
+      if (rawPath != null && tree == null) return c.json({ error: 'Invalid path: name a path in /Agents, /Skills or /Config' }, 400);
+
       return c.json(
         await listChangeRequestsForProject(projectId, {
           status: statusFilter as 'open' | 'merged' | 'closed' | 'all' | undefined,
@@ -194,6 +212,8 @@ export function registerChangeRequestsRoutes(): void {
           limit,
           cursor: cursor ?? undefined,
           visibleTo: await changeRequestVisibleTo(c, loaded, view),
+          ...(held ? { held: held as ChangeRequestHeldFilter } : {}),
+          ...(tree ? { crIds: await heldChangesAtTreePath(projectId, tree, loaded.row.manifestPath ?? 'kortix.yaml') } : {}),
         }),
       );
     },

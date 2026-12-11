@@ -1347,7 +1347,8 @@ interface AccessInput {
  * permission lines change manage (AD13); a merge needs at least
  * `SUGGESTION_ACCEPT_LEVEL` (AD17). The first path below its need refuses
  * the change (`config_level_insufficient`, 403 naming the missing level and
- * the path): held whole for a caller with a hold rule (AD8). Then check 3,
+ * the path; `removal_needs_manage` when the need is AD37's): held whole for a
+ * caller with a hold rule (AD8). Then check 3,
  * origin-aware: the entry of an agent declared in its own file asks no
  * section action; every other section and field does.
  */
@@ -1671,7 +1672,19 @@ function promptOwnersOf(...versions: CompiledVersion[]): (path: string) => reado
   return (path) => [...(owners.get(path) ?? [])];
 }
 
-/** 403 `config_level_insufficient`: the first path below its need, the level it needs and the level the writer has, and why. */
+/**
+ * The code of a level refusal whose need is manage only because the change
+ * removes what another person, team or agent holds a grant on (AD37,
+ * `sharedRemovalNeeds`): its own code, so a host tells it from the plain
+ * level refusal. Held for a person like any level refusal: the held change's
+ * reason.
+ */
+export const REMOVAL_NEEDS_MANAGE = 'removal_needs_manage';
+
+/**
+ * 403 `config_level_insufficient` (or {@link REMOVAL_NEEDS_MANAGE} for AD37): the first path below its need, the level
+ * it needs and the level the writer has, and why.
+ */
 function levelRefusal(short: WriteShortfall, facts: WriteLevelFacts, section: boolean, needs: readonly WriteNeed[], manifest: ReadonlySet<string>): ConfigChangeRefused {
   // The tree path the level was asked at (`writeLevel`): an agent's prompt at its agent file.
   const at = levelTreePath(short.path, facts.root);
@@ -1697,7 +1710,9 @@ function levelRefusal(short: WriteShortfall, facts: WriteLevelFacts, section: bo
               ? ' The change edits the file outside the sections it changes (a comment, a quote or the formatting).'
               : '';
   const what = section ? `${short.tree} (its sections)` : short.tree;
-  return refused(403, 'config_level_insufficient', `Saving this change needs ${short.need} on ${what}; the writer has ${short.level} there.${why}`, {
+  // AD37: `sharedRemovalNeeds` marks a need it raised to manage `shared`; a need of manage of its own (AD13) is not marked.
+  const removal = short.need === 'manage' && needs.some((n) => n.path === short.path && n.shared);
+  return refused(403, removal ? REMOVAL_NEEDS_MANAGE : 'config_level_insufficient', `Saving this change needs ${short.need} on ${what}; the writer has ${short.level} there.${why}`, {
     action: treeWriteAction(short.tree, facts.root),
     paths: [short.path],
   });

@@ -755,3 +755,36 @@ describe('path_access off: Files is the Drive\'s, as before', () => {
     expect((await files(w.token, 'GET', `${driveId}/files?path=/Config`)).status).toBe(404);
   });
 });
+
+describe('share_needs_manage: a refusal of sharing below manage names one code; the rest of the body is as before', () => {
+  test('path_access off, a Drive folder: a writer through an agent shares, stops sharing, moves or deletes a shared folder: 403 share_needs_manage', async () => {
+    const w = await treeWorkspace(false);
+    await db.update(projects).set({ metadata: { experimental: { config_volume: true, path_access: false, shared_drives: true } } }).where(eq(projects.projectId, w.projectId));
+    const { driveId } = await driveOf(w, { 'team/a.md': 'team notes\n', 'team/inner/b.md': 'inner notes\n' });
+    const share = (token: string, path: string, level: string) => files(token, 'PUT', `${driveId}/access`, { json: { path, principalType: 'agent', principalId: 'worker', level } });
+    // The agent writes /team; /team/inner is shared with it too, so moving or deleting it changes who reaches it.
+    expect((await share(w.token, '/team', 'write')).status).toBe(200);
+    const inner = await share(w.token, '/team/inner', 'read');
+    expect(inner.status).toBe(200);
+    const m = await member(w);
+    await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'agent', resourceId: 'worker', principalType: 'member', principalId: m.userId, grantedBy: w.owner });
+    clearAuthorizeCaches();
+    // The member writes there (below manage), so each refusal is the level, never a 404.
+    const listed = await files(m.token, 'GET', `${driveId}/files?path=/team`);
+    expect([listed.status, listed.json.access]).toEqual([200, 'write']);
+
+    const REFUSED = { error: true, message: 'You cannot change who has access to this folder', status: 403, code: 'share_needs_manage' };
+    const answers = [
+      await share(m.token, '/team', 'read'),
+      await files(m.token, 'DELETE', `${driveId}/access/${inner.json.grantId as string}`),
+      await files(m.token, 'POST', `${driveId}/files/move`, { json: { from: '/team/inner', to: '/team/moved' } }),
+      await files(m.token, 'DELETE', `${driveId}/files?path=${q('/team/inner')}&recursive=true`),
+    ];
+    expect(answers.map((a) => [a.status, a.json])).toEqual([
+      [403, REFUSED],
+      [403, REFUSED],
+      [403, REFUSED],
+      [403, REFUSED],
+    ]);
+  });
+});

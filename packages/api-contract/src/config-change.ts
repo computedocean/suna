@@ -348,7 +348,10 @@ export const ConfigChangeHeldResultSchema = z.object({
   /**
    * Why it waits (absent from an API before 2026-12-07): `code` is `automerge`
    * (the agent may not save it alone) or the code of the check a person
-   * decides; `text` says it in one sentence, as the change request's record.
+   * decides (`config_level_insufficient`: a level below the change's need;
+   * `removal_needs_manage`: the change removes what another person, team or
+   * agent holds a grant on, AD37); `text` says it in one sentence, as the
+   * change request's record.
    */
   reason: z.object({ code: z.string(), text: z.string() }).optional(),
   message: z.string(),

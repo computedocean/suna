@@ -427,7 +427,8 @@ function need(caller: Caller, path: string, level: FolderLevel): FolderAccess {
   if (caller.session) needInSession(caller.session.agentName, path, access, level, folderVisible(path, caller.grants, caller.subject));
   if (!folderVisible(path, caller.grants, caller.subject)) fail(404, 'File or folder not found');
   if (!folderAccessAtLeast(access, level)) {
-    fail(403, level === 'manage' ? 'You cannot change who has access to this folder' : level === 'write' ? 'You can only view this folder' : 'You cannot open this folder');
+    if (level === 'manage') fail(403, 'You cannot change who has access to this folder', SHARE_NEEDS_MANAGE);
+    fail(403, level === 'write' ? 'You can only view this folder' : 'You cannot open this folder');
   }
   noteAdminOpen(caller, path, level);
   return access;
@@ -525,6 +526,14 @@ function structural(path: string, caller: Caller): boolean {
 
 /** The project folder holds no stored grant: who reaches it follows repository access (drives/project-folder.ts). */
 const PROJECT_FOLDER_NOT_SHAREABLE = 'project_folder_not_shareable';
+
+/**
+ * 403: changing who reaches a path needs manage there. Sharing, stopping a
+ * share, and moving or deleting a shared folder; a config path takes the
+ * same code. The body is otherwise as before the code (`error`, `message`,
+ * `status`).
+ */
+const SHARE_NEEDS_MANAGE = 'share_needs_manage';
 
 function drivePath(raw: string | undefined, opts: { allowRoot: boolean }): string {
   const path = normalizeDrivePath(raw);
@@ -1578,7 +1587,7 @@ async function mayShareConfig(c: DriveContext, caller: Caller, path: string) {
   const view = await configShareView(actor, caller.drive.projectId!, path);
   if (!view.exists || (view.level === 'none' && !view.ownerOrAdmin)) fail(404, 'File or folder not found');
   if (view.outOfKeyScope) fail(403, `This key's scope does not hold ${view.general.action}, so it cannot change who has access to this path`, 'key_scope_insufficient');
-  if (!view.mayShare) fail(403, 'You cannot change who has access to this path');
+  if (!view.mayShare) fail(403, 'You cannot change who has access to this path', SHARE_NEEDS_MANAGE);
   return view;
 }
 
@@ -1794,11 +1803,11 @@ drivesApp.openapi(
     tags: ['drives'],
     summary: 'Share a folder',
     description:
-      'Adds an agent to a shared Drive (a folder) at `read`, `write` or `manage`: every session of the agent mounts it, and everyone who may use the agent reaches it. 403 `feature_disabled` while `shared_drives` is off. ' +
+      'Adds an agent to a shared Drive (a folder) at `read`, `write` or `manage`: every session of the agent mounts it, and everyone who may use the agent reaches it. The caller needs manage on the folder (403 `share_needs_manage`; moving or deleting a shared folder needs it too). 403 `feature_disabled` while `shared_drives` is off. ' +
       'Sharing again changes the level. Running sessions pick the change up at once. A Files folder is not shared with a person, a team or the whole project (400). ' +
       '400 `project_folder_not_shareable` for the project folder (`/Project`) and every path in it while Kortix made it or `config_volume` is on and `path_access` is off: its access follows repository access. ' +
       'With `path_access` on, a path of the config tree (`/Agents`, `/Skills`, `/Config` and below) is shared with a person, a team or an agent: it must exist in the served config (404), ' +
-      'the caller needs manage there or must be a workspace owner or admin (403), a workspace key shares only where its scope holds the path\'s write action (403 `key_scope_insufficient`), ' +
+      'the caller needs manage there or must be a workspace owner or admin (403 `share_needs_manage`, as on a Files folder), a workspace key shares only where its scope holds the path\'s write action (403 `key_scope_insufficient`), ' +
       'and a session never shares (403 `session_cannot_share`). A path of an agent or a skill the caller cannot see answers 404. ' +
       'A path in `/Config/agents` takes the access of its agent\'s file (`/Agents/<name>.yaml`): 400 `config_path_follows_agent` names it. ' +
       'A person must reach the workspace (an account owner or admin, a member of an account whose one workspace this is, a project member, or a member of a team with a project grant) and a team must be one of the account: 400 `grantee_not_in_workspace` otherwise. An unknown agent name answers 404. ' +
@@ -1863,7 +1872,7 @@ drivesApp.openapi(
     tags: ['drives'],
     summary: 'Stop sharing a folder with someone',
     description:
-      'Running sessions that no longer reach the folder lose it at once; later ones never mount it. ' +
+      'Running sessions that no longer reach the folder lose it at once; later ones never mount it. The caller needs manage where the grant is (403 `share_needs_manage`). ' +
       'With `path_access` on, a config grant (a path of `/Agents`, `/Skills`, `/Config`) is removed the same way; removing the grant that gives an agent its read access there answers 409 `agent_view_follows_release`.',
     ...auth,
     request: { params: z.object({ driveId: z.string(), grantId: z.string() }) },

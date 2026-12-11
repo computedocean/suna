@@ -143,6 +143,13 @@ describe('sharing a config path', () => {
     await grant(w, '/Agents/drafter.yaml', { type: 'user', id: manages.userId }, 'manage');
     const refused = await put(writer.w, body('/Agents/drafter.yaml'));
     expect([refused.status, refused.body.message ?? refused.body.error]).toEqual([403, 'You cannot change who has access to this path']);
+    // The refusal names one code (share_needs_manage); the rest of the body is as before.
+    const REFUSED = { error: true, message: 'You cannot change who has access to this path', status: 403, code: 'share_needs_manage' };
+    expect(refused.body).toEqual(REFUSED);
+    // Stopping a share below manage: the same refusal.
+    const theirs = ((await get(w, '/Agents/drafter.yaml')).body as unknown as Access).grants.find((g) => g.principalType === 'user' && g.principalId === manages.userId)!;
+    const unshared = await del(writer.w, theirs.grantId);
+    expect([unshared.status, unshared.body]).toEqual([403, REFUSED]);
     expect((await put(manages.w, body('/Agents/drafter.yaml'))).status).toBe(200);
     // ...on that file only. IAM closes every agent to a member-tier role no agent grant names (the read scope):
     // an agent file no config grant opens to them is not theirs to see (404).

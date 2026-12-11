@@ -144,8 +144,29 @@ export interface ConfigChangeHeld {
   status: 'held';
   held: true;
   change_request: { cr_id: string; number: number; url: string };
+  /**
+   * Why it waits ({@link ConfigHoldReasonCode}); `text` says it in one
+   * sentence. Absent from an API before 2026-12-07.
+   */
+  reason?: { code: ConfigHoldReasonCode; text: string };
   message: string;
 }
+
+/**
+ * The reasons a held config change waits for that a host tells apart:
+ * - `automerge`: an agent may not save it alone.
+ * - `config_level_insufficient`: a path it changes is below the writer's
+ *   level (`path_access` on).
+ * - `removal_needs_manage`: it removes what another person, team or agent
+ *   holds a grant on, which needs manage there (AD37, `path_access` on). An
+ *   API before 2026-12-11 sends `config_level_insufficient` for it.
+ *
+ * Another check a person decides sends its own code: a reason is any string.
+ */
+export const CONFIG_HOLD_REASON_CODES = ['automerge', 'config_level_insufficient', 'removal_needs_manage'] as const;
+
+/** A held config change's reason: one of {@link CONFIG_HOLD_REASON_CODES}, or another check's code. */
+export type ConfigHoldReasonCode = (typeof CONFIG_HOLD_REASON_CODES)[number] | (string & {});
 
 /** What `saveConfigChange`, `restoreConfigVersion` and `revertConfigVersion` answer: narrow on `status`. */
 export type ConfigChangeResult = ConfigChangeApplied | ConfigChangeHeld;

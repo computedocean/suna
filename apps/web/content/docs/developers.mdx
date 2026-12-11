@@ -663,7 +663,7 @@ A grant that names `project.cr.open` or `project.cr.merge` counts as `project.gi
 
 Each command takes `--workspace <id>` and `--host <name>`. `ls`, `show`, `diff`, `merge-preview`, `revert`, `request-changes` and `version-diff` also take `--json`. The REST routes are under `/v1/workspaces/<workspace_id>/change-requests` in the [API reference](https://api.kortix.com/v1/docs).
 
-`GET /change-requests` returns one page, newest number first: 50 change requests by default, at most 500 with `limit` (a larger `limit` answers `400`). Pass `next_cursor` back as `cursor` for the next page; it is `null` on the last page. `kortix cr ls` without `--limit` or `--cursor` follows it and lists every change request. `kortix cr ls --limit <n> [--cursor <c>] --json` prints one page and its `next_cursor`.
+`GET /change-requests` returns one page, newest number first: 50 change requests by default, at most 500 with `limit` (a larger `limit` answers `400`). Pass `next_cursor` back as `cursor` for the next page; it is `null` on the last page. `held=person`, `held=session` or `held=any` lists only the held config changes (suggestions) of that kind. `path=<Files tree path>` (`/Agents`, `/Skills`, `/Config` and below) lists only the open ones that change that path or a path below it. Both filter before the page is cut; another value answers `400`. `kortix cr ls` without `--limit` or `--cursor` follows it and lists every change request. `kortix cr ls --limit <n> [--cursor <c>] --json` prints one page and its `next_cursor`.
 
 #### Errors
 
@@ -7225,9 +7225,10 @@ These calls read and write the workspace repository. To work with the files of a
 | `p.files.write({ path, ref, content, expected_revision })` | Commit one file. `expected_revision` is the `revision` from `read`. Returns `{ commit_sha }`: the new commit, or the new config version id (`vc_…`) on a workspace served from its config volume. |
 | `p.files.search(query, { content?, ref?, limit? })` | Search file names, or contents with `content: true`. |
 | `p.git.commits()` · `p.git.commitDiff(sha)` · `p.git.branches()` | The log, one commit's diff, the branches. |
-| `p.changeRequests.list(status?, { limit?, cursor? })` | One page, newest number first: `{ change_requests, next_cursor }`. `status` is `open`, `merged`, `closed` or `all`. `limit` defaults to 50. Above 500 the server answers `400`. |
+| `p.changeRequests.list(status?, { limit?, cursor?, held?, path? })` | One page, newest number first: `{ change_requests, next_cursor }`. `status` is `open`, `merged`, `closed` or `all`. `limit` defaults to 50. Above 500 the server answers `400`. `held` (`person`, `session`, `any`) and `path` (a Files tree path) keep only suggestions. |
 | `p.changeRequests.open({ title, head_ref, base_ref?, description? })` | Open a change request from a branch. |
-| `p.changeRequests.merge(crId, { message? })` · `.close(crId)` | Merge or close it. |
+| `p.changeRequests.merge(crId, { message?, expected_revision?, allow_secrets? })` · `.close(crId)` | Merge or close it. For a suggestion, merge accepts it and close rejects it. |
+| `p.changeRequests.suggestions({ status?, limit?, cursor? })` | One page of suggestions: the held config changes among the change requests, open ones by default. Returns `{ suggestions, next_cursor }`. Each item is `{ change_request, held }`. |
 | `p.config.versions({ limit?, cursor? })` · `p.config.version(versionId)` | A config volume's versions, newest first, and one version with its diff ([Config versions](#config-versions)). A workspace whose config is in Git answers `409 config_volume_off`. |
 | `p.config.save({ files, removes, base, message })` | Save a config change as one version: `status: 'applied'`, or `'held'` with the change request that waits for a person. |
 | `p.config.restore({ version, paths? })` · `p.config.revert(versionId, { message? })` | Restore paths to a version, or undo a version, as one new version. |
@@ -7252,6 +7253,25 @@ for (const cr of change_requests) console.log(cr.number, cr.title, cr.head_ref);
 ```
 
 How sessions create branches and change requests is in [Git](/docs/developers#git).
+
+#### Sharing and suggestions
+
+A Files path has three levels: read, write and manage. To share a path or stop sharing it, you need manage. A Files folder can be shared with agents only. With `path_access` on, a config path (`/Agents`, `/Skills`, `/Config`) can be shared with a person (`user`), a team (`group`) or an `agent`. People and teams are accepted on config paths only, until the API accepts them on Files folders. The `project` principal is deprecated and is never returned or accepted.
+
+These are root exports. `shareFolder(driveId, { path, principalType, principalId, level })` and `unshareFolder(driveId, grantId)` change access. `getFolderAccess(driveId, path)` reads the grants. On a config path, `generalAccess` names the role rule. `driveAccessRefusal(err)` reads a refusal as one typed value (`DRIVE_ACCESS_REFUSAL_CODES`). Below manage, a share, an unshare, or a move or delete of a shared folder answers `403 share_needs_manage`.
+
+Some config writes need a level the writer does not have. The API holds such a write as a change request: a suggestion, with nothing saved. `uploadDriveFile`, `moveDriveFile` and `deleteDriveFile` then reject with `ApiError` `202 drive_write_held`, and `driveWriteHeld(err)` reads the held answer. `heldConfigChangeOf(cr)` types the record of a suggestion: who made it, its `revision`, its `reason`, and what accepting it needs. The reason is `config_level_insufficient` for a level below the change's need, and `removal_needs_manage` when the change removes what another person, team or agent holds a grant on (`CONFIG_HOLD_REASON_CODES`). Accepting a suggestion needs write on every path it changes. `configSuggestionRefusal(err)` reads a refused accept (`403 config_level_insufficient`, `403 removal_needs_manage` and `CONFIG_SUGGESTION_REFUSAL_CODES`).
+
+```ts
+const { suggestions } = await p.changeRequests.suggestions();
+for (const { change_request, held } of suggestions) {
+  console.log(change_request.number, held.from, held.author.label, held.requires?.paths);
+}
+const first = suggestions[0];
+if (first) await p.changeRequests.merge(first.change_request.cr_id, { expected_revision: first.held.revision });
+```
+
+`suggestions({ status?, from?, path?, limit?, cursor? })` asks the API for one page of suggestions: `from` is `person` or `session` (default: both), and `path` is a Files tree path such as `/Agents/writer.yaml`. The API filters before it cuts the page. A `path` matches only open suggestions.
 
 ## React
 
@@ -9278,6 +9298,7 @@ These methods read and write the workspace repository. To work with files in a r
 | `changeRequests.list(status?, { limit?, cursor? })` · `.get(crId)` · `.diff(crId)` · `.mergePreview(crId)` | Read change requests. `list` returns one page, newest first: 50 by default, maximum 500. |
 | `changeRequests.open(input)` · `.update(crId, input)` · `.merge(crId, input?)` · `.close(crId, input?)` · `.reopen(crId, input?)` | The change request lifecycle. |
 | `changeRequests.requestChanges(crId, input)` | Records feedback and can send it to the session that made the change. |
+| `changeRequests.suggestions(options?)` | One page of suggestions (held config changes): `{ suggestions, next_cursor }`. `merge(crId, { expected_revision })` accepts one, and `close(crId)` rejects it. See [Sharing and suggestions](#sharing-and-suggestions). |
 
 Routes: `/projects/{projectId}/files`, `/commits`, `/branches`, `/version-diff`, `/change-requests`. See [Git](/docs/developers#git).
 
@@ -9561,7 +9582,8 @@ Every hook is in `@kortix/sdk/react`. Most are React Query hooks: unless a row s
 | `useWorkspaceTriggers(projectId)` | Triggers, with `create`, `update`, `remove`, `fire`, `dryRun` and `replay`. `fire.mutate(slug)` or `fire.mutate({ slug, payload? })` returns `FireWorkspaceTriggerResponse`. `dryRun.mutate(slug \| { slug, payload? })` returns `WorkspaceTriggerDryRunResult` and writes nothing. `replay.mutate({ slug, runId, confirmUnverified? })`. A fire and a replay refresh the triggers and every run list. |
 | `useTriggerRuns(projectId, slug, { enabled?, refetchInterval?, limit? }?)` · `useWorkspaceTriggerRuns(projectId, { status? }?, { enabled?, refetchInterval? }?)` | Runs as an infinite query paged by `next_cursor`. Read `data.pages[].runs`; call `fetchNextPage()` while `hasNextPage`. No polling unless you pass `refetchInterval` (ms). `limit` is 1 to 100 (server default 25), and a set limit is its own cache entry. |
 | `useWorkspaceReminders(projectId)` | The workspace's loops, with `update`, `remove`, `updateMany` and `removeMany`. |
-| `useChangeRequests(projectId, status?)` | Change requests, with `open`, `merge`, `close` and `requestChanges`. |
+| `useChangeRequests(projectId, status?)` | Change requests, with `open`, `merge`, `close` and `requestChanges`. A merge also refreshes Files. |
+| `useConfigSuggestions(workspaceId, options?)` | One page of suggestions, keyed under the change requests. Every `useChangeRequests` mutation refreshes it. |
 | `useReviewItemPages(projectId, query)` · `useReviewSummary(projectId)` · `useSessionsNeedingInput(projectId)` | The review inbox as an infinite query (rows: `reviewItemsOf(query.data)`) · the summary, polled every 60 s · blocked sessions, polled every 30 s. |
 | `useWorkspaceApps(projectId)` | Apps, with `create`, `update`, `start`, `stop` and `remove`. |
 | `useAppDeployments` · `useAppDeployment` | Deployments with `deploy` and `rollback` · one deployment with its build log. |
@@ -9891,6 +9913,7 @@ Each name below carries `@deprecated` and resolves until a later major version. 
 | `listDiscoverIntegrations` · `getDiscoverIntegration` · `DiscoverIntegration*` types | `listDiscoverConnectors` · `getDiscoverConnector` · `DiscoverConnector*` types |
 | `SessionScopeResult` · `toWorkspaceRelative` | `SessionScope` · `toDaemonPath` |
 | `setCachedAuthToken` · `setBootstrapAuthToken` | Return the token from your own `getToken`. |
+| `'project'` in `FolderPrincipalType` | Share with an `agent`, or, on a config path, with a `user` or a `group`. The API never returns or accepts `project`. |
 | `billing.checkout.createSession` · `billing.checkout.confirmSession` · `createPerSeatCheckout` · `claimPerSeatBilling` | `billing.setPlan(input)`. They reject with `ENDPOINT_RETIRED` and send no request. |
 | `billing.subscription.scheduleDowngrade` · `.cancelScheduledChange` · `.prorationPreview` | `billing.setPlan(input)` or `billing.subscription.createPortalSession`. They reject with `ENDPOINT_RETIRED`. |
 
