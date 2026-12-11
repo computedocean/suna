@@ -6,8 +6,10 @@
  * Per route, for the caller's role AND an agent's `kortix_permissions` grant:
  *   read    project.artifact.read
  *   write   project.artifact.write
- * On top, per Artifact: view needs `mayView` (its sharing, and for one in
- * `/Project` while Kortix owns it, read access to its path in Files); `write`
+ * On top, per Artifact: view needs `artifactSight` (its sharing, and for one
+ * in `/Project` while Kortix owns it, read access to its path in Files; with
+ * `path_access` on, for any other its publisher's read access to it: without
+ * it only its publisher finds it, and only its metadata); `write`
  * needs write access to its path in Files; `manage` needs its creator or
  * project.artifact.manage. An Artifact the caller may not view answers 404,
  * never 403.
@@ -19,7 +21,7 @@ import { agentListAllows, getAgentGrant } from '../../iam/agent-scope';
 import { callerKortixSessionId } from '../../middleware/caller-session';
 import { privateChannelFoldersFor, sessionPrivateChannelFolder } from '../../drives/service';
 import { driveStorageAvailable } from '../../drives/volumes';
-import { canManage, getArtifact, mayView, mayWrite, type Viewer } from '../../artifacts/service';
+import { artifactSight, canManage, getArtifact, mayWrite, type Viewer } from '../../artifacts/service';
 import { assertProjectCapability, loadProjectForUser, projectCapabilityAllowed } from './access';
 
 /**
@@ -60,24 +62,30 @@ export async function authorizeArtifactCaller(c: Context, projectId: string, mod
 }
 
 /**
- * The Artifact the caller may view (`mayView`, 404 otherwise). `write` also needs
- * write access to its path in Files; `manage` needs the creator or project.artifact.manage.
+ * The Artifact the caller may view (`artifactSight`, 404 otherwise). `read` is
+ * its metadata; `content` its files and history, 404 while it is unpublished
+ * (`unpublished`: its publisher no longer reads its path, A4.4). `write` also
+ * needs write access to its path in Files; `manage` needs the creator or
+ * project.artifact.manage.
  */
 export async function loadArtifactForCaller(
   c: Context,
   projectId: string,
   artifactId: string,
-  mode: 'read' | 'pin' | 'write' | 'manage',
+  mode: 'read' | 'content' | 'pin' | 'write' | 'manage',
 ) {
-  const access = await authorizeArtifactCaller(c, projectId, mode === 'read' || mode === 'pin' ? 'read' : 'write');
+  const access = await authorizeArtifactCaller(c, projectId, mode === 'read' || mode === 'content' || mode === 'pin' ? 'read' : 'write');
   if (!access.ok) return access;
   const row = await getArtifact(projectId, artifactId);
-  if (!row || !(await mayView(row, access.viewer))) return { ok: false as const, response: c.json({ error: 'Artifact not found' }, 404) };
+  const sight = row ? await artifactSight(row, access.viewer) : 'hidden';
+  if (!row || sight === 'hidden' || (sight === 'unpublished' && mode === 'content')) {
+    return { ok: false as const, response: c.json({ error: 'Artifact not found' }, 404) };
+  }
   if (mode === 'manage' && !canManage(row, access.viewer)) {
     return { ok: false as const, response: c.json({ error: 'Only its creator or a workspace manager can change how this artifact is shared', code: 'artifact_read_only' }, 403) };
   }
   if (mode === 'write' && !(await mayWrite(row, access.viewer))) {
     return { ok: false as const, response: c.json({ error: 'You can only view this artifact: its files are not writable for you in Files', code: 'artifact_read_only' }, 403) };
   }
-  return { ...access, row };
+  return { ...access, row, unpublished: sight === 'unpublished' };
 }
