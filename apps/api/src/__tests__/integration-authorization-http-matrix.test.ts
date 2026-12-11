@@ -23,36 +23,66 @@ const { app } = await import('../app');
 const { runHeldCall } = await import('../connectors/held-call-run');
 const { ensurePlatformConnectors } = await import('../connectors/kortix-agent/ensure');
 
-const READ = 'workspaces.get';
 const CREDENTIAL = 'secrets.service_account.create';
 const callers = ['person', 'my-kortix', 'named-agent', 'child', 'cron', 'service-account'] as const;
 const roles = ['owner', 'manager', 'member', 'none'] as const;
 const policies = ['allow', 'ask-approve', 'ask-deny', 'deny'] as const;
 type Caller = typeof callers[number];
 type Role = typeof roles[number];
+
+// The registry supplies method, route and family, not the expected result.
+// This table names valid synthetic workspace reads and their positive controls.
+const reads: Record<string, (caller: Caller, role: Role) => object> = {
+  'workspaces.get': (caller, role) => ({ role: caller === 'person' || caller === 'my-kortix' ? role : 'member' }),
+  'model_access.get': () => ({ disabledProviders: ['anthropic'], disabledModels: [], enforced: true }),
+  'sandbox_provider.transition.get': () => ({ active_provider: null, latest: null, history: [] }),
+  'settings.region.get': () => ({ region: 'eu', regions: expect.arrayContaining([expect.objectContaining({ id: 'eu' })]) }),
+  'triggers.scheduling_state.get': () => ({ paused: true, account_paused: false, project_paused: true }),
+};
+const operations = [...Object.keys(reads).sort(), CREDENTIAL];
+const familyOf = (id: string) => id.split('.')[0];
 const projects: SeededProject[] = [];
 const people: string[] = [];
 const cases: Array<{
   caller: Caller;
   personRole: Role;
   policy: typeof policies[number];
-  operation: typeof READ | typeof CREDENTIAL;
+  operation: string;
   agentPolicyApplies: boolean;
   result: 'pass' | 'fail' | 'not-run';
 }> = [];
 
-beforeAll(() => { localTestDatabaseUrl(); });
+beforeAll(() => {
+  localTestDatabaseUrl();
+  for (const id of operations) {
+    const entry = operationById(id);
+    expect(entry?.operation.exposure, id).toBe('agent');
+    expect(entry?.method, id).toBe(id === CREDENTIAL ? 'POST' : 'GET');
+  }
+});
 afterAll(async () => {
   try {
     await removeSeeded(projects);
     for (const id of people) await db.execute(sql`delete from auth.users where id = ${id}::uuid`);
   } finally {
     const output = resolve(import.meta.dir, '../../../../tests/test-results');
-    const uncovered = allOperations().map(({ operation }) => operation.id)
-      .filter(id => id !== READ && id !== CREDENTIAL).sort();
+    const inventory = allOperations().map(({ operation: { id, exposure } }) => ({ id, exposure, family: familyOf(id) }))
+      .sort((a, b) => a.id.localeCompare(b.id));
+    const uncovered = inventory.filter(({ id }) => !operations.includes(id)).map(({ id }) => id);
+    const families = new Map<string, { registered: number; passed: number; failed: number; notRun: number }>();
+    const expected = callers.length * roles.length * policies.length;
+    for (const { id, family } of inventory) {
+      const tally = families.get(family) ?? { registered: 0, passed: 0, failed: 0, notRun: 0 };
+      const rows = cases.filter(row => row.operation === id);
+      tally.registered++;
+      if (rows.some(row => row.result === 'fail')) tally.failed++;
+      else if (rows.length === expected && rows.every(row => row.result === 'pass')) tally.passed++;
+      else tally.notRun++;
+      families.set(family, tally);
+    }
     await mkdir(output, { recursive: true });
     // Identifiers and verdicts only: no responses, credentials or fixture IDs.
-    await writeFile(resolve(output, 'authorization-http-matrix.json'), JSON.stringify({ cases, uncovered }, null, 2));
+    await writeFile(resolve(output, 'authorization-http-matrix.json'), JSON.stringify({ cases, inventory, families: Object.fromEntries(families), uncovered }, null, 2));
   }
 });
 
@@ -65,7 +95,9 @@ async function grantWorkspaceRole(workspace: SeededProject, principal: 'user' | 
 }
 
 async function fixture(caller: Caller, role: Role, policy: typeof policies[number]) {
-  const workspace = await seedProject(`http-auth-${caller}-${role}-${policy}`);
+  const workspace = await seedProject(`http-auth-${caller}-${role}-${policy}`, {
+    metadata: { region: 'eu', model_access: { disabledProviders: ['anthropic'], disabledModels: [] }, triggers_paused: true },
+  });
   projects.push(workspace);
   const { account_id: accountId, project_id: projectId } = workspace;
   const userId = crypto.randomUUID();
@@ -79,7 +111,7 @@ async function fixture(caller: Caller, role: Role, policy: typeof policies[numbe
   await ensurePlatformConnectors(projectId, ['kortix']);
   if (policy !== 'allow') {
     const action: 'block' | 'require_approval' = policy === 'deny' ? 'block' : 'require_approval';
-    await db.insert(connectorProjectPolicies).values([READ, CREDENTIAL].map(id => ({
+    await db.insert(connectorProjectPolicies).values(operations.map(id => ({
       projectId, match: `kortix.${id}`, action, position: 0,
     })));
   }
@@ -137,41 +169,45 @@ const request = (method: string, path: string, token: string, body?: unknown) =>
 for (const caller of callers) for (const role of roles) for (const policy of policies) {
   const sessionCaller = caller !== 'person' && caller !== 'service-account';
   const cell = { caller, personRole: role, policy, agentPolicyApplies: sessionCaller };
-  const readResult: typeof cases[number] = { ...cell, operation: READ, result: 'not-run' };
-  const writeResult: typeof cases[number] = { ...cell, operation: CREDENTIAL, result: 'not-run' };
-  cases.push(readResult, writeResult);
+  const results: typeof cases = operations.map(operation => ({ ...cell, operation, result: 'not-run' }));
+  cases.push(...results);
   test(`${caller}/${role}/${policy}`, async () => {
-    readResult.result = 'fail';
     const { projectId, person, token, revoke } = await fixture(caller, role, policy);
     const resolve = (executionId: string, decision: 'approve' | 'deny', credential = person) =>
       request('POST', `/v1/workspaces/${projectId}/approvals/${executionId}`, credential, { decision });
     const decision = policy === 'ask-deny' ? 'deny' : 'approve';
-    const read = await request(...route(READ, projectId), token);
-    // Person bearer and standalone service account do not run agent policy.
-    if (sessionCaller && policy === 'deny') {
-      expect(read.status).toBe(403);
-      expect(await read.json()).toMatchObject({ code: 'policy_block', operation: READ });
-    } else if (sessionCaller && policy.startsWith('ask')) {
-      const id = await approvalId(read, READ);
-      expect(await held(id)).toMatchObject({ state: 'held' });
-      expect((await resolve(id, decision)).status).toBe(role === 'none' ? 403 : 200);
-      if (role !== 'none') {
-        await runHeldCall(id);
-        expect(await held(id)).toMatchObject(decision === 'deny' ? { state: 'cancelled' } : { state: 'ok', outcome: { upstream_status: 200 } });
-      }
-    } else {
-      // A standalone service account uses its own member grant. Workspace
-      // reads require a person with access for these other fixture credentials.
-      expect(read.status).toBe(role === 'none' && caller !== 'service-account' ? 403 : 200);
-      if (read.status === 200) {
-        expect(await read.json()).toMatchObject({ role: caller === 'person' || caller === 'my-kortix' ? role : 'member' });
-      }
+    // A revocation sub-case changes membership, so the credential is last.
+    for (const result of results) {
+      result.result = 'fail';
+      if (result.operation === CREDENTIAL) await assertCredential();
+      else await assertRead(result.operation);
+      result.result = 'pass';
     }
 
-    readResult.result = 'pass';
-    writeResult.result = 'fail';
-    await assertCredential();
-    writeResult.result = 'pass';
+    async function assertRead(operation: string) {
+      const output = reads[operation];
+      if (!output) throw new Error(`Missing positive control for ${operation}`);
+      const read = await request(...route(operation, projectId), token);
+      // Person bearer and standalone service account do not run agent policy.
+      if (sessionCaller && policy === 'deny') {
+        expect(read.status, operation).toBe(403);
+        expect(await read.json()).toMatchObject({ code: 'policy_block', operation });
+      } else if (sessionCaller && policy.startsWith('ask')) {
+        const id = await approvalId(read, operation);
+        expect(await held(id)).toMatchObject({ state: 'held' });
+        expect((await resolve(id, decision)).status, operation).toBe(role === 'none' ? 403 : 200);
+        if (role !== 'none') {
+          await runHeldCall(id);
+          expect(await held(id), operation).toMatchObject(decision === 'deny' ? { state: 'cancelled' } : { state: 'ok', outcome: { upstream_status: 200 } });
+        }
+      } else {
+        // A standalone service account uses its own explicit member grant.
+        expect(read.status, operation).toBe(role === 'none' && caller !== 'service-account' ? 403 : 200);
+        const body = await read.json();
+        if (read.status === 200) expect(body, operation).toMatchObject(output(caller, role));
+        else expect(body.message ?? body.error, operation).toBe('You do not have access to this workspace');
+      }
+    }
 
     async function assertCredential() {
       const attempts = await request(...route(CREDENTIAL, projectId), token, { secret_name: 'MATRIX_PRIMARY', name: 'matrix-primary', role: 'member' });
