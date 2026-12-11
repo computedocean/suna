@@ -7,11 +7,10 @@
 import { type OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 import { auth, errors, json } from '../../openapi';
-import { AGENT_FILE_MANAGE_ACTION } from '../../iam/path-access';
 import { workspaceIdParam } from '../../shared/route-params';
 import { setAgentConnectorAccess } from '../agent-access';
 import { agentAccessView } from '../agent-access-view';
-import { assertProjectUserWith } from '../http-principal';
+import { assertAgentFileManager } from '../http-principal';
 import { manifestAgentGrantsFor } from '../manifest-policies';
 import type { ConnectorRouterDeps } from '../router';
 import { OpaqueSchema, ProjectParam, ProjectSlugParam } from './shared';
@@ -130,10 +129,9 @@ export function registerAgentAccessRoutes(app: OpenAPIHono, deps: ConnectorRoute
       const slug = c.req.param('slug')!;
       const admin = await deps.resolveAdmin(c, projectId);
       if (!admin) return c.json({ error: 'forbidden' }, 403);
-      // The agent's permission lines (AD13): `project.agent.write`, flag on or off. A config grant of manage on
-      // the agent's file does not open this route: deciding `path_access` here would read the project row, which
-      // the refused path never read before (flag off stays today's SQL).
-      if (!(await assertProjectUserWith(c, projectId, AGENT_FILE_MANAGE_ACTION))) return c.json({ error: 'forbidden' }, 403);
+      // The agent's permission lines (AD13, M4): manage on its file `/Agents/<name>.yaml`. `project.agent.write`
+      // gives it; with `path_access` on, a person's config grant of manage too (A2.11).
+      if (!(await assertAgentFileManager(c, projectId, agentName))) return c.json({ error: 'forbidden' }, 403);
       const parsed = AccessInputSchema.safeParse(await c.req.json().catch(() => null));
       if (!parsed.success) return c.json({ error: parsed.error.issues[0]?.message ?? 'invalid body', code: 'invalid_body' }, 400);
       const grants = await manifestAgentGrantsFor(projectId);

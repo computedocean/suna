@@ -115,11 +115,14 @@ describe('sharing a config path', () => {
       [`user:${member.userId}`, 'read'],
     ]);
 
-    // A team of the account; /Config's general access is project.file.write at write.
+    // A team of the account; /Config's general access is project.file.write at write. A plain member (no
+    // project.file.read) reads nothing in /Config and /Skills by the role rule: `others` says none there (A2.11).
     const [team] = await db.insert(accountGroups).values({ accountId: w.accountId, name: 'Synthetic team' }).returning({ groupId: accountGroups.groupId });
     await db.insert(accountGroupMembers).values({ groupId: team!.groupId, userId: member.userId });
     expect((await put(w, { path: '/Config', principalType: 'group', principalId: team!.groupId, level: 'write' })).status).toBe(200);
-    expect((await get(w, '/Config')).body).toMatchObject({ access: 'write', generalAccess: { action: 'project.file.write', level: 'write', others: 'read' } });
+    expect((await get(w, '/Config')).body).toMatchObject({ access: 'write', generalAccess: { action: 'project.file.write', level: 'write', others: 'none' } });
+    expect((await get(w, '/Skills')).body).toMatchObject({ generalAccess: { action: 'project.skill.write', level: 'write', others: 'none' } });
+    expect((await get(w, '/Agents')).body).toMatchObject({ generalAccess: { action: 'project.agent.write', level: 'manage', others: 'read' } });
   });
 
   test('who may share: manage there, or an owner or admin; write → 403; a session never shares', async () => {

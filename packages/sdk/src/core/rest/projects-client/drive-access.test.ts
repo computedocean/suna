@@ -87,6 +87,15 @@ test('a config path lists its config grants and the role rule as general access'
   expect((await getFolderAccess(D, '/Sales')).generalAccess).toBeUndefined();
 });
 
+test('general access says what everyone else gets: none in /Skills and /Config for a plain member, read in /Agents', async () => {
+  const skills: FolderGeneralAccess = { action: 'project.skill.write', level: 'write', others: 'none' };
+  respond(200, { path: '/Skills/triage', access: 'none', grantable: true, grants: [], generalAccess: skills });
+  const view = await getFolderAccess(D, '/Skills/triage');
+  expect(view.generalAccess?.others).toBe('none');
+  const others: FolderGeneralAccess['others'][] = ['read', 'none'];
+  expect(others).toContain(view.generalAccess!.others);
+});
+
 test('a config path is shared with a person, a team or an agent: the body names the principal as the API takes it', async () => {
   respond(200, { grantId: 'g-new' });
   for (const [principalType, principalId] of [['user', PERSON], ['group', TEAM], ['agent', 'drafter']] as const) {

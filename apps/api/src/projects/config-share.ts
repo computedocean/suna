@@ -43,6 +43,7 @@ import {
   type ConfigWriteAction,
   configTreeSource,
   configRoleRuleLevel,
+  configRoleRuleOthersLevel,
   configShareLevel,
   configTreeWriteAction,
   levelTreeOf,
@@ -75,8 +76,11 @@ export interface ConfigShareView {
   outOfKeyScope: boolean;
   /** The config grants on `decidedAt` and on every folder above it. */
   grants: ConfigGrantRow[];
-  /** The role rule at the path: who holds `action` has `level`; everyone else with project access reads. */
-  general: { action: ConfigWriteAction; level: 'manage' | 'write' };
+  /**
+   * The role rule at the path: who holds `action` has `level`; everyone else with project access (a plain member) has
+   * `others` (`configRoleRuleOthersLevel`: read in `/Agents`, none in `/Skills` and `/Config`).
+   */
+  general: { action: ConfigWriteAction; level: 'manage' | 'write'; others: 'read' | 'none' };
 }
 
 /** The caller's view of tree path `tree` of `projectId`'s config ({@link ConfigShareView}). */
@@ -85,7 +89,7 @@ export async function configShareView(actor: Actor, projectId: string, tree: str
   const root = row?.manifestPath ?? 'kortix.yaml';
   const at = levelTreeOf(tree, root);
   const action = configTreeWriteAction(at, root);
-  const general = { action, level: configRoleRuleLevel(at) };
+  const general = { action, level: configRoleRuleLevel(at), others: configRoleRuleOthersLevel(at, root) };
   if (!row) return { exists: false, decidedAt: at, level: 'none', ownerOrAdmin: false, mayShare: false, outOfKeyScope: false, grants: [], general };
   const project = { type: 'project' as const, id: projectId };
   const [exists, principal, writes, reads, role, all, agents, skills] = await Promise.all([

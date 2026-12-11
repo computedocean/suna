@@ -386,13 +386,19 @@ export interface FolderGrant {
 /**
  * The role rule of a config path (`path_access` on), shown as general access:
  * who holds workspace action `action` has `level` there; everyone else with
- * access to the workspace reads it (`others`). A config grant adds to it.
+ * access to the workspace (a plain member) has `others`. A config grant adds
+ * to it.
  */
 export interface FolderGeneralAccess {
   /** The workspace action the rule asks, e.g. `project.agent.write` on `/Agents`, `project.file.write` on `/Config`. */
   action: string;
   level: FolderLevel;
-  others: 'read';
+  /**
+   * What a plain member gets by the rule: `read` in `/Agents`; `none` in
+   * `/Skills` and `/Config`, where only a role that reads the workspace's files
+   * (or a config grant) reads.
+   */
+  others: 'read' | 'none';
 }
 
 export interface FolderAccessView {

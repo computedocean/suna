@@ -688,6 +688,9 @@
     }
   },
   "src/config-releases/routes.ts": {
+    "kortix-api/path-access-read-gate": {
+      "count": 2
+    },
     "kortix-api/projects-surface": {
       "count": 6
     },
@@ -714,6 +717,11 @@
   "src/config-releases/session-agent.ts": {
     "kortix-api/projects-surface": {
       "count": 1
+    }
+  },
+  "src/config-releases/view.ts": {
+    "kortix-api/path-access-read-gate": {
+      "count": 2
     }
   },
   "src/config.ts": {
@@ -899,11 +907,17 @@
   "src/drives/project-folder.ts": {
     "kortix-api/path-access-decision": {
       "count": 2
+    },
+    "kortix-api/path-access-read-gate": {
+      "count": 2
     }
   },
   "src/drives/routes.ts": {
     "kortix-api/path-access-decision": {
       "count": 6
+    },
+    "kortix-api/path-access-read-gate": {
+      "count": 2
     }
   },
   "src/ensure-schema.ts": {
@@ -1382,6 +1396,11 @@
       "count": 1
     }
   },
+  "src/projects/config-share.ts": {
+    "kortix-api/path-access-read-gate": {
+      "count": 2
+    }
+  },
   "src/projects/git-backends/code-storage.ts": {
     "kortix-api/replica-local": {
       "count": 1
@@ -1465,6 +1484,11 @@
       "count": 1
     }
   },
+  "src/projects/lib/config-write-gate.ts": {
+    "kortix-api/path-access-read-gate": {
+      "count": 1
+    }
+  },
   "src/projects/lib/connector-approval-decision.ts": {
     "no-console": {
       "count": 2
@@ -1476,6 +1500,11 @@
     },
     "no-console": {
       "count": 2
+    }
+  },
+  "src/projects/lib/launcher-repository-access.ts": {
+    "kortix-api/path-access-read-gate": {
+      "count": 1
     }
   },
   "src/projects/lib/legacy-runtime-bootstrap-wiring.ts": {
@@ -1500,6 +1529,9 @@
     }
   },
   "src/projects/lib/project-detail-config.ts": {
+    "kortix-api/path-access-read-gate": {
+      "count": 1
+    },
     "no-console": {
       "count": 1
     }
@@ -1795,6 +1827,11 @@
   "src/projects/routes/connections.ts": {
     "no-restricted-imports": {
       "count": 2
+    }
+  },
+  "src/projects/routes/evals.ts": {
+    "kortix-api/path-access-read-gate": {
+      "count": 1
     }
   },
   "src/projects/routes/gateway-logs.ts": {

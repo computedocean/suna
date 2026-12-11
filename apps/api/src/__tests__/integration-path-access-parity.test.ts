@@ -229,7 +229,11 @@ const ALL_CHANGES = ['new-agent', 'edit-agent', 'remove-agent', 'skill', 'workfl
  * - an agent's held change: the reason is the level's (`config_level_insufficient`),
  *   automerge being part of the agent's level (T3);
  * - My Kortix: capped at read, always a suggestion (AD26);
- * - a service account below write: still 403, with the level's code.
+ * - a service account below write: still 403, with the level's code;
+ * - a member (no `project.file.read`): an agent file is a suggestion (202)
+ *   instead of the read gate's 403, as the role rule reads `/Agents` (A2.11:
+ *   the gate takes the level, the rule and the config grants). `/Skills` and
+ *   `/Config` keep the 403: the rule gives the member none there.
  */
 const PR4_CHANGES = [
   ...['skill', 'workflow', 'root-section'].map((change) => ({
@@ -237,6 +241,13 @@ const PR4_CHANGES = [
     change,
     off: cell(403, 'refused', 'project_role_insufficient', { skill: SKILL, workflow: FILE, 'root-section': 'project.settings.write' }[change]!, null),
     on: change === 'root-section' ? HELD_BY_SECTION : HELD_BY_LEVEL,
+  })),
+  ...['new-agent', 'edit-agent', 'remove-agent'].map((change) => ({
+    principal: 'member',
+    change,
+    // The read gate's 403 is the API's own body: its `status` is the number.
+    off: { status: 403, outcome: 403, code: 'project_role_insufficient', action: 'project.file.read', reason: null },
+    on: HELD_BY_LEVEL,
   })),
   ...ALL_CHANGES.map((change) => ({
     principal: 'viewer',

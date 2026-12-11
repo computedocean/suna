@@ -6,9 +6,12 @@ import type { Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { authorize, PROJECT_ACTIONS } from '../iam';
 import { assertAuthorized } from '../iam/authorize';
-import { actorOf } from '../iam/actor';
+import { actorOf, type Actor } from '../iam/actor';
+import { buildDenialError } from '../iam/denial-message';
+import { AGENT_FILE_MANAGE_ACTION, pathLevelAtLeast, personAgentFileLevel } from '../iam/path-access';
+import { resolveFeatureFlag } from '../feature-flags/registry';
 import { loadProjectForUser } from '../projects/lib/access';
-import { loadVisibleSession } from '../projects/surface';
+import { loadProjectRow, loadVisibleSession, servedConfigVolumeHead } from '../projects/surface';
 import { callerKortixSessionId } from '../middleware/caller-session';
 import { reconcileStoredSessionAgentGrant } from '../projects/lib/session-token-grant';
 import { db } from '../shared/db';
@@ -280,6 +283,41 @@ export async function assertProjectUserWith(
   if (!projectAccountId) return null;
   await assertAuthorized(await actorOf(c, projectAccountId), action, { type: 'project', id: projectId });
   return { accountId: projectAccountId, userId };
+}
+
+/**
+ * Assert that the caller manages agent `agentName`'s file `/Agents/<name>.yaml`
+ * (Drive-style Access Plan AD13, M4): a route that writes the agent's
+ * permission lines outside its file asks it. IAM's `project.agent.write` gives
+ * manage (the role rule); with `path_access` on and the config volume serving
+ * the workspace, a person's config grant of manage on the file gives it too
+ * (`personAgentFileLevel`). The project row is read only after IAM refused
+ * for the role. Null: no such workspace or caller. Throws IAM's 403 otherwise.
+ */
+export async function assertAgentFileManager(
+  c: Context,
+  projectId: string,
+  agentName: string,
+): Promise<{ accountId: string; userId: string } | null> {
+  if (!isUuid(projectId)) return null;
+  const userId = c.get('userId') as string | undefined;
+  if (!userId) return null;
+  const projectAccountId = await accountKeyOfWorkspace(projectId);
+  if (!projectAccountId) return null;
+  const actor = await actorOf(c, projectAccountId);
+  const verdict = await authorize(actor, AGENT_FILE_MANAGE_ACTION, { type: 'project', id: projectId });
+  if (verdict.allowed) return { accountId: projectAccountId, userId };
+  if (verdict.reason === 'project_role_insufficient' && (await managesAgentFileByGrant(actor, projectId, agentName))) {
+    return { accountId: projectAccountId, userId };
+  }
+  throw buildDenialError(AGENT_FILE_MANAGE_ACTION, verdict.reason);
+}
+
+/** Whether `path_access` is on, the config volume serves the workspace, and a config grant gives the person manage on the agent's file. */
+async function managesAgentFileByGrant(actor: Actor, projectId: string, agentName: string): Promise<boolean> {
+  const row = await loadProjectRow(projectId);
+  if (!row || !resolveFeatureFlag(row.metadata, 'path_access') || (await servedConfigVolumeHead(row)) === null) return false;
+  return pathLevelAtLeast(await personAgentFileLevel(actor, projectId, agentName), 'manage');
 }
 
 // Connector administration (create/delete connectors, write shared credentials,

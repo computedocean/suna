@@ -15,10 +15,12 @@
  * content, raw, history and commits, the folder listing, the file search and
  * the archive, the project detail, an agent's config and capabilities, the
  * config versions. Each answer is the same with the flag off and on (the
- * status and the paths and names the body lists) but one rule: with the flag
+ * status and the paths and names the body lists) but two rules: with the flag
  * on, an agent file `agents/<name>.yaml` reads as none for a principal IAM
- * closes that agent to, as the Files tree reads it (`configTreeLevels`).
- * Today the scope leaves a split agent's own file readable. Principals: the owner, a
+ * closes that agent to, as the Files tree reads it (`configTreeLevels`), and
+ * a person whose role lacks `project.file.read` (the member) passes the read
+ * gate where the role rule reads (`/Agents`, A2.11): the scope then answers
+ * by level. Today the scope leaves a split agent's own file readable. Principals: the owner, a
  * manager, a viewer (reads files), a member (no file read), a service
  * account, a governed agent session, My Kortix (a session that acts as its
  * person). The held diff and merge (`hiddenInHeldChange`) run in the suites
@@ -37,6 +39,10 @@
  * - A revert's conflict names no closed agent file.
  * - An archive that holds the agent folder is refused while an undeclared
  *   file there can be a closed agent's.
+ * - A plain member pulls the config as `kortix config pull` reads it (the
+ *   config versions, then each file raw): `/Agents` only, the agents IAM lets
+ *   them use; a member with read grants on every top folder pulls it all
+ *   (A2.11). With the flag off the pull stops at the versions' 403.
  *
  * Every fixture is synthetic.
  */
@@ -244,7 +250,33 @@ function withAgentFileRule(principal: Principal, answer: [string, number, unknow
   return Array.isArray(body) ? [read, status, body.filter((entry) => !closedFiles.has(entry))] : answer;
 }
 
-describe('path_access on: config reads answer through the level, exactly as today but for the agent files of closed agents', () => {
+/**
+ * A2.11: with the flag on, a person whose role lacks `project.file.read` (the
+ * member) passes the read gate where the role rule reads: an agent file, a
+ * listing or a search of `/Agents`, the config versions. The scope then
+ * answers by level. This member is closed to every agent, so an agent file
+ * reads as missing and the listing, the search and the versions list no path.
+ * `/Skills` and `/Config` stay 403: the rule gives the member none there.
+ */
+const LEVEL_OPENED: Record<string, [number, unknown]> = {
+  'files/content?path=agents/closed.yaml': [404, []],
+  'files/content?path=agents/open.yaml': [404, []],
+  'files/raw?path=agents/closed.yaml': [404, []],
+  'files/history?path=agents/closed.yaml': [404, []],
+  'files?path=agents': [200, []],
+  'files/search?q=closed': [200, []],
+  'config/versions': [200, []],
+};
+
+/** What a flag-off answer becomes with the flag on for the member ({@link LEVEL_OPENED}); every other answer as {@link withAgentFileRule}. */
+function withLevelRule(principal: Principal, answer: [string, number, unknown], missing: Record<string, [number, unknown]>): [string, number, unknown] {
+  const [read, status] = answer;
+  const opened = LEVEL_OPENED[read];
+  if (principal === 'member' && status === 403 && opened) return [read, ...opened];
+  return withAgentFileRule(principal, answer, missing);
+}
+
+describe('path_access on: config reads answer through the level, exactly as today but for the agent files of closed agents and the member\'s /Agents', () => {
   test('every principal × every read surface: the same status and the same listed paths, flag off and on, but the agent file rule', async () => {
     const off = await readWorkspace(false);
     const on = await readWorkspace(true);
@@ -266,7 +298,7 @@ describe('path_access on: config reads answer through the level, exactly as toda
     // History has no "missing" answer (an unknown path has no commits): a hidden path is 404 there, as for a hidden skill.
     missing.history = [404, []];
     expect(missing).toEqual({ content: [404, []], raw: [404, []], history: [404, []] });
-    const expected = answers.off.map(([principal, ...answer]): [Principal, string, number, unknown] => [principal, ...withAgentFileRule(principal, answer, missing)]);
+    const expected = answers.off.map(([principal, ...answer]): [Principal, string, number, unknown] => [principal, ...withLevelRule(principal, answer, missing)]);
     expect(answers.on).toEqual(expected);
 
     // The table is not vacuous: the scope hid paths from some principals and not from others, with the flag on.
@@ -295,8 +327,12 @@ describe('path_access on: config reads answer through the level, exactly as toda
     }
     // The manager tier reads an agent no grant row names; a viewer, a member-tier role, does not.
     expect([status('manager', 'files/content?path=agents/open.yaml'), status('viewer', 'files/content?path=agents/open.yaml')]).toEqual([200, 404]);
-    // A member reads no file: the route's own gate answers first, the same either way.
+    // A member reads no file in `/Config` or `/Skills`: the route's own gate answers first, the same either way. In
+    // `/Agents` the role rule reads: off 403, on the level's answer (A2.11).
     expect(status('member', 'files/content?path=workflows/daily.md')).toBe(403);
+    expect(status('member', 'files?path=skills')).toBe(403);
+    expect([statusOff('member', 'config/versions'), status('member', 'config/versions')]).toEqual([403, 200]);
+    expect([statusOff('member', 'files?path=agents'), status('member', 'files?path=agents')]).toEqual([403, 200]);
     // A 404 names no path: the body of a hidden file is the body of a missing one.
     const hidden = await readAs(on.w, manager, READS[0]!);
     const none = await readAs(on.w, manager, 'files/content?path=skills/notes/none.md');
@@ -585,6 +621,63 @@ describe('path_access on: a write answer never tells a closed agent file apart f
         ['files/content?path=agents/closed.yaml', 404],
         ['files/content?path=agents/open.yaml', 200],
       ],
+    });
+  });
+});
+
+describe('path_access on: a person without project.file.read pulls the config their level reads (A2.11)', () => {
+  /** A pull as `kortix config pull` reads it: the head (`config/versions?limit=1`), its files, then each file raw at the head. */
+  async function pull(w: Workspace, token: string) {
+    const get = (route: string) => app.request(`/v1/projects/${w.projectId}/${route}`, { headers: { Authorization: `Bearer ${token}` } });
+    const list = await get('config/versions?limit=1');
+    if (list.status !== 200) return { status: list.status, code: ((await list.json()) as { code?: string }).code };
+    const { head } = (await list.json()) as { head: string };
+    const detail = await get(`config/versions/${encodeURIComponent(head)}`);
+    expect(detail.status).toBe(200);
+    const { files } = (await detail.json()) as { files: Array<{ path: string }> };
+    const raw: Record<string, number> = {};
+    for (const { path } of files) raw[path] = (await get(`files/raw?path=${encodeURIComponent(path)}&ref=${encodeURIComponent(head)}`)).status;
+    // What the pull never lists stays closed by path too.
+    const unlisted: Record<string, number> = {};
+    for (const path of Object.keys(CONFIG).filter((p) => !(p in raw))) {
+      unlisted[path] = (await get(`files/raw?path=${encodeURIComponent(path)}&ref=${encodeURIComponent(head)}`)).status;
+    }
+    return { status: 200, files: files.map((f) => f.path).sort(), raw, unlisted };
+  }
+
+  test('a plain member pulls /Agents only, the agents IAM lets them use; with read grants on every top folder, everything; flag off: 403', async () => {
+    await configObjectType();
+    const answers: Record<'off' | 'on', Record<string, unknown>> = { off: {}, on: {} };
+    for (const flag of ['off', 'on'] as const) {
+      const { w } = await readWorkspace(flag === 'on');
+      const plain = await person(w, { projectRole: 'member' });
+      const reader = await person(w, { projectRole: 'member' });
+      // The plain member may use the agent `open`: IAM closes every other agent and the `notes` skill to the member tier.
+      await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'agent', resourceId: 'open', principalType: 'member', principalId: plain.userId, grantedBy: w.owner });
+      for (const top of ['/Agents', '/Skills', '/Config']) await storeGrant(w, 'config', top, { type: 'user', id: reader.userId }, 'read');
+      clearAuthorizeCaches();
+      answers[flag] = { plain: await pull(w, plain.token), reader: await pull(w, reader.token) };
+    }
+    // Flag off: a member reads no file, as today.
+    expect(answers.off).toEqual({ plain: { status: 403, code: 'project_role_insufficient' }, reader: { status: 403, code: 'project_role_insufficient' } });
+    const every = Object.keys(CONFIG).sort();
+    expect(answers.on).toEqual({
+      plain: {
+        status: 200,
+        files: ['agents/open.yaml'],
+        raw: { 'agents/open.yaml': 200 },
+        // A closed agent's file answers as a missing one; `/Skills` and `/Config` refuse at the gate.
+        unlisted: {
+          'kortix.yaml': 403,
+          'agents/closed.yaml': 404,
+          'agents/worker.yaml': 404,
+          'skills/notes/SKILL.md': 403,
+          'skills/notes/references/a.md': 403,
+          'skills/triage/SKILL.md': 403,
+          'workflows/daily.md': 403,
+        },
+      },
+      reader: { status: 200, files: every, raw: Object.fromEntries(every.map((path) => [path, 200])), unlisted: {} },
     });
   });
 });

@@ -596,13 +596,14 @@ describe('path_access on: one read rule, the Files tree and the raw file routes'
         expect([who, r.path, r.level === 'none']).toEqual([who, r.path, r.tree === 404]);
       }
     }
-    // A member reads no file: the raw route's own gate (`project.file.read`) answers 403 first. In the tree,
-    // `/Agents` reads with `project.read`, as `GET /agents/<name>/config` does; `/Skills` and `/Config` stay none.
+    // A member (no project.file.read): in the tree, `/Agents` reads with `project.read`, as `GET /agents/<name>/config`
+    // does; `/Skills` and `/Config` stay none. The raw route's gate takes the same level (A2.11): an agent file reads
+    // exactly where the tree reads it; in `/Skills` and `/Config` the gate answers 403 first.
     for (const r of of('member')) {
-      expect([r.path, r.raw]).toEqual([r.path, 403]);
       const agent = /^agents\/([^/]+)\.yaml$/.exec(r.path);
       const byName = agent ? (await rawRead(w, m.token, `agents/${agent[1]}/config`)).status : 404;
       expect([r.path, r.tree, r.level === 'none']).toEqual([r.path, byName, byName === 404]);
+      expect([r.path, r.raw]).toEqual([r.path, agent ? r.tree : 403]);
     }
 
     // The table is not vacuous: what each principal reads, at which level.

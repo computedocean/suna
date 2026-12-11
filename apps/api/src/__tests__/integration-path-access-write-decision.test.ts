@@ -587,6 +587,30 @@ describe('security review 7b: a token scope refusal is never a suggestion', () =
   });
 });
 
+describe('A2.11: the write gate asks the level first; a refusal no level lifts stands on every action of the gate', () => {
+  test("a key whose scope holds project.file.write but not project.gitops.push: PUT files/content 403 key_scope_insufficient, nothing held; the same person's full key suggests (202)", async () => {
+    const w = await workspace({ 'workflows/daily.md': '# daily\n' });
+    const person = await personWithId(w, { actions: READS }, 'pushless');
+    const scopes = { permissions: ['project.read', 'project.file.read', 'project.file.write'] };
+    const pushless = (await createAccountToken({ accountId: w.accountId, userId: person.userId, name: 'synthetic-pushless-key', projectId: w.projectId, scopes })).secretKey;
+    // The save names the revision it replaces: git's blob id of the head's text.
+    const read = await call(w, 'GET', `/v1/projects/${w.projectId}/files/content?path=workflows/daily.md`);
+    const revision = new Bun.CryptoHasher('sha1').update(`blob ${Buffer.byteLength(String(read.body.content))}\0${read.body.content}`).digest('hex');
+    const [row] = await db.select({ defaultBranch: projects.defaultBranch }).from(projects).where(eq(projects.projectId, w.projectId));
+    const put = (token: string) =>
+      call({ ...w, token }, 'PUT', `/v1/projects/${w.projectId}/files/content`, { path: 'workflows/daily.md', content: '# edited\n', ref: row!.defaultBranch, expected_revision: revision });
+    // The person reads /Config (project.file.read): the level opens the gate. The key's scope still leaves out the push.
+    const refused = await put(pushless);
+    expect([refused.status, refused.body.code]).toEqual([403, 'key_scope_insufficient']);
+    const held = () => db.select().from(changeRequests).where(and(eq(changeRequests.projectId, w.projectId), eq(changeRequests.createdBy, person.userId)));
+    expect(await held()).toEqual([]);
+    // The same person's full key: the level reads, the role refusals lift, the save suggests.
+    const suggested = await put(person.bearer);
+    expect([suggested.status, suggested.body.held]).toEqual([202, true]);
+    expect((await held()).length).toBe(1);
+  });
+});
+
 /** Activate service account `serviceAccountId` of `w`: bind it a project role of `actions`, so IAM authorizes its sessions as it. */
 async function activate(w: Workspace, serviceAccountId: string, actions: string[]) {
   const roleId = crypto.randomUUID();

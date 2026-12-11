@@ -72,68 +72,106 @@ export async function assertProjectCapability(
   const actor = await actorOf(c, accountId);
   const obj = { type: 'project' as const, id: projectId, ...(resource ? { resource } : {}) };
   if (configPaths && action === 'project.file.read') {
-    // `assertAuthorized`, keeping the verdict's reason: only a role that lacks the read may take a grant for it.
-    const verdict = await authorize(actor, action, obj);
-    if (verdict.allowed) return;
-    if (verdict.reason === 'project_role_insufficient' && (await configGrantsReadEvery(actor, projectId, configPaths))) return;
-    throw buildDenialError(action, verdict.reason);
+    await configReadVerdict(actor, projectId, configPaths);
+    return;
   }
   await assertAuthorized(actor, action, obj);
 }
 
 /**
- * The config paths one request reads (the path read) or writes (every path it
- * changes), for the `project.file.read` gate of the config routes
- * (Drive-style Access Plan S4). With `path_access` on, a config grant at read
- * or above that covers every one of `paths` satisfies the gate for that
- * request: a person whose role lacks `project.file.read` (the built-in
- * member) reads and saves where a grant opens the config. The scope and the
- * write path still decide each path after the gate. Without such a grant,
- * with the flag off (read from `row`, no query), or for a request that names
- * no path, the gate answers as before. Only a person's grants count: a
- * session never reaches its person's, and an agent keeps its own read right
- * (iam/path-access.ts `configGrantsReadEvery`). Only where IAM refused for
- * the role (`project_role_insufficient`), and only for a credential with no
- * key scope (a browser login, an unscoped PAT): a workspace key whose scope
- * leaves the read out, or any other refusal, answers as before.
+ * The read gate of a config content route (Drive-style Access Plan S4,
+ * A2.11): `project.file.read`, or with `path_access` on the caller's level
+ * on `request` ({@link ConfigRequestPaths}). An agent session first needs
+ * its repository access (403 `session_repository_access_denied`). Answers
+ * `fileRead: false` when only the level opened the gate: the route's read
+ * scope then filters every path by level (`fileRead` of
+ * projects/lib/project-resources.ts `ResourceAccessContext`). Throws the
+ * read's 403 otherwise. Flag off: the queries and the answers of
+ * `assertProjectCapability` with `project.file.read`.
+ */
+export async function assertConfigRead(c: Context, accountId: string, projectId: string, request: ConfigRequestPaths): Promise<{ fileRead: boolean }> {
+  await assertAgentSessionWorkspaceAllowsRepository(c, accountId, projectId);
+  return configReadVerdict(await actorOf(c, accountId), projectId, request);
+}
+
+async function configReadVerdict(actor: Actor, projectId: string, request: ConfigRequestPaths): Promise<{ fileRead: boolean }> {
+  const action = 'project.file.read';
+  // `assertAuthorized`, keeping the verdict's reason: only a role that lacks the read may take the level for it.
+  const verdict = await authorize(actor, action, { type: 'project', id: projectId });
+  if (verdict.allowed) return { fileRead: true };
+  if (verdict.reason === 'project_role_insufficient' && (await configLevelReads(actor, projectId, request))) return { fileRead: false };
+  throw buildDenialError(action, verdict.reason);
+}
+
+/**
+ * The config paths one request reads (the path read, or with `under` the
+ * folder it lists) or writes (every path it changes), for the
+ * `project.file.read` gate of the config routes (Drive-style Access Plan S4,
+ * A2.11). With `path_access` on, the caller's level satisfies the gate for
+ * that request (iam/path-access.ts `configLevelReads`): the role rule (read
+ * in `/Agents`; `/Skills` and `/Config` read only with `project.file.read`)
+ * and the config grants that reach the caller. A person whose role lacks
+ * `project.file.read` (the built-in member) reads `/Agents`, and reads and
+ * saves where a grant opens the config. The scope and the write path still
+ * decide each path after the gate, and a read the level opened filters every
+ * path by level (`fileRead: false`). With the flag off (read from `row`, no
+ * query), or for a request that names no path, the gate answers as before.
+ * Only a person counts: a session never reaches its person's grants, and an
+ * agent keeps its own read right. Only where IAM refused for the role
+ * (`project_role_insufficient`), and only for a credential with no key scope
+ * (a browser login, an unscoped PAT): a workspace key whose scope leaves the
+ * read out, or any other refusal, answers as before.
  */
 export interface ConfigRequestPaths {
   row: ConfigStoreProject & { metadata: unknown; manifestPath: string | null };
+  /** The files read or written; with `under`, the folders listed (`''`: the whole config). */
   paths: readonly string[];
   /**
-   * A read (`files/content`, `files/raw`): whether the config volume head
-   * serves it. The grants open a read only there, and only for paths the
-   * served config holds (`refusedServedConfigPaths`, the predicate that
-   * decides what the volume holds): never a git ref, never an older version,
-   * never a file outside the config. Absent for a write, which the config
-   * store checks itself (check 1 of apply-change.ts).
+   * A listing, an archive, a search or the config versions: the level must
+   * read some path in each folder of `paths` (`gateReadsUnder`), and the
+   * route's read scope filters every path it answers by level.
+   */
+  under?: boolean;
+  /**
+   * A read (a file, a listing, an archive, a search, the config versions):
+   * whether the config volume head serves it. The level opens a read only
+   * there, and a file read only for paths the served config holds
+   * (`refusedServedConfigPaths`, the predicate that decides what the volume
+   * holds): never a git ref, never an older version, never a file outside
+   * the config. The config versions ask only that the volume has a head:
+   * their scope then hides, at each version, every path at level none.
+   * Absent for a write, which the config store checks itself (check 1 of
+   * apply-change.ts).
    */
   readAtHead?: () => Promise<boolean>;
 }
 
 /**
- * Whether the config grants that reach `actor` open every path of `request`
- * at read or above ({@link ConfigRequestPaths}). Asked only after IAM refused
- * `project.file.read`. False with no query when `path_access` is off or a
- * path is no config path (workspace content, `memory/` and `apps/`, is in
- * `/Project`).
+ * Whether the level of `actor` reads `request` ({@link ConfigRequestPaths}).
+ * Asked only after IAM refused `project.file.read`. False with no query when
+ * `path_access` is off or a path is no config path (workspace content,
+ * `memory/` and `apps/`, is in `/Project`).
  */
-async function configGrantsReadEvery(actor: Actor, projectId: string, request: ConfigRequestPaths): Promise<boolean> {
+async function configLevelReads(actor: Actor, projectId: string, request: ConfigRequestPaths): Promise<boolean> {
   if (request.paths.length === 0) return false;
   const { resolveFeatureFlag } = await import('../../feature-flags/registry');
   if (!resolveFeatureFlag(request.row.metadata, 'path_access')) return false;
-  const [{ isContentPath }, { configRelativePath }, { configGrantsReadEvery: grantsReadEvery }] = await Promise.all([
+  const [{ isContentPath }, { configRelativePath }, { configLevelReads: levelReads }] = await Promise.all([
     import('../config-source/config-paths'),
     import('../../shared/config-folders'),
     import('../../iam/path-access'),
   ]);
-  if (request.paths.some((path) => configRelativePath(path) === null || isContentPath(path))) return false;
-  if (!(await grantsReadEvery(actor, projectId, request.row.manifestPath ?? MANIFEST_FILENAME, request.paths))) return false;
+  const named = (path: string) => (request.under && path === '') || configRelativePath(path) !== null;
+  if (request.paths.some((path) => !named(path) || isContentPath(path))) return false;
+  const root = request.row.manifestPath ?? MANIFEST_FILENAME;
+  if (!(await levelReads(actor, projectId, root, { paths: request.paths, ...(request.under ? { under: true } : {}) }))) return false;
   if (!request.readAtHead) return true;
-  // A read: only config paths of the served config, and only at its volume head (no volume head: git serves it).
-  const { refusedServedConfigPaths, servedConfigWriteRule } = await import('./config-volume-head');
-  const rule = await servedConfigWriteRule(request.row);
-  if (!rule || refusedServedConfigPaths(rule, request.paths).length !== request.paths.length) return false;
+  // A file read: only config paths of the served config. Any read: only at its volume head (no volume head: git serves it).
+  if (!request.under) {
+    const { refusedServedConfigPaths, servedConfigWriteRule } = await import('./config-volume-head');
+    const rule = await servedConfigWriteRule(request.row);
+    if (!rule || refusedServedConfigPaths(rule, request.paths).length !== request.paths.length) return false;
+  }
   return request.readAtHead();
 }
 

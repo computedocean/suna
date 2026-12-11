@@ -253,7 +253,7 @@ describe('path_access and kortix_bot on: one /Agents folder (AD36)', () => {
     expect([fx.headOf(w), fx.fileAtHead(w, 'agents/alpha.yaml')]).toEqual([head, edited]);
   });
 
-  test("a person who may run alpha reads both at read, each store refusing its own write; one who may not sees alpha.yaml only through a config grant, never the Bot folder", async () => {
+  test("a person who may run alpha reads both at read; the Drive refuses their write, the config store holds it as a suggestion; one who may not sees alpha.yaml only through a config grant, never the Bot folder", async () => {
     const w = await agentsWorkspace({ pathAccess: true, kortixBot: true });
     const { driveId, volume } = await driveOf(w, { 'Agents/alpha/notes.md': NOTES });
     const runner = await runnerOf(w, 'alpha');
@@ -267,13 +267,14 @@ describe('path_access and kortix_bot on: one /Agents folder (AD36)', () => {
     ]);
     expect((await files(runner.token, 'GET', `${driveId}/files/content?path=${q('/Agents/alpha.yaml')}`)).text).toBe(CONFIG['agents/alpha.yaml']!);
     expect((await files(runner.token, 'GET', `${driveId}/files/content?path=${q('/Agents/alpha/notes.md')}`)).text).toBe(NOTES);
-    // The Drive refuses a write below read (its own 403); the config write path asks project.file.read first (its own 403).
+    // The Drive refuses a write below read (its own 403). The config write path asks the level (A2.11): the runner reads
+    // /Agents by the role rule, so the save holds the change as their suggestion (202). Nothing is saved.
     const head = fx.headOf(w);
     const driveWrite = await files(runner.token, 'PUT', `${driveId}/files/content?path=${q('/Agents/alpha/notes.md')}`, { body: 'By a runner.\n' });
     expect(driveWrite.status).toBe(403);
     expect(driveWrite.json.code).not.toBe('project_role_insufficient');
     const configWrite = await files(runner.token, 'PUT', `${driveId}/files/content?path=${q('/Agents/alpha.yaml')}`, { body: agentFile('alpha', 'By a runner.') });
-    expect([configWrite.status, configWrite.json.code, configWrite.json.action]).toEqual([403, 'project_role_insufficient', 'project.file.read']);
+    expect([configWrite.status, configWrite.json.status, configWrite.json.held]).toEqual([202, 'held', true]);
     expect([fx.headOf(w), driveFiles(volume)]).toEqual([head, { 'Agents/alpha/notes.md': NOTES }]);
 
     // A member who may not run alpha: /Agents is there (every member reads it), empty.

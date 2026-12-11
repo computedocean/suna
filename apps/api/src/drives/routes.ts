@@ -1717,7 +1717,7 @@ async function configAccessOf(c: DriveContext, caller: Caller, path: string) {
       label: labels.get(`${g.principalType}:${g.principalId}`) ?? g.principalId,
       level: g.level,
     })),
-    generalAccess: { action: view.general.action, level: view.general.level, others: 'read' as const },
+    generalAccess: { action: view.general.action, level: view.general.level, others: view.general.others },
   };
 }
 
@@ -1824,7 +1824,8 @@ drivesApp.openapi(
       'The grants on the folder and the ones it inherits from folders above it. ' +
       '`grantable` is false for the project folder (`/Project`) and every path in it while Kortix made it or `config_volume` is on, unless `path_access` is on. ' +
       'With `path_access` on, a path of the config tree (`/Agents`, `/Skills`, `/Config` and below) lists its config grants, and `generalAccess` names the role rule: ' +
-      'who holds `action` has `level`, everyone else with project access reads it. 404 for a config path the served config does not hold.',
+      'who holds `action` has `level`; everyone else with project access (a plain member) has `others`: `read` in `/Agents`, `none` in `/Skills` and `/Config`. ' +
+      '404 for a config path the served config does not hold.',
     ...auth,
     request: { params: DriveParams, query: z.object({ path: z.string() }) },
     responses: {
@@ -1834,7 +1835,7 @@ drivesApp.openapi(
           access: AccessSchema,
           grantable: z.boolean(),
           grants: z.array(FolderGrantSchema),
-          generalAccess: z.object({ action: z.string(), level: LevelSchema, others: z.literal('read') }).optional(),
+          generalAccess: z.object({ action: z.string(), level: LevelSchema, others: z.enum(['read', 'none']) }).optional(),
         }),
         'Folder access',
       ),

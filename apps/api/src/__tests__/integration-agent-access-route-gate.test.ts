@@ -5,12 +5,14 @@
  * the accounts an agent runs a connector as: its permission lines outside its
  * file (Drive-style Access Plan AD13).
  *
- * The gate is `project.connector.write`, then `project.agent.write`, with
- * `path_access` off or on: a config grant of manage on the agent's file does
- * not open it, because deciding `path_access` there would read the project
- * row, which the refused path never read. Run with `KORTIX_SQL_TRACE`, this
- * suite proves the flag-off path runs today's SQL (base vs branch sorted
- * diff). Every fixture is synthetic.
+ * The gate is `project.connector.write`, then manage on the agent's file
+ * `/Agents/<name>.yaml` (AD13, M4; A2.11): `project.agent.write` gives it
+ * (the role rule), and with `path_access` on a person's config grant of
+ * manage on the file gives it too. A grant of write, a grant on another
+ * agent's file, or any grant with the flag off opens nothing. The project row
+ * is read only after IAM refused `project.agent.write`: run with
+ * `KORTIX_SQL_TRACE`, this suite shows the allowed path runs today's SQL.
+ * Every fixture is synthetic.
  */
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import type { Workspace } from './helpers/config-volume-write-refusal';
@@ -68,7 +70,7 @@ async function workspace(pathAccess: boolean): Promise<Workspace> {
 const setAccess = (w: Workspace, token: string) =>
   call({ ...w, token }, 'PUT', `/v1/connectors/projects/${w.projectId}/agents/alpha/access/synthetic-crm`, { accounts: [] });
 
-describe('the agent access route gate: project.connector.write, then project.agent.write', () => {
+describe('the agent access route gate: project.connector.write, then manage on the agent file', () => {
   test('path_access off: without project.agent.write 403; with it the gate passes (the connector is not synced: 404)', async () => {
     const w = await workspace(false);
     const connectorsOnly = await personWithId(w, { actions: [...READS, CONNECTORS] }, 'connectors');
@@ -80,10 +82,31 @@ describe('the agent access route gate: project.connector.write, then project.age
     expect((await setAccess(w, neither.bearer)).status).toBe(403);
   });
 
-  test('path_access on: a config grant of manage on /Agents/alpha.yaml does not open it (403)', async () => {
-    const w = await workspace(true);
-    const granted = await personWithId(w, { actions: [...READS, CONNECTORS] }, 'granted');
-    await storeGrant(w, 'config', '/Agents/alpha.yaml', { type: 'user', id: granted.userId }, 'manage');
-    expect((await setAccess(w, granted.bearer)).status).toBe(403);
+  test('path_access on: a config grant of manage on /Agents/alpha.yaml opens it; write, another agent, or the flag off does not', async () => {
+    const answers: Record<'off' | 'on', Record<string, [number, unknown]>> = { off: {}, on: {} };
+    for (const flag of ['off', 'on'] as const) {
+      const w = await workspace(flag === 'on');
+      const grantees = {
+        manage: ['/Agents/alpha.yaml', 'manage'],
+        folder: ['/Agents', 'manage'],
+        write: ['/Agents/alpha.yaml', 'write'],
+        other: ['/Agents/beta.yaml', 'manage'],
+      } as const;
+      for (const [label, [path, level]] of Object.entries(grantees)) {
+        const granted = await personWithId(w, { actions: [...READS, CONNECTORS] }, label);
+        await storeGrant(w, 'config', path, { type: 'user', id: granted.userId }, level);
+        const answer = await setAccess(w, granted.bearer);
+        answers[flag][label] = [answer.status, answer.body.code];
+      }
+      // A manage grant never stands for `project.connector.write`: the first half of the gate.
+      const noConnectors = await personWithId(w, { actions: READS }, 'no-connectors');
+      await storeGrant(w, 'config', '/Agents/alpha.yaml', { type: 'user', id: noConnectors.userId }, 'manage');
+      answers[flag]['no connector write'] = [(await setAccess(w, noConnectors.bearer)).status, null];
+    }
+    const refused: [number, unknown] = [403, 'project_role_insufficient'];
+    // Passed: the gate let the write through, and the connector is not synced (404).
+    const passed: [number, unknown] = [404, 'connector_not_found'];
+    expect(answers.off).toEqual({ manage: refused, folder: refused, write: refused, other: refused, 'no connector write': [403, null] });
+    expect(answers.on).toEqual({ manage: passed, folder: passed, write: refused, other: refused, 'no connector write': [403, null] });
   });
 });

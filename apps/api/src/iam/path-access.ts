@@ -691,24 +691,96 @@ export async function loadConfigPrincipal(actor: Actor, projectId: string): Prom
   return { kind, grants: grants.filter((g) => grantReaches(g, subject)), projectGrants: grants, ...scoped };
 }
 
+// ─── Read gates with path_access on (Drive-style Access Plan A2.11) ─────────
+
 /**
- * Whether `actor` is a person whose config grants ({@link loadConfigPrincipal}:
- * theirs and their teams') open every config path of `paths` at read or
- * above, for a root manifest at `root`. The `project.file.read` gate of the
- * config routes asks it after IAM refused (Drive-style Access Plan S4,
- * projects/lib/http-project-access.ts `ConfigRequestPaths`). Only a person:
- * a session never reaches its person's grants, and an agent's or a service
+ * A person's level at config path `configPath` for a read gate that IAM
+ * refused `project.file.read`: the role rule with no write action and no
+ * file read ({@link roleRule}: read in `/Agents`, none in `/Skills` and
+ * `/Config`) and the config grants that reach them, at its level tree path
+ * ({@link levelTreePath}: an agent's prompt at its agent file). The read
+ * scope hides the agents and skills IAM closes after the gate
+ * (projects/lib/project-resources.ts), so this level asks no scope. A write
+ * action never counts here: the gate asks a read.
+ */
+export function gateReadLevel(configPath: string, root: string, grants: readonly Pick<FolderGrant, 'path' | 'level'>[]): PathLevel {
+  const tree = levelTreePath(configPath, root);
+  return maxLevel(roleRule(() => false, configPath, tree, false, root), grantLevel(grants, tree));
+}
+
+/**
+ * Whether a person reads some config path in folder `folder` (a config path;
+ * `''`: the whole config) by {@link gateReadLevel}: the folder's own level,
+ * an agents folder inside it (the rule reads `/Agents`), or a config grant
+ * on a path inside it. A listing, an archive, a search and the config
+ * versions ask it; the read scope then filters each path by its level.
+ */
+export function gateReadsUnder(folder: string, root: string, grants: readonly Pick<FolderGrant, 'path' | 'level'>[]): boolean {
+  if (folder === '' || pathLevelAtLeast(gateReadLevel(folder, root, grants), 'read')) return true;
+  const inside = (path: string) => path.startsWith(`${folder}/`);
+  if ([agentFolderOf(root), AGENT_FILES_DIR].some(inside)) return true;
+  return grants.some((g) => pathLevelAtLeast(g.level, 'read') && levelTreeSources(g.path, root).some(inside));
+}
+
+/**
+ * What a config read gate asks of the level (projects/lib/http-project-access.ts
+ * `ConfigRequestPaths`): `paths`, each read; with `under`, the folders each
+ * listed ({@link gateReadsUnder}).
+ */
+export interface ConfigReadRequest {
+  paths: readonly string[];
+  under?: boolean;
+}
+
+/**
+ * Whether `actor` is a person whose level reads `request` ({@link gateReadLevel},
+ * {@link gateReadsUnder}), for a root manifest at `root`. The
+ * `project.file.read` gate of the config content routes asks it after IAM
+ * refused the read (Drive-style Access Plan S4, A2.11). Only a person: a
+ * session never reaches its person's grants, and an agent's or a service
  * account's read right stays its own (its list, its role), so the seed,
  * which freezes every agent's rule into grants, moves no gate (T3). Only
  * with no key scope: a workspace key whose scope leaves the read out stays
- * without it. A path takes the grants of its level tree path
- * ({@link levelTreePath}): an agent's prompt opens with its agent file.
+ * without it. Reads the project's config grants once.
  */
-export async function configGrantsReadEvery(actor: Actor, projectId: string, root: string, paths: readonly string[]): Promise<boolean> {
+export async function configLevelReads(actor: Actor, projectId: string, root: string, request: ConfigReadRequest): Promise<boolean> {
   const { kind, grants, keyScopes } = await loadConfigPrincipal(actor, projectId);
-  // A workspace key with a scope acts inside that scope only: a grant to its person never stands for a right it left out.
-  if (kind !== 'person' || keyScopes || grants.length === 0) return false;
-  return paths.every((path) => grantLevel(grants, levelTreePath(path, root)) !== 'none');
+  // A workspace key with a scope acts inside that scope only: neither the rule nor a grant to its person stands for a right it left out.
+  if (kind !== 'person' || keyScopes || request.paths.length === 0) return false;
+  if (request.under) return request.paths.every((folder) => gateReadsUnder(folder, root, grants));
+  return request.paths.every((path) => pathLevelAtLeast(gateReadLevel(path, root, grants), 'read'));
+}
+
+/**
+ * Whether the role rule at `fileRead` (IAM's `project.file.read` answer)
+ * reads every top folder of the config tree ({@link roleRule}): `/Agents`
+ * always, `/Skills` and `/Config` only with the read. A read scope applies
+ * to a caller it leaves a top folder below read
+ * (projects/lib/project-resources.ts `scopeRules`), whatever IAM's agent and
+ * skill rules let it use.
+ */
+export function roleRuleReadsEveryTop(fileRead: boolean, root: string): boolean {
+  return CONFIG_TREE_FOLDERS.every((top) => {
+    const folder = configTreeSource(top, root)!;
+    return pathLevelAtLeast(roleRule(() => false, folder, top, fileRead, root), 'read');
+  });
+}
+
+/**
+ * The person's level on agent `name`'s file `/Agents/<name>.yaml` when IAM
+ * refused `project.agent.write` (the rule's manage term): read by the rule,
+ * raised by the config grants that reach them, capped by the acting key's
+ * scope ({@link grantWithinScope}). A route that writes an agent's
+ * permission lines outside its file (the connector access route, AD13, M4)
+ * asks it at manage. Only a person: an agent never gives itself accounts
+ * (the grant ceiling does not cover them), and a session never reaches its
+ * person's grants. Reads the project's config grants once.
+ */
+export async function personAgentFileLevel(actor: Actor, projectId: string, name: string): Promise<PathLevel> {
+  const { kind, grants, keyScopes } = await loadConfigPrincipal(actor, projectId);
+  if (kind !== 'person') return 'none';
+  const tree = agentTreePath(name);
+  return maxLevel('read', grantWithinScope(grantLevel(grants, tree), tree, PROJECT_ACTIONS.PROJECT_AGENT_WRITE, keyScopes));
 }
 
 /**
@@ -786,6 +858,17 @@ export function configTreeWriteAction(tree: string, root: string): ConfigWriteAc
  */
 export function configRoleRuleLevel(tree: string): 'manage' | 'write' {
   return pathWithinFolder(tree, CONFIG_TREE.agents) ? 'manage' : 'write';
+}
+
+/**
+ * The level the role rule gives every other person with project access at
+ * `tree`: the built-in member, whose role holds neither `tree`'s write
+ * action nor `project.file.read` ({@link roleRule}): read in `/Agents`, none
+ * in `/Skills` and `/Config`. A role that reads the workspace's files reads
+ * every path; a config grant adds to it.
+ */
+export function configRoleRuleOthersLevel(tree: string, root: string): 'read' | 'none' {
+  return roleRule(() => false, configTreeSource(tree, root) ?? tree, tree, false, root) === 'none' ? 'none' : 'read';
 }
 
 /**

@@ -505,6 +505,54 @@ const pathAccessDecision = {
   },
 };
 
+/** The files that may pass `project.file.read` to a call: the access seam, the read gate of the config routes, and the catalogs. */
+const READ_GATE_HOMES = [
+  'iam/path-access.ts',
+  // `assertConfigRead`: `project.file.read`, or with `path_access` on the caller's level.
+  'projects/lib/http-project-access.ts',
+  'iam/actions.ts',
+];
+
+/**
+ * `kortix-api/path-access-read-gate` (Drive-style Access Plan A2.11): with
+ * `path_access` on, a read of config content takes the caller's level, not
+ * `project.file.read` alone (the built-in member reads `/Agents` by the role
+ * rule). The rule flags `PROJECT_FILE_READ` (a member access) or
+ * `'project.file.read'` passed straight to a call, outside its homes: an
+ * IAM gate written by hand. A config content route asks `assertConfigRead`
+ * (projects/lib/http-project-access.ts) instead. The uses that existed when
+ * the rule was added are recorded in eslint-suppressions.json, one count per
+ * file. Limits: the rule cannot tell a config read from a workspace content
+ * read or a key-scope check; it flags every call that passes the action, so
+ * a new gate on workspace content is recorded by hand. The action in an
+ * array, a set or a comparison passes.
+ */
+const pathAccessReadGate = {
+  meta: {
+    type: 'problem',
+    messages: {
+      readGate:
+        "'{{name}}' gates a read by hand. A config content read takes the caller's level with `path_access` on: ask `assertConfigRead` (projects/lib/http-project-access.ts), or `pathLevel` (iam/path-access.ts).",
+    },
+    schema: [],
+  },
+  create(context) {
+    const rel = relative(SRC, context.filename).split(sep).join('/');
+    if (READ_GATE_HOMES.includes(rel)) return {};
+    /** @param {any} node */
+    const passed = (node) => node.parent?.type === 'CallExpression' && node.parent.arguments.includes(node);
+    return {
+      MemberExpression(/** @type {any} */ node) {
+        const name = node.computed ? (node.property.type === 'Literal' ? node.property.value : undefined) : node.property.name;
+        if (name === 'PROJECT_FILE_READ' && passed(node)) context.report({ node, messageId: 'readGate', data: { name } });
+      },
+      Literal(/** @type {any} */ node) {
+        if (node.value === 'project.file.read' && passed(node)) context.report({ node, messageId: 'readGate', data: { name: node.value } });
+      },
+    };
+  },
+};
+
 export default tseslint.config(
   // Tests reach whatever they exercise. One-off ops scripts talk to a terminal.
   { ignores: ['src/**/*.test.ts', 'src/**/__tests__/**', 'src/scripts/**'] },
@@ -522,6 +570,7 @@ export default tseslint.config(
           'guarded-status': guardedStatus,
           'git-config-read': gitConfigRead,
           'path-access-decision': pathAccessDecision,
+          'path-access-read-gate': pathAccessReadGate,
         },
       },
     },
@@ -533,6 +582,7 @@ export default tseslint.config(
       'kortix-api/guarded-status': 'error',
       'kortix-api/git-config-read': 'error',
       'kortix-api/path-access-decision': 'error',
+      'kortix-api/path-access-read-gate': 'error',
       'no-console': 'error',
       // A statement after a return is dead code that still reads as live.
       // KRTX-2987: a model assignment after a `return` saved every channel

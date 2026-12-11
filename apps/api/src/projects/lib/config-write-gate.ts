@@ -7,20 +7,23 @@
  * call: the answers and the queries are today's.
  *
  * With `path_access` on and the config volume serving the workspace, a gate
- * is "level ≥ read on the target": a caller whose action IAM refuses passes
- * when their level reads every target path (`routeReadLevel`,
- * iam/path-access.ts), and the save decides between a save and a suggestion
- * (`decideWrite`). A caller who reads no target gets the action's 403, as
- * before. The flag and the volume are read only after an action is refused.
- * Only a role's refusal of a person or an agent session is open to the
- * level ({@link LEVEL_DECIDES_REASONS}): a token's own scope, a workspace
- * key bound elsewhere, a service account or a bot key keeps its 403.
+ * is "level ≥ read on the target", asked first (Drive-style Access Plan
+ * A2.11): a person or an agent session whose level reads every target path
+ * (`routeReadLevel`, iam/path-access.ts) reaches the save, and the save
+ * decides between a save and a suggestion (`decideWrite`). IAM's write
+ * actions no longer open the gate for a caller whose level reads a target;
+ * they still close it with a refusal no level lifts
+ * ({@link LEVEL_DECIDES_REASONS}: a token's own scope, a workspace key bound
+ * elsewhere, a closing workspace). A caller who reads no target gets the
+ * first refused action's 403, as before, or passes when IAM grants every
+ * action. A service account or a bot key never takes the level. The flag is
+ * read from the row (no query).
  */
 import type { Context } from 'hono';
-import { HTTPException } from 'hono/http-exception';
 import { PROJECT_ACTIONS } from '../../iam/actions';
 import { actorOf, type Actor } from '../../iam/actor';
 import { authorize } from '../../iam/authorize';
+import { buildDenialError } from '../../iam/denial-message';
 import {
   configRouteGateActions,
   loadConfigPrincipal,
@@ -31,8 +34,9 @@ import {
 } from '../../iam/path-access';
 import type { AppEnv } from '../../types';
 import { personSuggests } from '../held-changes';
-import { assertProjectCapability } from './access';
+import { assertAgentSessionWorkspaceAllowsRepository, assertProjectCapability } from './access';
 import { servedConfigVolumeHead } from './config-volume-head';
+import { isRepositoryProjectAction } from './session-workspace-access';
 import type { ProjectRow } from './serializers';
 
 /**
@@ -60,17 +64,6 @@ function suggests(actor: Actor): boolean {
   return kind === 'agent_session' && !actor.credential.serviceAccountKey;
 }
 
-/** The `code` of a 403's body, read from a clone (reading `err.res` itself would leave the 403 unsendable). */
-async function refusalCode(err: HTTPException): Promise<unknown> {
-  const body = (await err.res?.clone().json().catch(() => null)) as { code?: unknown } | null;
-  return body?.code;
-}
-
-/** Whether the level decides `project`'s config writes: `path_access` on (no query) and the config volume serves it. */
-async function levelDecides(project: ProjectRow): Promise<boolean> {
-  return personSuggests(project) && (await servedConfigVolumeHead(project)) !== null;
-}
-
 /** Whether `actor` reads every tree path of `targets` in `project` (`routeReadLevel`). No target: false. */
 async function readsEveryTarget(actor: Actor, projectId: string, targets: readonly string[]): Promise<boolean> {
   if (targets.length === 0) return false;
@@ -83,9 +76,10 @@ async function readsEveryTarget(actor: Actor, projectId: string, targets: readon
 /**
  * Assert route gate `gate` of a config write in `loaded`'s workspace (see the
  * header). `targets`: the tree paths the write changes (`/Agents/<n>.yaml`,
- * `/Skills/<slug>`, `/Config/<path>`), read only after an action is refused;
- * empty or null: the action's 403 stands. Throws the first refused action's
- * 403 unless the level decides and reads every target.
+ * `/Skills/<slug>`, `/Config/<path>`); empty or null: no level opens the
+ * gate. With `path_access` off, or while git serves the workspace: each
+ * action asserted in order, today's queries and answers. Throws the first
+ * refused action's 403 unless the level reads every target.
  */
 export async function assertConfigWriteGate(
   c: Context<AppEnv>,
@@ -94,21 +88,38 @@ export async function assertConfigWriteGate(
   targets: () => Promise<readonly string[] | null> | readonly string[] | null,
 ): Promise<void> {
   const { row } = loaded;
-  for (const action of configRouteGateActions(gate)) {
-    try {
-      await assertProjectCapability(c, loaded.userId, row.accountId, row.projectId, action);
-    } catch (err) {
-      // Only a role's refusal of a person or an agent session is open to the level (LEVEL_DECIDES_REASONS).
-      if (!(err instanceof HTTPException) || err.status !== 403 || !LEVEL_DECIDES_REASONS.has(await refusalCode(err))) throw err;
-      if (!(await levelDecides(row))) throw err;
-      const actor = await actorOf(c, row.accountId);
-      if (!suggests(actor)) throw err;
-      const trees = await targets();
-      if (!trees || !(await readsEveryTarget(actor, row.projectId, trees))) throw err;
-      // The level reads every target: the save decides. The later actions of the gate are not asked.
-      return;
-    }
+  const actions = configRouteGateActions(gate);
+  if (personSuggests(row) && (await levelOpensGate(c, row, actions, targets))) return;
+  for (const action of actions) await assertProjectCapability(c, loaded.userId, row.accountId, row.projectId, action);
+}
+
+/**
+ * The level-first half of the gate, with `path_access` on: whether the
+ * caller's level reads every target while the config volume serves the
+ * workspace, and IAM refuses no action of `actions` for a reason a level
+ * cannot lift. An agent session first needs its repository access for a
+ * repository action (403 `session_repository_access_denied`, as
+ * `assertProjectCapability` asks it). False: IAM's actions decide.
+ */
+async function levelOpensGate(
+  c: Context<AppEnv>,
+  row: ProjectRow,
+  actions: readonly string[],
+  targets: () => Promise<readonly string[] | null> | readonly string[] | null,
+): Promise<boolean> {
+  if ((await servedConfigVolumeHead(row)) === null) return false;
+  const actor = await actorOf(c, row.accountId);
+  if (!suggests(actor)) return false;
+  const trees = await targets();
+  if (!trees || trees.length === 0) return false;
+  if (actions.some(isRepositoryProjectAction)) await assertAgentSessionWorkspaceAllowsRepository(c, row.accountId, row.projectId);
+  if (!(await readsEveryTarget(actor, row.projectId, trees))) return false;
+  for (const action of actions) {
+    const verdict = await authorize(actor, action, { type: 'project', id: row.projectId });
+    // A refusal no level lifts stands (a token's scope, a closing workspace): the save never sees the write.
+    if (!verdict.allowed && !LEVEL_DECIDES_REASONS.has(verdict.reason)) throw buildDenialError(action, verdict.reason);
   }
+  return true;
 }
 
 /** The tree path of config path `configPath` in `project` (`treePath`, its root manifest's folder). */

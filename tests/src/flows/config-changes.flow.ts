@@ -26,6 +26,7 @@ import { openWorld, type AgentPrincipalsWorld, type AgentSession } from "../fixt
 import { asPlatformAdmin } from "../fixtures/enterprise-access";
 import { setFeatureAsOperator } from "../fixtures/feature-flags";
 import { CliSandbox } from "../fixtures/cli";
+import { waitForStatus } from "../core/poll";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -1166,6 +1167,95 @@ flow(
     } finally {
       await setFeatureAsOperator(ctx, project.id, "path_access", null).catch(() => undefined);
       await w.close();
+    }
+  },
+);
+
+// ─── CFGV-12: path_access on: a plain member pulls the config their level reads ──
+
+/** Two agents and a skill in `kortix.yaml`; `path_access` moves each agent into `agents/<name>.yaml`. */
+const PULL_START: Record<string, string> = {
+  "kortix.yaml": [
+    "project:",
+    "  name: example-org-pull",
+    "default_agent: alpha",
+    "agents:",
+    "  alpha:",
+    "    description: Answers questions.",
+    "    prompt: You are alpha.",
+    "  beta:",
+    "    description: Drafts notes.",
+    "    prompt: You are beta.",
+    "skills:",
+    "  triage: skills/triage",
+    "",
+  ].join("\n"),
+  "skills/triage/SKILL.md": "---\nname: triage\ndescription: Synthetic triage.\n---\n\n# triage\n",
+};
+
+flow(
+  "CFGV-12",
+  {
+    domain: "config-versions",
+    requires: ["database", "configVolume"],
+    timeoutMs: 240_000,
+    routes: [`GET ${VERSIONS}`, `GET ${VERSION}`, `GET ${RAW}`, `POST ${IMPORT}`, `PUT ${FEATURES}`, "POST /v1/accounts/tokens", "POST /v1/workspaces/:projectId/resource-grants"],
+  },
+  async (ctx) => {
+    const { team, project, world } = await openWorld(ctx);
+    const operator = asPlatformAdmin(ctx);
+    const cli = new CliSandbox("cfgv12");
+    const file = (path: string) => join(cli.cwd, "cfg", ...path.split("/"));
+    const at = ["--workspace", project.id];
+    const pulled = () =>
+      ["kortix.yaml", "agents/alpha.yaml", "agents/beta.yaml", "skills/triage/SKILL.md"].filter((path) => existsSync(file(path)));
+    try {
+      await ctx.step("the config (alpha, beta, skill triage) is committed, imported, config_volume on; path_access stays off", async () => {
+        await world.commitToMain(PULL_START, "ke2e: two agents and a skill");
+        (await operator.post(IMPORT, undefined, { params: { id: project.id } })).status(200).body().has("$.status", "imported");
+        await setFeatureAsOperator(ctx, project.id, "config_volume", true);
+      });
+
+      let member: Client = ctx.client.as(ctx.P.OWNER);
+      await ctx.step("OWNER adds a team member with the project role `member` (no project.file.read) and lets them run alpha; the member logs in to the CLI with their own token", async () => {
+        const added = await team.addMember("member");
+        await team.grantProjectRole(project.id, added.userId!, "member");
+        await world.grantRun("alpha", added);
+        member = ctx.client.as(added);
+        const minted = (await member.post("/v1/accounts/tokens", { name: ctx.fixtures.name("cli-cfgv12-member") })).status([200, 201]);
+        const token = minted.json<{ secret_key?: string; id?: string; token_id?: string }>();
+        const tokenId = token.id ?? token.token_id;
+        if (tokenId) world.tokens.push(tokenId);
+        check(typeof token.secret_key === "string", "a member token", token);
+        const login = await cli.login(token.secret_key!, { noProject: true });
+        check(login.exitCode === 0, "the member logs in", login.all);
+      });
+
+      await ctx.step("path_access off: the member runs kortix config pull cfg → exit 1, the versions' 403 (no project.file.read); no file written", async () => {
+        const r = await cli.run(["config", "pull", "cfg", ...at]);
+        check(r.exitCode === 1, "pull exits 1", r.all);
+        check(pulled().length === 0, "no config file written", pulled());
+      });
+
+      await ctx.step("the operator turns path_access on → alpha and beta move into agents/alpha.yaml and agents/beta.yaml", async () => {
+        await setFeatureAsOperator(ctx, project.id, "path_access", true);
+        // Each API process caches membership and IAM policies for up to 15 s.
+        await waitForStatus(() => member.get(VERSIONS, { params: { projectId: project.id }, query: { limit: 1 } }), 200);
+      });
+
+      await ctx.step("the member runs kortix config pull cfg → exit 0: agents/alpha.yaml only (the agent they may run); no kortix.yaml, no beta, no skill", async () => {
+        const r = await cli.run(["config", "pull", "cfg", ...at]);
+        check(r.exitCode === 0, "pull exits 0", r.all);
+        check(JSON.stringify(pulled()) === '["agents/alpha.yaml"]', "only alpha's file", pulled());
+        check(readFileSync(file("agents/alpha.yaml"), "utf8").startsWith("agents:\n  alpha:\n"), "alpha's file declares alpha", readFileSync(file("agents/alpha.yaml"), "utf8"));
+        const state = JSON.parse(readFileSync(file(".kortix/config-state.json"), "utf8")) as { files: Record<string, string> };
+        check(JSON.stringify(Object.keys(state.files)) === '["agents/alpha.yaml"]', "the state records alpha's file only", state.files);
+      });
+    } finally {
+      await setFeatureAsOperator(ctx, project.id, "path_access", null).catch(() => undefined);
+      await setFeatureAsOperator(ctx, project.id, "config_volume", null).catch(() => undefined);
+      cli.dispose();
+      await world.close();
     }
   },
 );

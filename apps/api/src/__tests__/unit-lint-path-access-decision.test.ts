@@ -4,6 +4,10 @@
  * config write action or a `folderAccess` call is an error. Runs the real
  * config on virtual files, so it also proves the rule is enabled. This is the
  * planted-violation check of Drive-style Access Plan task A0.4.
+ *
+ * `kortix-api/path-access-read-gate` (A2.11): outside the access seam and
+ * the read gate of the config routes (`assertConfigRead`), `project.file.read`
+ * passed straight to a call is a read gate written by hand, and an error.
  */
 import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
@@ -12,10 +16,12 @@ import { ESLint } from 'eslint';
 const API = join(import.meta.dir, '../..');
 const eslint = new ESLint({ cwd: API });
 
-async function hits(code: string, file = 'projects/routes/zz-probe.ts'): Promise<number> {
+async function hits(code: string, file = 'projects/routes/zz-probe.ts', rule = 'kortix-api/path-access-decision'): Promise<number> {
   const [result] = await eslint.lintText(code, { filePath: join(API, 'src', file) });
-  return result!.messages.filter((m) => m.ruleId === 'kortix-api/path-access-decision').length;
+  return result!.messages.filter((m) => m.ruleId === rule).length;
 }
+
+const readGates = (code: string, file?: string) => hits(code, file, 'kortix-api/path-access-read-gate');
 
 describe('kortix-api/path-access-decision: fails', () => {
   test('a route that asserts a config write action by name', async () => {
@@ -67,5 +73,27 @@ describe('kortix-api/path-access-decision: passes', () => {
   test('the limits the rule states: an action built from parts passes', async () => {
     expect(await hits("const kind = 'agent';\nauthorize(actor, `project.${kind}.write`, scope);")).toBe(0);
     expect(await hits("authorize(actor, 'project.' + kind + '.write', scope);")).toBe(0);
+  });
+});
+
+describe('kortix-api/path-access-read-gate: fails', () => {
+  test('a route that gates a config read on project.file.read by name or by value', async () => {
+    const code = "import { PROJECT_ACTIONS } from '../../iam/actions';\nawait assertProjectCapability(c, userId, accountId, id, PROJECT_ACTIONS.PROJECT_FILE_READ);";
+    expect(await readGates(code)).toBe(1);
+    expect(await readGates("await authorize(actor, 'project.file.read', { type: 'project', id });")).toBe(1);
+    expect(await readGates('projectCapabilityAllowed(c, u, a, id, PROJECT_ACTIONS.PROJECT_FILE_READ);', 'drives/zz-probe.ts')).toBe(1);
+  });
+});
+
+describe('kortix-api/path-access-read-gate: passes', () => {
+  test('the read gate of the config routes, and the action outside a call', async () => {
+    expect(await readGates("await assertConfigRead(c, accountId, id, { row, paths: ['agents/a.yaml'] });")).toBe(0);
+    expect(await readGates("const REPOSITORY = new Set([PROJECT_ACTIONS.PROJECT_FILE_READ, 'project.file.read']);")).toBe(0);
+    expect(await readGates("const read = action === PROJECT_ACTIONS.PROJECT_FILE_READ;\ntype R = 'project.file.read';")).toBe(0);
+  });
+
+  test('every home', async () => {
+    const use = "authorize(actor, PROJECT_ACTIONS.PROJECT_FILE_READ, obj);\nauthorize(actor, 'project.file.read', obj);";
+    for (const home of ['iam/path-access.ts', 'projects/lib/http-project-access.ts', 'iam/actions.ts']) expect(await readGates(use, home)).toBe(0);
   });
 });
