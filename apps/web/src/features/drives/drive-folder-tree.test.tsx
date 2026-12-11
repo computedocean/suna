@@ -165,3 +165,113 @@ test('a private channel folder shows its name once, beside the channel glyph', a
   const names = [...document.querySelectorAll('nav button[title]')].map((b) => b.getAttribute('title'));
   expect(names).toEqual(['synthetic-channel']);
 });
+
+async function show(path: string, opts: { repo?: ComponentProps<typeof DriveFolderTree>['repo']; currentDrive?: Drive } = {}) {
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  root = createRoot(host);
+  await act(async () =>
+    root?.render(
+      <QueryClientProvider client={new QueryClient()}>
+        <FilesStoreProvider store={store}>
+          <DriveFolderTree drive={opts.currentDrive ?? drive} path={path} onOpen={() => {}} repo={opts.repo} />
+        </FilesStoreProvider>
+      </QueryClientProvider>,
+    ),
+  );
+}
+/** Every row the tree marks, by its name. */
+const marked = () => [...document.querySelectorAll('nav [aria-current]')].map((b) => b.getAttribute('title') ?? b.textContent);
+
+test('one row is marked: the previewed file while its row is in view, else the folder being browsed', async () => {
+  folderEntries.set('/A', [{ ...entry('a.txt', 'file'), path: '/A/a.txt' }]);
+  folderEntries.set('/B', [{ ...entry('b.txt', 'file'), path: '/B/b.txt' }]);
+  entries = [entry('A', 'dir'), entry('B', 'dir')];
+  await show('/A');
+  expect(marked()).toEqual(['A']);
+  // A file under the folder in view.
+  await act(async () => document.querySelector<HTMLButtonElement>('button[title="a.txt"]')?.click());
+  expect(marked()).toEqual(['a.txt']);
+  // A file in another, expanded folder: only the file.
+  await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="Open B"]')?.click());
+  await act(async () => store.getState().openFileWithList('/B/b.txt', ['/B/b.txt'], 0));
+  expect(marked()).toEqual(['b.txt']);
+  // Its folder collapsed: the row is gone, so the folder being browsed is marked.
+  await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="Close B"]')?.click());
+  expect(marked()).toEqual(['A']);
+  // The preview closed.
+  await act(async () => store.getState().goBackToBrowser());
+  expect(marked()).toEqual(['A']);
+});
+
+test('a file the grid opens by relative path, or one inside a flattened channel drive, is the marked row', async () => {
+  folderEntries.set('/A', [{ ...entry('a.txt', 'file'), path: '/A/a.txt' }]);
+  folderEntries.set('/Channels/c1', [{ ...entry('x.txt', 'file'), path: '/Channels/c1/x.txt' }]);
+  // `useHeldDrives` puts a channel's drive straight under All files: no `/Channels` row.
+  entries = [entry('A', 'dir'), { ...entry('#chan', 'dir'), path: '/Channels/c1' }];
+  await show('/A');
+  await act(async () => store.getState().openFileWithList('A/a.txt', ['A/a.txt'], 0));
+  expect(marked()).toEqual(['a.txt']);
+  await act(async () => store.getState().goBackToBrowser());
+  await act(async () => root?.unmount());
+  await show('/');
+  await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="Open chan"]')?.click());
+  await act(async () => document.querySelector<HTMLButtonElement>('button[title="x.txt"]')?.click());
+  expect(marked()).toEqual(['x.txt']);
+  await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="Close chan"]')?.click());
+  expect(marked()).toEqual(['All files']);
+});
+
+test('a previewed file that leaves its folder listing hands the mark back to the folder', async () => {
+  entries = [entry('A', 'dir')];
+  folderEntries.set('/A', [{ ...entry('a.txt', 'file'), path: '/A/a.txt' }, { ...entry('b.txt', 'file'), path: '/A/b.txt' }]);
+  await show('/A');
+  await act(async () => document.querySelector<HTMLButtonElement>('button[title="a.txt"]')?.click());
+  expect(marked()).toEqual(['a.txt']);
+  // A refresh: someone else moved a.txt away while its preview stays open.
+  folderEntries.set('/A', [{ ...entry('b.txt', 'file'), path: '/A/b.txt' }]);
+  await act(async () => root?.render(
+    <QueryClientProvider client={new QueryClient()}>
+      <FilesStoreProvider store={store}>
+        <DriveFolderTree drive={drive} path="/A" onOpen={() => {}} />
+      </FilesStoreProvider>
+    </QueryClientProvider>,
+  ));
+  expect(document.querySelector('button[title="a.txt"]')).toBeNull();
+  expect(marked()).toEqual(['A']);
+});
+
+for (const [label, folder, holderRow] of [
+  ['a folder', '/A', entry('A', 'dir')],
+  ['a flattened channel drive', '/Channels/c1', { ...entry('#chan', 'dir'), path: '/Channels/c1' }],
+] as const) {
+  test(`a previewed file whose ancestor leaves the tree hands the mark back to All files: ${label}`, async () => {
+    entries = [holderRow];
+    folderEntries.set(folder, [{ ...entry('a.txt', 'file'), path: `${folder}/a.txt` }]);
+    await show('/');
+    await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label^="Open "]')?.click());
+    await act(async () => document.querySelector<HTMLButtonElement>('button[title="a.txt"]')?.click());
+    expect(marked()).toEqual(['a.txt']);
+    // A refresh drops the folder from All files; its own listing stays cached.
+    entries = [];
+    await act(async () => root?.render(
+      <QueryClientProvider client={new QueryClient()}>
+        <FilesStoreProvider store={store}>
+          <DriveFolderTree drive={drive} path="/" onOpen={() => {}} />
+        </FilesStoreProvider>
+      </QueryClientProvider>,
+    ));
+    expect(document.querySelector('button[title="a.txt"]')).toBeNull();
+    expect(marked()).toEqual(['All files']);
+  });
+}
+
+test('Repo open marks only Repo; your own folder is marked once, on My files', async () => {
+  folderEntries.set('/Users', [{ ...entry('me', 'dir'), path: '/Users/me' }]);
+  entries = [entry('Users', 'dir')];
+  await show('/Users/me', { currentDrive: { ...drive, personalFolder: '/Users/me' } });
+  expect(marked()).toEqual(['My files']);
+  await act(async () => root?.unmount());
+  await show('/Users/me', { currentDrive: { ...drive, personalFolder: '/Users/me' }, repo: { active: true, onOpen: () => {} } });
+  expect(marked()).toEqual(['Repo']);
+});

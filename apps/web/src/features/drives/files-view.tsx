@@ -1,16 +1,12 @@
 'use client';
 
 import { Button } from '@kortix/ui/button';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@kortix/ui/dropdown-menu';
 import { Popover, PopoverContent, PopoverTrigger } from '@kortix/ui/popover';
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@kortix/ui/sheet';
 import { Skeleton } from '@kortix/ui/skeleton';
 import {
   createFilesStore,
+  type FilesStoreApi,
   useFilesStore,
   useFilesStoreApi,
 } from '@kortix/ui/internal/stores/files-store';
@@ -47,7 +43,6 @@ import {
   UserIcon,
   UsersIcon,
   ListIcon,
-  GitBranchIcon,
   MagnifyingGlassIcon,
 } from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
@@ -173,7 +168,8 @@ function DriveBrowserContent({ drive, projectId, repo, onOpen }: {
   drive: Drive; projectId: string; repo?: RepoPlace; onOpen: (path: string) => void;
 }) {
   const path = toDrivePath(useFilesStore((s) => s.currentPath));
-  const jump = <DriveJump drive={drive} repo={repo} onOpen={onOpen} />;
+  const store = useFilesStoreApi();
+  const jump = <DriveJump drive={drive} repo={repo} path={path} store={store} onOpen={onOpen} />;
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
       <DriveTreeColumn>
@@ -452,25 +448,39 @@ function nameOfPath(path: string, here: { label: string; base?: string }): strin
   return path.split('/').filter(Boolean).pop() ?? path;
 }
 
-/** On phones the same roots are reachable without a permanently visible tree. */
-function DriveJump({ drive, repo, onOpen }: { drive: Drive; repo?: RepoPlace; onOpen: (path: string) => void }) {
+/**
+ * Below `md` the tree column is gone: this opens the same tree in a sheet.
+ * `jump` also renders inside Repo's own files store, so the tree is bound to
+ * the Drive's store here, not to whichever store is nearest.
+ */
+function DriveJump({ drive, repo, path, store, onOpen }: {
+  drive: Drive; repo?: RepoPlace; path: string; store: FilesStoreApi; onOpen: (path: string) => void;
+}) {
   const t = useTranslations('drives');
-  const sidebar = useTranslations('sidebar');
-  const personal = drive.personalFolder;
+  const [open, setOpen] = useState(false);
   return (
     <div className="shrink-0 md:hidden">
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
+      <Sheet open={open} onOpenChange={setOpen}>
+        <SheetTrigger asChild>
           <Button type="button" variant="ghost" size="icon" className="min-h-11 min-w-11" aria-label={t('folderTree')}>
             <ListIcon className="size-4" />
           </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="start">
-          {personal ? <DropdownMenuItem onSelect={() => onOpen(personal)}><Home />{t('myDrive')}</DropdownMenuItem> : null}
-          <DropdownMenuItem onSelect={() => onOpen('/')}><HardDrivesIcon />{t('allFiles')}</DropdownMenuItem>
-          {repo ? <DropdownMenuItem onSelect={repo.onOpen}><GitBranchIcon />{sidebar('repo')}</DropdownMenuItem> : null}
-        </DropdownMenuContent>
-      </DropdownMenu>
+        </SheetTrigger>
+        <SheetContent side="left" className="w-4/5 gap-2 px-2 sm:max-w-xs">
+          <SheetHeader className="px-2 pr-10">
+            <SheetTitle>{t('folderTree')}</SheetTitle>
+          </SheetHeader>
+          {/* Opening a place, a folder or a file closes the sheet; a caret or a retry keeps it open. */}
+          <div
+            className="relative min-h-0 flex-1"
+            onClick={(e) => { if (e.target instanceof Element && e.target.closest('[data-tree-pick]')) setOpen(false); }}
+          >
+            <FilesStoreProvider store={store}>
+              <DriveFolderTree drive={drive} path={path} onOpen={onOpen} repo={repo} />
+            </FilesStoreProvider>
+          </div>
+        </SheetContent>
+      </Sheet>
     </div>
   );
 }

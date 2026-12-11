@@ -10,6 +10,7 @@
  * `semanticTokenColors`). Token mappings: Lezer tags from `@lezer/highlight`
  * matched to Pierre's semantic categories.
  */
+import { EditorView } from '@codemirror/view';
 import { tags as t } from '@lezer/highlight';
 import { createTheme } from '@uiw/codemirror-themes';
 
@@ -139,5 +140,69 @@ function buildTheme(theme: 'light' | 'dark', p: typeof dark) {
   });
 }
 
-export const pierreDarkCm = buildTheme('dark', dark);
-export const pierreLightCm = buildTheme('light', light);
+/**
+ * CodeMirror's find panel (Mod-F) on the interface's own tokens, in both
+ * themes: the popover surface with a hairline, fields and buttons on the
+ * 29px step of `Input` and `Button` (8 spacing units, as the other preview
+ * finds), the close glyph in the corner. Without this it draws the browser's
+ * gray strip and gradient buttons.
+ */
+const step = 'calc(var(--spacing) * 8)';
+const control = {
+  height: step,
+  margin: '3px 6px 3px 0',
+  padding: '0 8px',
+  border: '1px solid var(--border)',
+  borderRadius: '8px',
+  backgroundColor: 'var(--popover)',
+  backgroundImage: 'none',
+  color: 'var(--foreground)',
+  font: 'inherit',
+  verticalAlign: 'middle',
+};
+const findPanel = EditorView.theme({
+  '.cm-panels': {
+    backgroundColor: 'var(--popover)',
+    color: 'var(--popover-foreground)',
+    fontFamily: 'var(--font-sans, inherit)',
+    fontSize: '13px',
+  },
+  '.cm-panels.cm-panels-top': { borderBottom: '1px solid var(--border)' },
+  '.cm-panels.cm-panels-bottom': { borderTop: '1px solid var(--border)' },
+  '.cm-panel.cm-search': { position: 'relative', padding: '5px 40px 5px 8px' },
+  '.cm-textfield': { ...control, outline: 'none' },
+  '.cm-textfield:focus': {
+    borderColor: 'var(--ring)',
+    boxShadow: '0 0 0 3px color-mix(in oklab, var(--ring) 15%, transparent)',
+  },
+  '.cm-button': { ...control, cursor: 'pointer' },
+  '.cm-button:hover': { backgroundColor: 'var(--hover)' },
+  '.cm-button:active': { backgroundColor: 'var(--active)', backgroundImage: 'none' },
+  '.cm-button:focus-visible': { outline: '2px solid color-mix(in oklab, var(--ring) 50%, transparent)' },
+  '.cm-panel.cm-search label': {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: '4px',
+    margin: '3px 10px 3px 0',
+    color: 'var(--muted-foreground)',
+    fontSize: '13px',
+    verticalAlign: 'middle',
+  },
+  '.cm-panel.cm-search input[type=checkbox]': { margin: '0', accentColor: 'var(--primary)' },
+  '.cm-panel.cm-search [name=close]': {
+    position: 'absolute',
+    top: '5px',
+    right: '6px',
+    width: step,
+    height: step,
+    borderRadius: '8px',
+    color: 'var(--muted-foreground)',
+    fontSize: '18px',
+    lineHeight: step,
+    cursor: 'pointer',
+  },
+  '.cm-panel.cm-search [name=close]:hover': { backgroundColor: 'var(--hover)', color: 'var(--foreground)' },
+});
+
+export const pierreDarkCm = [buildTheme('dark', dark), findPanel];
+export const pierreLightCm = [buildTheme('light', light), findPanel];

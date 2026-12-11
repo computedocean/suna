@@ -49,13 +49,10 @@ import {
 } from '@embedpdf/plugin-viewport/react';
 import { useZoom, ZoomMode, ZoomPluginPackage, type ZoomLevel } from '@embedpdf/plugin-zoom/react';
 import {
-  CaretLeftIcon as ChevronLeft,
-  CaretRightIcon as ChevronRight,
   MinusCircleIcon as CircleMinus,
   PlusCircleIcon as CirclePlus,
   DotsThreeIcon as Ellipsis,
   ArrowClockwiseIcon as RotateCw,
-  MagnifyingGlassIcon as Search,
   UploadIcon as Upload,
 } from '@phosphor-icons/react';
 import * as React from 'react';
@@ -69,7 +66,7 @@ import {
   DropdownMenuTrigger,
 } from '../../../primitives/dropdown-menu';
 import { Input } from '../../../primitives/input';
-import { Popover, PopoverContent, PopoverTrigger } from '../../../primitives/popover';
+import { ViewerFind } from '../shared/viewer-find';
 import { Separator } from '../../../primitives/separator';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../../../primitives/tooltip';
 import {
@@ -679,19 +676,10 @@ function PDFViewerSearchControl({
   const { state, provides } = useSearch(documentId);
   const { provides: scroll } = useScroll(documentId);
   const [searchDraft, setSearchDraft] = React.useState('');
-  const [searchQuery, setSearchQuery] = React.useState('');
   const [isSearching, setIsSearching] = React.useState(false);
   const providesRef = React.useRef(provides);
   const scrollRef = React.useRef(scroll);
   const searchRequestIdRef = React.useRef(0);
-  const hasActiveQuery = Boolean(searchQuery.trim());
-  const resultLabel = isSearching
-    ? 'Searching'
-    : !hasActiveQuery
-      ? 'No search'
-      : state.total
-        ? `${state.activeResultIndex + 1} / ${state.total}`
-        : 'No results';
 
   const scrollToResult = React.useCallback(
     (index: number) => {
@@ -733,7 +721,6 @@ function PDFViewerSearchControl({
     const query = rawQuery.trim();
     const requestId = searchRequestIdRef.current + 1;
     searchRequestIdRef.current = requestId;
-    setSearchQuery(query);
 
     const searchProvider = providesRef.current;
     const scrollProvider = scrollRef.current;
@@ -806,7 +793,6 @@ function PDFViewerSearchControl({
       }
 
       searchRequestIdRef.current += 1;
-      setSearchQuery('');
       setIsSearching(false);
       provides?.stopSearch();
     },
@@ -816,7 +802,6 @@ function PDFViewerSearchControl({
   const clearSearch = React.useCallback(() => {
     searchRequestIdRef.current += 1;
     setSearchDraft('');
-    setSearchQuery('');
     setIsSearching(false);
     provides?.stopSearch();
   }, [provides]);
@@ -833,86 +818,21 @@ function PDFViewerSearchControl({
   );
 
   return (
-    <Popover>
-      <ToolbarTooltip label={tI18nComplete.raw('text38d268a10995')}>
-        <PopoverTrigger asChild>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="transition-transform active:scale-[0.96]"
-            aria-label={tI18nComplete.raw('text38d268a10995')}
-            disabled={controlsDisabled}
-          >
-            <Search className="size-4" />
-          </Button>
-        </PopoverTrigger>
-      </ToolbarTooltip>
-      <PopoverContent align="end" className="w-72">
-        <div className="space-y-3">
-          <Input
-            placeholder={tI18nComplete.raw('text38d268a10995')}
-            value={searchDraft}
-            onChange={handleSearchDraftChange}
-            onKeyDown={(event) => {
-              if (event.key !== 'Enter') return;
-
-              event.preventDefault();
-              if (event.shiftKey && state.total) {
-                navigate(-1);
-              } else if (state.total) {
-                navigate(1);
-              } else if (searchDraft.trim()) {
-                runSearch(searchDraft);
-              }
-            }}
-          />
-          <div className="flex items-center justify-between gap-2">
-            <div className="text-muted-foreground min-w-0 text-xs tabular-nums">
-              <div className="truncate">
-                {state.total ? (
-                  <>
-                    <span className="text-primary">{state.activeResultIndex + 1}</span>
-                    {` / ${state.total}`}
-                  </>
-                ) : (
-                  resultLabel
-                )}
-              </div>
-            </div>
-            <div className="flex shrink-0 items-center gap-1">
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                className="transition-transform active:scale-[0.96]"
-                aria-label={tI18nComplete.raw('text965bc32426d7')}
-                disabled={isSearching || state.total === 0}
-                onClick={() => navigate(-1)}
-              >
-                <ChevronLeft className="size-4" />
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                className="transition-transform active:scale-[0.96]"
-                aria-label={tI18nComplete.raw('textbf56a193cb9f')}
-                disabled={isSearching || state.total === 0}
-                onClick={() => navigate(1)}
-              >
-                <ChevronRight className="size-4" />
-              </Button>
-            </div>
-          </div>
-          <div className="flex justify-end">
-            <Button type="button" variant="outline" onClick={clearSearch}>
-              {tI18nComplete.raw('text83b12c2216ef')}
-            </Button>
-          </div>
-        </div>
-      </PopoverContent>
-    </Popover>
+    <ViewerFind
+      label={tI18nComplete.raw('text38d268a10995')}
+      draft={searchDraft}
+      onDraftChange={handleSearchDraftChange}
+      onEnter={(backwards) => {
+        if (state.total) navigate(backwards ? -1 : 1);
+        else if (searchDraft.trim()) runSearch(searchDraft);
+      }}
+      onClear={clearSearch}
+      total={state.total}
+      activeIndex={state.activeResultIndex}
+      busy={isSearching}
+      onStep={navigate}
+      disabled={controlsDisabled}
+    />
   );
 }
 

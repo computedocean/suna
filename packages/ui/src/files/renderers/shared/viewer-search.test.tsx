@@ -16,7 +16,6 @@ const host = (name: string) =>
   };
 for (const [path, names] of Object.entries({
   '../../../primitives/button': ['Button'],
-  '../../../primitives/input': ['Input'],
   '../../../primitives/popover': ['Popover', 'PopoverContent', 'PopoverTrigger'],
   '../../../primitives/select': [
     'Select',
@@ -46,11 +45,17 @@ for (const [path, names] of Object.entries({
   './viewer-copy-menu': ['ViewerCopyMenu'],
 }))
   mock.module(path, () => Object.fromEntries(names.map((name) => [name, host(name)])));
+// `input-group` (the find field) also reads the field's class constants: keep them.
+const realInput = await import('../../../primitives/input');
+mock.module('../../../primitives/input', () => ({ ...realInput, Input: host('Input') }));
 // `Hint` reads the tooltip group through a hook, not a component.
 mock.module('../../../primitives/tooltip', () => ({
   ...Object.fromEntries(['Tooltip', 'TooltipContent', 'TooltipTrigger', 'TooltipProvider'].map((name) => [name, host(name)])),
   useInTooltipGroup: () => true,
 }));
+// The mock renders a translation key as itself: the find row's status labels.
+const SEARCHING = 'textc31723ab3302';
+const NO_MATCHES = 'text2df01a03ff43';
 mock.module('../../../i18n', () => ({
   useTranslations: () => Object.assign((s: string) => s, { raw: (s: string) => s }),
 }));
@@ -155,10 +160,12 @@ function required<T>(value: T | undefined): T {
   return value;
 }
 async function clear() {
-  const button = required(
-    byHost('Button').find((n) => n.children.includes('text83b12c2216ef')),
-  );
+  const button = required(byHost('Button').find((n) => n.props['aria-label'] === 'text83b12c2216ef'));
   await act(() => button.props.onClick());
+}
+/** No query: the find row shows no count and no status. */
+function expectIdle() {
+  expect(text()).not.toMatch(new RegExp(`${SEARCHING}|${NO_MATCHES}|\\d+/\\d+`));
 }
 function text() {
   const walk = (n: ReactTestRendererJSON | string): string =>
@@ -220,7 +227,7 @@ test('CSV real scan debounces, wraps selection, clears and resets on selection c
   };
   await act(() => view.update(search.render(props)));
   await draft(' ALPHA ');
-  expect(text()).toContain('Searching');
+  expect(text()).toContain(SEARCHING);
   expect(selections.filter((s) => s.current)).toHaveLength(0);
   await tick();
   expect(required(required(selections.at(-1)).current).cell).toEqual([0, 0]);
@@ -229,7 +236,7 @@ test('CSV real scan debounces, wraps selection, clears and resets on selection c
   await enter();
   expect(required(required(selections.at(-1)).current).cell).toEqual([0, 0]);
   await draft('   ');
-  expect(text()).toContain('No search');
+  expectIdle();
   await draft('alpha');
   await tick();
   await clear();
@@ -326,7 +333,7 @@ test('XLSX scans sheets, uses latest controller without restarting debounce, rej
   await draft('bad');
   await tick();
   await act(async () => required(pending.shift()).reject(new Error('synthetic')));
-  expect(text()).toContain('No results');
+  expect(text()).toContain(NO_MATCHES);
   await draft('old');
   await tick();
   const stale = required(pending.shift());
@@ -337,13 +344,13 @@ test('XLSX scans sheets, uses latest controller without restarting debounce, rej
   await act(async () =>
     required(pending.shift()).resolve([{ index: 0, cells: [{ col: 0, value: 'old' }] }]),
   );
-  expect(text()).toContain('No results');
+  expect(text()).toContain(NO_MATCHES);
   await draft('clear race');
   await tick();
   const cleared = required(pending.shift());
   await clear();
   await act(async () => cleared.reject(new Error('stale')));
-  expect(text()).toContain('No search');
+  expectIdle();
   await draft('identity race');
   await tick();
   const changed = required(pending.shift());
@@ -377,17 +384,17 @@ test('CSV changing scan callback restarts debounce; yielded scans reject and can
   await act(() => view.update(render()));
   expect([...timers.keys()]).not.toEqual(keys);
   await tick();
-  expect(text()).toContain('Searching');
+  expect(text()).toContain(SEARCHING);
   await draft('none');
   await tick();
   await tick(0);
-  expect(text()).toContain('No results');
+  expect(text()).toContain(NO_MATCHES);
   await draft('alpha');
   await tick();
   await clear();
   await tick(0);
   expect(input().props.value).toBe('');
-  expect(text()).toContain('No search');
+  expectIdle();
   await draft('alpha');
   await tick();
   props = { ...props, dataIdentity: 'another' };
@@ -402,5 +409,5 @@ test('CSV changing scan callback restarts debounce; yielded scans reject and can
   }) as typeof window.setTimeout;
   await draft('alpha');
   await tick();
-  expect(text()).toContain('No results');
+  expect(text()).toContain(NO_MATCHES);
 });

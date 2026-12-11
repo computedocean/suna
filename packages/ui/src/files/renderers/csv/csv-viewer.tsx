@@ -17,17 +17,13 @@ import * as React from 'react';
 import '@glideapps/glide-data-grid/dist/index.css';
 
 import {
-  CaretLeftIcon as ChevronLeft,
-  CaretRightIcon as ChevronRight,
   MinusCircleIcon as CircleMinus,
   PlusCircleIcon as CirclePlus,
-  MagnifyingGlassIcon as Search,
 } from '@phosphor-icons/react';
 import Papa from 'papaparse';
 
 import { Button } from '../../../primitives/button';
-import { Input } from '../../../primitives/input';
-import { Popover, PopoverContent, PopoverTrigger } from '../../../primitives/popover';
+import { ViewerFind } from '../shared/viewer-find';
 import {
   Select,
   SelectContent,
@@ -275,7 +271,6 @@ function CsvSearchPopover({
   const {
     searchDraft,
     setSearchDraft,
-    searchQuery,
     searchResults,
     activeResultIndex,
     isSearching,
@@ -286,14 +281,6 @@ function CsvSearchPopover({
   } = useViewerSearch(findResults, dataIdentity, clearSelection, clearSelection);
   const activeResult = searchResults[activeResultIndex] ?? null;
   const activeResultKey = activeResult ? `${activeResult.row}:${activeResult.col}` : '';
-  const hasActiveQuery = Boolean(searchQuery.trim());
-  const resultLabel = isSearching
-    ? 'Searching'
-    : !hasActiveQuery
-      ? 'No search'
-      : searchResults.length
-        ? `${activeResultIndex + 1} / ${searchResults.length}`
-        : 'No results';
 
   React.useEffect(() => {
     if (!activeResult) return;
@@ -315,91 +302,22 @@ function CsvSearchPopover({
   }, [activeResult, activeResultKey, appliedResultKeyRef, gridRef, onGridSelectionChange]);
 
   return (
-    <Popover>
-      <ToolbarTooltip label={tI18nComplete.raw('textca3ff6018449')}>
-        <PopoverTrigger asChild>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="transition-transform active:scale-[0.96]"
-            aria-label={tI18nComplete.raw('textca3ff6018449')}
-            disabled={controlsDisabled}
-          >
-            <Search className="size-4" />
-          </Button>
-        </PopoverTrigger>
-      </ToolbarTooltip>
-      <PopoverContent align="end" className="w-72">
-        <div className="space-y-3">
-          <Input
-            placeholder={tI18nComplete.raw('textca3ff6018449')}
-            value={searchDraft}
-            onChange={(event) => setSearchDraft(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key !== 'Enter') return;
-
-              event.preventDefault();
-              if (event.shiftKey && searchResults.length) {
-                goToRelativeResult(-1);
-              } else if (searchResults.length) {
-                goToRelativeResult(1);
-              } else if (searchDraft.trim()) {
-                runSearch(searchDraft);
-              }
-            }}
-          />
-          <div className="flex items-center justify-between gap-2">
-            <div className="text-muted-foreground min-w-0 text-xs tabular-nums">
-              <div className="truncate">
-                {searchResults.length ? (
-                  <>
-                    <span className="text-primary">{activeResultIndex + 1}</span>
-                    {` / ${searchResults.length}`}
-                  </>
-                ) : (
-                  resultLabel
-                )}
-              </div>
-              {activeResult ? (
-                <div className="mt-0.5 truncate">
-                  {activeResult.columnTitle}!{cellAddressToA1(activeResult.col, activeResult.row)}
-                </div>
-              ) : null}
-            </div>
-            <div className="flex shrink-0 items-center gap-1">
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                className="transition-transform active:scale-[0.96]"
-                aria-label={tI18nComplete.raw('text965bc32426d7')}
-                disabled={isSearching || searchResults.length === 0}
-                onClick={() => goToRelativeResult(-1)}
-              >
-                <ChevronLeft className="size-4" />
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                className="transition-transform active:scale-[0.96]"
-                aria-label={tI18nComplete.raw('textbf56a193cb9f')}
-                disabled={isSearching || searchResults.length === 0}
-                onClick={() => goToRelativeResult(1)}
-              >
-                <ChevronRight className="size-4" />
-              </Button>
-            </div>
-          </div>
-          <div className="flex justify-end">
-            <Button type="button" variant="outline" onClick={clearSearch}>
-              {tI18nComplete.raw('text83b12c2216ef')}
-            </Button>
-          </div>
-        </div>
-      </PopoverContent>
-    </Popover>
+    <ViewerFind
+      label={tI18nComplete.raw('textca3ff6018449')}
+      draft={searchDraft}
+      onDraftChange={(event) => setSearchDraft(event.target.value)}
+      onEnter={(backwards) => {
+        if (searchResults.length) goToRelativeResult(backwards ? -1 : 1);
+        else if (searchDraft.trim()) runSearch(searchDraft);
+      }}
+      onClear={clearSearch}
+      total={searchResults.length}
+      activeIndex={activeResultIndex}
+      busy={isSearching}
+      detail={activeResult ? `${activeResult.columnTitle}!${cellAddressToA1(activeResult.col, activeResult.row)}` : null}
+      onStep={goToRelativeResult}
+      disabled={controlsDisabled}
+    />
   );
 }
 
