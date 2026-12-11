@@ -17,7 +17,7 @@ import {
   seedPathAccess,
   splitAgentsForPathAccess,
 } from '../projects/surface';
-import { refuseReservedDriveNames } from '../drives/reserved-names';
+import { botFoldersInAgents, refuseReservedDriveNames } from '../drives/reserved-names';
 import { RENAMED_FROM, requiredFeatureFlag, resolveFeatureFlag } from './registry';
 import { runFeatureFlagToggleEffects } from './toggle-effects';
 import { deleteInertProjectFolderGrants, deleteOldPeopleGrants } from '../drives/service';
@@ -147,7 +147,9 @@ async function importBeforeConfigVolumeOn(projectId: string, enabled: boolean | 
  * the volume serves it then. It throws its refusal, and nothing is written.
  * Before the split: a Drive that holds a top-level `Agents`, `Skills` or
  * `Config` (any case) refuses the switch (decision AD30,
- * drives/reserved-names.ts), and nothing is split or written.
+ * drives/reserved-names.ts), and nothing is split or written. With
+ * `kortix_bot` on, a Drive `/Agents` that holds only Bot folders passes:
+ * they stay beside the agents' definitions (decision AD36).
  * Then each agent's live config rule is written as config grants and the
  * project is marked seeded (projects/path-access-seed.ts, A2.3): a seed that
  * fails throws too, and the flag stays off. Every off→on seeds again. Last,
@@ -170,7 +172,7 @@ async function splitBeforePathAccessOn(projectId: string, feature: FeatureFlagKe
   if (!row || resolveFeatureFlag(row.metadata, 'path_access')) return;
   const metadata = metadataAfterWrite(row.metadata, feature, enabled);
   if (!resolveFeatureFlag(metadata, 'path_access')) return;
-  await refuseReservedDriveNames(projectId);
+  await refuseReservedDriveNames(projectId, botFoldersInAgents(metadata));
   await splitAgentsForPathAccess({ ...row, metadata });
   const seed = await seedPathAccess({ ...row, metadata });
   const oldPeople = await deleteOldPeopleGrants(projectId);

@@ -15,10 +15,21 @@
  * - while the flag is on, the Drive routes refuse to create, rename, move or
  *   share into such a top-level name (same code).
  * The one switch is {@link reservedDriveName}.
+ *
+ * One `/Agents` folder (decision AD36, decided 2026-12-11): while `kortix_bot`
+ * is on too, `/Agents` keeps the Bots' own folders (`/Agents/<agent>`,
+ * drives/agent-folder.ts) on the Drive beside the agents' definitions
+ * (`/Agents/<name>.yaml`) in the config tree. The Drive's `/Agents` is then no
+ * reserved name; only an entry in it that is no Bot folder is
+ * ({@link botFolderOf}, {@link strayAgentsEntry}): the switch names it, and
+ * the Drive routes refuse to make one.
  */
+import { SLUG_RE } from '@kortix/manifest-schema';
+import { resolveFeatureFlag } from '../feature-flags/registry';
 import { CONFIG_TREE_FOLDERS } from '../iam/path-access';
+import { AGENTS_DIR, FOLDER_MARKER, pathWithinFolder } from './folders';
 import { findProjectDrive, listFolderGrants, readDriveVolume } from './service';
-import { listVolumeFiles } from './volumes';
+import { DriveStorageError, type DriveVolume, listVolumeFiles, type VolumeEntry } from './volumes';
 
 /** The code of every refusal of a reserved name. */
 export const FILES_RESERVED_NAME_CODE = 'files_reserved_name_taken';
@@ -99,9 +110,17 @@ export class FilesReservedNameError extends Error {
   readonly status = 409 as const;
   readonly code = FILES_RESERVED_NAME_CODE;
   constructor(readonly folders: string[]) {
+    const inAgents = folders.filter((f) => f.startsWith(`${AGENTS_DIR}/`));
+    const top = folders.filter((f) => !f.startsWith(`${AGENTS_DIR}/`));
     super(
-      `Files holds ${folders.join(', ')} at its top level. With Drive-style access on, ${CONFIG_TREE_FOLDERS.join(', ')} show the workspace's config, and names that look like theirs are taken. ` +
-        'Rename or move those folders first, then turn path_access on again. Nothing was changed.',
+      [
+        top.length ? `Files holds ${top.join(', ')} at its top level.` : '',
+        inAgents.length ? `Files holds ${inAgents.join(', ')} in ${AGENTS_DIR}, which keeps only the Bots' own folders (${AGENTS_DIR}/<agent>) beside the agents' definitions.` : '',
+        `With Drive-style access on, ${CONFIG_TREE_FOLDERS.join(', ')} show the workspace's config, and names that look like theirs are taken.`,
+        `Rename or move those ${inAgents.length ? 'entries' : 'folders'} first, then turn path_access on again. Nothing was changed.`,
+      ]
+        .filter(Boolean)
+        .join(' '),
     );
     this.name = 'FilesReservedNameError';
   }
@@ -113,27 +132,167 @@ export function filesReservedNameHttpAnswer(err: unknown): { status: 409; body: 
   return { status: err.status, body: { error: err.message, code: err.code, folders: err.folders } };
 }
 
+// ─── One /Agents folder (decision AD36) ──────────────────────────────────────
+
 /**
- * The reserved top-level names the project's Drive holds, in byte order: a
- * top-level entry of its volume (a folder, or a file), and a folder that
- * exists only as a grant so far (`listFolderGrants`, as the Files listing
- * shows it). Empty for a project with no drive or no volume yet. One drive
- * read, one grant read and one listing of `/`.
+ * Decision AD36 (decided 2026-12-11 by the user): one `/Agents` folder. While
+ * `path_access` and `kortix_bot` are both on, `/Agents/<name>.yaml` is an
+ * agent's definition (the config tree, projects/config-tree.ts) and
+ * `/Agents/<agent>/` its Bot's own folder on the Drive (drives/agent-folder.ts),
+ * each its own access object; Files lists both in `/Agents`. With `kortix_bot`
+ * off, `/Agents` is the config tree's alone, as before. Read from the
+ * project row's metadata: no query.
  */
-export async function reservedDriveNamesInUse(projectId: string): Promise<string[]> {
+export function botFoldersInAgents(metadata: unknown): boolean {
+  return resolveFeatureFlag(metadata, 'kortix_bot');
+}
+
+/** An agent's definition: one `<name>.yaml` or `.yml` directly in `/Agents`, where the config tree puts an agent file (iam/path-access.ts `treePath`). */
+const AGENT_DEFINITION = /^[^/]+\.ya?ml$/i;
+
+/**
+ * Files path `path` is the Drive's part of `/Agents` while Bot folders share
+ * it (AD36): below `/Agents` (exact case), and no agent's definition. The
+ * config tree keeps `/Agents` itself and each `<name>.yaml` directly in it.
+ */
+export function agentsDrivePath(path: string): boolean {
+  if (!path.startsWith(`${AGENTS_DIR}/`)) return false;
+  const rest = path.slice(AGENTS_DIR.length + 1);
+  return rest.includes('/') || !AGENT_DEFINITION.test(rest);
+}
+
+/**
+ * The one switch of AD36: the Bot folder (`/Agents/<agent>`) that Files path
+ * `path` is in or names, or null. A Bot folder is named as an agent's key
+ * (`SLUG_RE`: lowercase letters, digits, `-` and `_`; drives/folders.ts
+ * `agentFolder`). The roster is not read: the folder a removed agent left
+ * keeps its place (a new Bot never takes its slug), and a config read that
+ * fails never moves a path between the stores. A name no agent can have
+ * (`/Agents/notes.txt`, `/Agents/Archive`) is no Bot folder. Another answer
+ * (only the folders of today's primary agents) is a change here.
+ */
+export function botFolderOf(path: string): string | null {
+  const name = path.startsWith(`${AGENTS_DIR}/`) ? path.slice(AGENTS_DIR.length + 1).split('/')[0]! : '';
+  return SLUG_RE.test(name) ? `${AGENTS_DIR}/${name}` : null;
+}
+
+/**
+ * The entry directly in `/Agents` that a Drive write at `path` (below
+ * `/Agents`) makes or changes and that is no Bot folder, or null (AD36).
+ * `file`: the write puts a file at `path`, so a Bot folder's own place
+ * (`/Agents/beta` as a file) is refused too.
+ */
+export function strayAgentsEntry(path: string, kind: 'file' | 'folder'): string | null {
+  if (!path.startsWith(`${AGENTS_DIR}/`)) return null;
+  const entry = `${AGENTS_DIR}/${path.slice(AGENTS_DIR.length + 1).split('/')[0]}`;
+  return botFolderOf(path) && !(kind === 'file' && path === entry) ? null : entry;
+}
+
+/** The answer of a Drive route that would make `entry` directly in `/Agents` while Bot folders share it: 409, naming it. */
+export function strayAgentsMessage(entry: string): string {
+  return (
+    `With Drive-style access on, ${AGENTS_DIR} holds the agents' definitions (<name>.yaml) and each Bot's own folder (${AGENTS_DIR}/<agent>: lowercase letters, digits, - and _). ` +
+    `Files cannot hold ${entry} there: put it in a Bot's folder or in another folder.`
+  );
+}
+
+/** The answer of a route that would bring `folders` (reserved names, AD30; entries in `/Agents` that are no Bot folders, AD36) into Files: 409, naming them. */
+export function reservedNamesMessage(folders: readonly string[]): string {
+  const inAgents = folders.filter((f) => f.startsWith(`${AGENTS_DIR}/`));
+  const top = folders.filter((f) => !f.startsWith(`${AGENTS_DIR}/`));
+  return [top.length ? reservedNameMessage(top) : '', inAgents.length ? strayAgentsMessage(inAgents.join(', ')) : ''].filter(Boolean).join(' ');
+}
+
+/**
+ * What the Drive's `/Agents` holds besides Bot folders (AD36), in byte order:
+ * of `entries` (a listing of `/Agents`), a file (but the empty `.keep` marker
+ * a new folder gets) or a folder no agent can be named as; of `grants` (Drive
+ * grant paths), one on `/Agents` itself (it would reach every Bot folder,
+ * unseen in the config tree's sharing) or below such an entry.
+ */
+export function strayAgentsEntries(entries: readonly Pick<VolumeEntry, 'path' | 'type' | 'size'>[], grants: readonly string[]): string[] {
+  const strays = new Set<string>();
+  for (const e of entries) {
+    if (e.type === 'file' && e.path === `${AGENTS_DIR}/${FOLDER_MARKER}` && Number(e.size ?? 0) === 0) continue;
+    const stray = strayAgentsEntry(e.path, e.type === 'dir' ? 'folder' : 'file');
+    if (stray) strays.add(stray);
+  }
+  for (const path of grants) {
+    const stray = path === AGENTS_DIR ? AGENTS_DIR : strayAgentsEntry(path, 'folder');
+    if (stray) strays.add(stray);
+  }
+  return [...strays].sort(byText);
+}
+
+const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * The reserved names a Drive tree holds, in byte order: each top-level name
+ * of `top` (a listing of `/`) and of `grants` (Drive grant paths) that
+ * {@link reservedDriveName} takes. With Bot folders in `/Agents`
+ * (`botFolders`, AD36) the Drive's own `/Agents` folder is no reserved name:
+ * what it holds besides Bot folders is ({@link strayAgentsEntries};
+ * `listAgents` lists it, asked only when the Drive has it), and a top-level
+ * file named `Agents` is.
+ */
+export async function reservedNamesIn(input: {
+  top: readonly Pick<VolumeEntry, 'path' | 'type'>[];
+  grants: readonly string[];
+  botFolders: boolean;
+  listAgents: () => Promise<VolumeEntry[]>;
+}): Promise<string[]> {
+  const names = new Set<string>();
+  for (const path of [...input.top.map((e) => e.path), ...input.grants]) {
+    const name = reservedDriveName(path);
+    if (name && !(input.botFolders && name === AGENTS_DIR)) names.add(name);
+  }
+  if (input.botFolders) {
+    const agents = input.top.find((e) => e.path === AGENTS_DIR);
+    const granted = input.grants.filter((path) => pathWithinFolder(path, AGENTS_DIR));
+    if (agents && agents.type !== 'dir') names.add(AGENTS_DIR);
+    else if (agents || granted.length) for (const stray of strayAgentsEntries(agents ? await input.listAgents() : [], granted)) names.add(stray);
+  }
+  return [...names].sort(byText);
+}
+
+/** The entries of `/Agents` on `volume` (at version `at`, else its head); none when the Drive has no such folder. */
+export async function listAgentsDir(volume: DriveVolume, at?: string): Promise<VolumeEntry[]> {
+  try {
+    return await listVolumeFiles(volume, AGENTS_DIR, false, undefined, at);
+  } catch (err) {
+    if (err instanceof DriveStorageError && err.status === 404 && err.code !== 'volume_not_found') return [];
+    throw err;
+  }
+}
+
+/**
+ * The reserved names the project's Drive holds, in byte order: a top-level
+ * entry of its volume (a folder, or a file), and a folder that exists only
+ * as a grant so far (`listFolderGrants`, as the Files listing shows it);
+ * with Bot folders in `/Agents` (`botFolders`, AD36), what `/Agents` holds
+ * besides them instead of `/Agents` ({@link reservedNamesIn}). Empty for a
+ * project with no drive or no volume yet. One drive read, one grant read,
+ * one listing of `/`, and one of `/Agents` only with `botFolders` and a
+ * Drive `/Agents`.
+ */
+export async function reservedDriveNamesInUse(projectId: string, botFolders = false): Promise<string[]> {
   const drive = await findProjectDrive(projectId);
   if (!drive) return [];
   const [entries, grants] = await Promise.all([readDriveVolume(drive, (volume) => listVolumeFiles(volume, '/', false), () => []), listFolderGrants(drive)]);
-  const names = new Set<string>();
-  for (const path of [...entries.map((e) => e.path), ...grants.map((g) => g.path)]) {
-    const name = reservedDriveName(path);
-    if (name) names.add(name);
-  }
-  return [...names].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  return reservedNamesIn({
+    top: entries,
+    grants: grants.map((g) => g.path),
+    botFolders,
+    listAgents: () => readDriveVolume(drive, (volume) => listAgentsDir(volume), () => []),
+  });
 }
 
-/** Throws {@link FilesReservedNameError} while the project's Drive holds a reserved top-level name ({@link reservedDriveNamesInUse}). */
-export async function refuseReservedDriveNames(projectId: string): Promise<void> {
-  const folders = await reservedDriveNamesInUse(projectId);
+/**
+ * Throws {@link FilesReservedNameError} while the project's Drive holds a
+ * reserved name ({@link reservedDriveNamesInUse}). `botFolders`: Bot folders
+ * will share `/Agents` with the config tree (`kortix_bot` on, AD36).
+ */
+export async function refuseReservedDriveNames(projectId: string, botFolders = false): Promise<void> {
+  const folders = await reservedDriveNamesInUse(projectId, botFolders);
   if (folders.length) throw new FilesReservedNameError(folders);
 }

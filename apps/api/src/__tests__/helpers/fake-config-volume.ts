@@ -183,6 +183,15 @@ export interface FakePlatinum {
   listings: Array<{ path: string; at: string | null; recursive: boolean; limit: number | null; entries: number }>;
   /** Empty folders every version holds (no leading `/`), named by paged listings and by stats. */
   emptyFolders: string[];
+  /**
+   * True: a Drive's single write (`PUT …/files/content?path&overwrite`, no
+   * `at`) lands the body at version `''`, the Drive's head; `overwrite=false`
+   * on a file that is there answers `409 already_exists`. A delete
+   * (`DELETE …/files?path`) takes the file, or every file below the folder,
+   * off the head (`404 not_found`: none). False (the default): those calls
+   * answer `501 fake_route_missing`.
+   */
+  storesDriveWrites: boolean;
   /** One request as Platinum answers it; null when it is not about a volume this fake holds (or opens by name). */
   respond(request: Request): Promise<Response | null>;
   /** The most calls in flight at once since `resetInFlight()`. */
@@ -282,6 +291,7 @@ export function fakePlatinum(): FakePlatinum {
     pairsRenames: false,
     pagesListings: false,
     diffsFolders: false,
+    storesDriveWrites: false,
   };
   const DIFF_PAGE_MAX = 10_000;
   const LIST_PAGE_MAX = 10_000;
@@ -547,6 +557,24 @@ export function fakePlatinum(): FakePlatinum {
     return new Response(null, { status: 204 });
   }
 
+  /** A Drive's single write ({@link FakePlatinum.storesDriveWrites}): the body lands at `path` of the head `files`. */
+  function driveWrite(files: Map<string, string | Uint8Array>, path: string, overwrite: boolean, body: unknown): Response {
+    const name = path.replace(/^\/+/, '');
+    if (!overwrite && files.has(name)) return refuse(409, 'already_exists');
+    const bytes = body instanceof Uint8Array ? new Uint8Array(body) : body instanceof ArrayBuffer ? new Uint8Array(body) : new TextEncoder().encode(typeof body === 'string' ? body : '');
+    files.set(name, bytes);
+    return Response.json({ path: `/${name}`, size: bytes.byteLength });
+  }
+
+  /** A Drive's single delete ({@link FakePlatinum.storesDriveWrites}): the file at `path`, or every file below it, leaves the head `files`. */
+  function driveRemove(files: Map<string, string | Uint8Array>, path: string): Response {
+    const name = path.replace(/^\/+/, '');
+    const gone = [...files.keys()].filter((p) => p === name || p.startsWith(`${name}/`));
+    if (gone.length === 0) return refuse(404, 'not_found');
+    for (const p of gone) files.delete(p);
+    return new Response(null, { status: 204 });
+  }
+
   async function answer(url: URL, method: string, signal: AbortSignal | undefined, body: unknown): Promise<Response> {
     const [, , , volumeId, ...rest] = url.pathname.split('/').map(decodeURIComponent); // /v1/volumes/<id>/…
     const joined = rest.join('/');
@@ -577,6 +605,8 @@ export function fakePlatinum(): FakePlatinum {
     const at = url.searchParams.get('at') ?? '';
     const files = versions.get(at);
     if (!files) return refuse(404, 'commit_not_found');
+    if (knobs.storesDriveWrites && method === 'PUT' && route === 'content' && !url.searchParams.has('at')) return driveWrite(files, path, url.searchParams.get('overwrite') !== 'false', body);
+    if (knobs.storesDriveWrites && method === 'DELETE' && route === 'list' && !url.searchParams.has('at')) return driveRemove(files, path);
     if (method !== 'GET') return refuse(501, 'fake_route_missing');
     if (path.includes('\0') || Buffer.byteLength(path) > 4096 || path.split('/').some((name) => Buffer.byteLength(name) > 255)) return refuse(400, 'bad_request');
     if (route === 'stat') {
@@ -747,6 +777,12 @@ export function fakePlatinum(): FakePlatinum {
     set pagesListings(value: boolean) {
       knobs.pagesListings = value;
     },
+    get storesDriveWrites() {
+      return knobs.storesDriveWrites;
+    },
+    set storesDriveWrites(value: boolean) {
+      knobs.storesDriveWrites = value;
+    },
     listings,
     async respond(request) {
       const url = new URL(request.url);
@@ -826,6 +862,7 @@ export function fakePlatinum(): FakePlatinum {
       knobs.pairsRenames = false;
       knobs.pagesListings = false;
       knobs.diffsFolders = false;
+      knobs.storesDriveWrites = false;
       counts.diffPageMax = DIFF_PAGE_MAX;
       counts.listPageMax = LIST_PAGE_MAX;
       state.listPage = null;
