@@ -1,5 +1,3 @@
-# syntax=docker.io/docker/dockerfile:1
-#
 # Standalone LLM gateway (apps/llm-gateway): an OpenAI-compatible proxy that
 # every sandbox model call routes through. Build from the repo root:
 #   docker build -f apps/llm-gateway/Dockerfile -t kortix-gateway .
@@ -20,6 +18,16 @@
 # next gateway change and then blocked that deploy. If you add a @kortix/* dep to
 # the gateway or any package it pulls in, add its COPY to BOTH stages here.
 
+# Every base image is named `${DOCKER_HUB}/<repository>:<tag>`. DOCKER_HUB is
+# the registry that serves Docker Hub's images: local and self-host builds keep
+# the default, Docker Hub itself. CI passes the ECR pull-through cache of Docker
+# Hub (.github/actions/docker-hub-cache), because the shared CI Docker Hub
+# account ran out of pulls (429 Too Many Requests, 2026-12-10/11). Official
+# images keep their `library/` path. The file has no `# syntax=` line: that
+# frontend image was one more Docker Hub pull per build, and BuildKit's bundled
+# frontend supports every instruction used here.
+ARG DOCKER_HUB=docker.io
+
 # The gateway runs on the same Bun as every test lane (`bun-version` in
 # .github/workflows/tests.yml). tests/unit/image-bun.test.ts fails when the two
 # differ.
@@ -30,7 +38,7 @@ ARG BUN_VERSION=1.4.4
 # drag in the real root package.json's deps (@kortix/agent-tunnel, …). Same trick
 # the API Dockerfile uses for the CLI. bun resolves the @kortix/* workspaces to
 # source + pulls hono + langfuse.
-FROM oven/bun:${BUN_VERSION}-slim AS deps
+FROM ${DOCKER_HUB}/oven/bun:${BUN_VERSION}-slim AS deps
 
 WORKDIR /app
 
@@ -44,7 +52,7 @@ RUN printf '{"name":"kortix-gateway-build","private":true,"workspaces":["apps/ll
     && bun install --no-save
 
 # ---- Runner Stage ----
-FROM oven/bun:${BUN_VERSION}-slim AS runner
+FROM ${DOCKER_HUB}/oven/bun:${BUN_VERSION}-slim AS runner
 
 WORKDIR /app
 

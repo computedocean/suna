@@ -29,6 +29,8 @@
 #     (the ecs-api TF module names roles "<service>-exec"/"<service>-task")
 #   - Secrets Manager read of the ci, dev, preview and staging env blobs (the
 #     task-def renderer wires each blob key as a container secret)
+#   - Pulls through the ECR pull-through cache of Docker Hub, for the image
+#     build jobs (`docker-hub-cache-pull`, ecr-docker-hub-cache.tf)
 #   Prod is the prod role's alone (kortix-gha-ecs-deploy-prod, below).
 # Reconciled with the live role on 2026-07-16 (the missing gateway PassRole
 # ARNs were added live the same day). Adopt with the import blocks below —
@@ -219,6 +221,40 @@ resource "aws_iam_role_policy" "gha_ecs_deploy_secrets" {
           "arn:aws:secretsmanager:*:${local.account_id}:secret:kortix-dev*-web-env-*",
           "arn:aws:secretsmanager:*:${local.account_id}:secret:kortix-staging*-web-env-*",
         ]
+      },
+    ]
+  })
+}
+
+resource "aws_iam_role_policy" "gha_ecs_deploy_docker_hub_cache" {
+  name = "docker-hub-cache-pull"
+  role = aws_iam_role.gha_ecs_deploy.id
+  # The image build jobs pull their base images through the ECR pull-through
+  # cache of Docker Hub (ecr-docker-hub-cache.tf) with this role, assumed by
+  # .github/actions/docker-hub-cache. A first pull of a tag imports it from
+  # Docker Hub into a repository that ECR creates under the cache prefix.
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        # GetAuthorizationToken supports no resource ARN: "*" is its only
+        # valid resource. The pull statement below is ARN-scoped.
+        Sid      = "EcrLogin"
+        Effect   = "Allow"
+        Action   = ["ecr:GetAuthorizationToken"]
+        Resource = "*"
+      },
+      {
+        Sid    = "PullThroughDockerHubCache"
+        Effect = "Allow"
+        Action = [
+          "ecr:BatchCheckLayerAvailability",
+          "ecr:BatchGetImage",
+          "ecr:BatchImportUpstreamImage",
+          "ecr:CreateRepository",
+          "ecr:GetDownloadUrlForLayer",
+        ]
+        Resource = "arn:aws:ecr:${local.docker_hub_cache_region}:${local.account_id}:repository/${local.docker_hub_cache_prefix}/*"
       },
     ]
   })

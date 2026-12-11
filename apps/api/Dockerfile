@@ -1,7 +1,15 @@
-# syntax=docker.io/docker/dockerfile:1
-
 # Shared Dockerfile for the Bun API
 # Build from repo root: docker build --build-arg SERVICE=apps/api -f apps/api/Dockerfile .
+
+# Every base image is named `${DOCKER_HUB}/<repository>:<tag>`. DOCKER_HUB is
+# the registry that serves Docker Hub's images: local and self-host builds keep
+# the default, Docker Hub itself. CI passes the ECR pull-through cache of Docker
+# Hub (.github/actions/docker-hub-cache), because the shared CI Docker Hub
+# account ran out of pulls (429 Too Many Requests, 2026-12-10/11). Official
+# images keep their `library/` path. The file has no `# syntax=` line: that
+# frontend image was one more Docker Hub pull per build, and BuildKit's bundled
+# frontend supports every instruction used here.
+ARG DOCKER_HUB=docker.io
 
 # The API runs on the same Bun as every test lane (`bun-version` in
 # .github/workflows/tests.yml). tests/unit/image-bun.test.ts fails when the
@@ -14,13 +22,13 @@ ARG BUN_VERSION=1.4.4
 # as `pty not found`. Keep this exact pin synchronized with the agent package's
 # `engines.bun`; that package metadata is also part of the snapshot fingerprint.
 ARG SANDBOX_AGENT_BUN_VERSION=1.4.4
-FROM oven/bun:${BUN_VERSION}-slim AS base
+FROM ${DOCKER_HUB}/oven/bun:${BUN_VERSION}-slim AS base
 
 # ---- Kortix Apps Runtime Stage ----
 # App snapshots are built at API runtime. The deployed API image therefore
 # carries the exact supervisor and ingress binaries that every provider adds to
 # a user image.
-FROM --platform=$BUILDPLATFORM golang:1.26-bookworm AS app-runtime
+FROM --platform=$BUILDPLATFORM ${DOCKER_HUB}/library/golang:1.26-bookworm AS app-runtime
 
 WORKDIR /runtime
 COPY apps/kortix-app-runtime/go.mod apps/kortix-app-runtime/main.go ./
@@ -38,7 +46,7 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build \
 # The API builds layered sandbox templates at runtime. Those templates bake the
 # sandbox-side daemon from this repo, so the deployable API image must carry the
 # latest compiled Linux binary even though we no longer publish a sandbox image.
-FROM --platform=$BUILDPLATFORM oven/bun:${SANDBOX_AGENT_BUN_VERSION}-slim AS sandbox-agent
+FROM --platform=$BUILDPLATFORM ${DOCKER_HUB}/oven/bun:${SANDBOX_AGENT_BUN_VERSION}-slim AS sandbox-agent
 
 # The daemon builds STANDALONE (its own package.json + bun.lock, no workspace
 # root), but it shares ONE module with apps/api: the relay wire contract
@@ -71,7 +79,7 @@ RUN BUN_COMPILE_TARGET=${KORTIX_AGENT_BUN_TARGET} bash scripts/build.sh
 # it to a self-contained Linux binary here, the same way as the daemon above,
 # and the runner copies it to the path the snapshot builder reads
 # (apps/cli/dist/kortix → KORTIX_SNAPSHOT_CLI_BIN_PATH).
-FROM --platform=$BUILDPLATFORM oven/bun:${BUN_VERSION}-slim AS sandbox-cli
+FROM --platform=$BUILDPLATFORM ${DOCKER_HUB}/oven/bun:${BUN_VERSION}-slim AS sandbox-cli
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 WORKDIR /cli
@@ -116,7 +124,7 @@ RUN printf '{"name":"kortix-cli-build","private":true,"workspaces":["apps/cli","
 # `@anthropic-ai/claude-agent-sdk`); tests/unit/claude-code-pin.test.ts keeps
 # the two equal. The package matches the image's architecture: staging and
 # prod build arm64, and an x64 binary there fails with "Exec format error".
-FROM node:22-slim AS claude-code
+FROM ${DOCKER_HUB}/library/node:22-slim AS claude-code
 ARG CLAUDE_AGENT_SDK_VERSION=0.3.316
 ARG TARGETARCH
 WORKDIR /tmp/claude
@@ -133,7 +141,7 @@ RUN case "${TARGETARCH:-amd64}" in \
 
 # ---- Deps Stage ----
 # Install with pnpm (matches lockfile), run with bun
-FROM node:22-slim AS deps
+FROM ${DOCKER_HUB}/library/node:22-slim AS deps
 
 WORKDIR /app
 

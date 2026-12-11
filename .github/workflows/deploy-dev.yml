@@ -428,9 +428,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { submodules: false }
       - run: git submodule sync --recursive && git submodule update --init --recursive --remote
-      - name: Set up Docker Buildx
-        # Layers come from the registry cache-from/cache-to on the build step.
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Check out the aws-env action
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -444,6 +441,17 @@ jobs:
           keys: |
             DOCKERHUB_USERNAME
             DOCKERHUB_TOKEN
+      - name: Pull base images through the Docker Hub cache
+        # Sets DOCKER_HUB, the registry of every base image and of BuildKit:
+        # the ECR pull-through cache of Docker Hub, or docker.io with a
+        # warning when AWS refuses. Docker Hub's pull limit failed ~12 of 40
+        # dev deploys on 2026-12-10/11 (.github/actions/docker-hub-cache).
+        uses: ./.aws-env/.github/actions/docker-hub-cache
+      - name: Set up Docker Buildx
+        # Layers come from the registry cache-from/cache-to on the build step.
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=${{ env.DOCKER_HUB }}/moby/buildkit:buildx-stable-1
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           username: ${{ env.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME }}
@@ -469,6 +477,7 @@ jobs:
           cache-from: type=registry,ref=kortix/kortix-api:dev-buildcache
           cache-to: type=registry,ref=kortix/kortix-api:dev-buildcache,mode=max
           build-args: |
+            DOCKER_HUB=${{ env.DOCKER_HUB }}
             SERVICE=apps/api
             KORTIX_VERSION=${{ needs.detect-changes.outputs.version }}
             KORTIX_COMMIT=${{ github.sha }}
@@ -1009,9 +1018,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { submodules: false }
-      - name: Set up Docker Buildx
-        # Layers come from the registry cache-from/cache-to on the build step.
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Check out the aws-env action
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1025,6 +1031,17 @@ jobs:
           keys: |
             DOCKERHUB_USERNAME
             DOCKERHUB_TOKEN
+      - name: Pull base images through the Docker Hub cache
+        # Sets DOCKER_HUB, the registry of every base image and of BuildKit:
+        # the ECR pull-through cache of Docker Hub, or docker.io with a
+        # warning when AWS refuses. Docker Hub's pull limit failed ~12 of 40
+        # dev deploys on 2026-12-10/11 (.github/actions/docker-hub-cache).
+        uses: ./.aws-env/.github/actions/docker-hub-cache
+      - name: Set up Docker Buildx
+        # Layers come from the registry cache-from/cache-to on the build step.
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=${{ env.DOCKER_HUB }}/moby/buildkit:buildx-stable-1
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           username: ${{ env.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME }}
@@ -1040,6 +1057,7 @@ jobs:
           cache-from: type=registry,ref=kortix/kortix-gateway:dev-buildcache
           cache-to: type=registry,ref=kortix/kortix-gateway:dev-buildcache,mode=max
           build-args: |
+            DOCKER_HUB=${{ env.DOCKER_HUB }}
             KORTIX_VERSION=${{ needs.detect-changes.outputs.version }}
             KORTIX_COMMIT=${{ github.sha }}
           # :dev-<sha8> is the immutable tag deploy-gateway-ecs rolls; see
@@ -1222,9 +1240,6 @@ jobs:
           NEXT_PUBLIC_KORTIX_VERSION: ${{ needs.detect-changes.outputs.version }}
           NEXT_PUBLIC_KORTIX_COMMIT: ${{ github.sha }}
           NEXT_OUTPUT: standalone
-      - name: Set up Docker Buildx
-        # Layers come from the registry cache-from/cache-to on the build step.
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Check out the aws-env action
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1238,6 +1253,17 @@ jobs:
           keys: |
             DOCKERHUB_USERNAME
             DOCKERHUB_TOKEN
+      - name: Pull base images through the Docker Hub cache
+        # Sets DOCKER_HUB, the registry of every base image and of BuildKit:
+        # the ECR pull-through cache of Docker Hub, or docker.io with a
+        # warning when AWS refuses. Docker Hub's pull limit failed ~12 of 40
+        # dev deploys on 2026-12-10/11 (.github/actions/docker-hub-cache).
+        uses: ./.aws-env/.github/actions/docker-hub-cache
+      - name: Set up Docker Buildx
+        # Layers come from the registry cache-from/cache-to on the build step.
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=${{ env.DOCKER_HUB }}/moby/buildkit:buildx-stable-1
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           username: ${{ env.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME }}
@@ -1267,6 +1293,8 @@ jobs:
           context: .
           file: apps/web/Dockerfile
           platforms: linux/amd64
+          build-args: |
+            DOCKER_HUB=${{ env.DOCKER_HUB }}
           push: true
           cache-from: type=registry,ref=kortix/kortix-frontend:dev-buildcache
           cache-to: type=registry,ref=kortix/kortix-frontend:dev-buildcache,mode=max

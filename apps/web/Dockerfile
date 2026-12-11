@@ -1,5 +1,3 @@
-# syntax=docker.io/docker/dockerfile:1
-#
 # Lightweight runner-only image.
 #
 # Build the frontend on the HOST first:
@@ -18,8 +16,17 @@
 #   NEXT_PUBLIC_URL           - Frontend URL
 #   NEXT_PUBLIC_SUPABASE_URL  - Supabase URL
 #   NEXT_PUBLIC_SUPABASE_ANON_KEY - Supabase anon key
-#
-FROM node:22-slim AS runner
+
+# Every base image is named `${DOCKER_HUB}/<repository>:<tag>`. DOCKER_HUB is
+# the registry that serves Docker Hub's images: local and self-host builds keep
+# the default, Docker Hub itself. CI passes the ECR pull-through cache of Docker
+# Hub (.github/actions/docker-hub-cache), because the shared CI Docker Hub
+# account ran out of pulls (429 Too Many Requests, 2026-12-10/11). Official
+# images keep their `library/` path. The file has no `# syntax=` line: that
+# frontend image was one more Docker Hub pull per build, and BuildKit's bundled
+# frontend supports every instruction used here.
+ARG DOCKER_HUB=docker.io
+FROM ${DOCKER_HUB}/library/node:22-slim AS runner
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 WORKDIR /app
 
