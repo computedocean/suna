@@ -80,6 +80,8 @@ export function MobileToolDrawer({
       onClose={closeMobileTool}
       title={meta?.label}
       icon={meta && <meta.Icon />}
+      // An Artifact draws its own header with its name and close: a second "Browser" row above it is noise.
+      hideHeader={!!artifactUrl}
     >
         <div className="min-h-0 flex-1 overflow-hidden">
           {booting && <SessionBootStatus projectId={projectId} sessionId={projectSessionId} />}

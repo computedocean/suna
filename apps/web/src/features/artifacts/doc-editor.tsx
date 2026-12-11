@@ -27,7 +27,15 @@ import { createPortal } from 'react-dom';
 
 import { floatingZ, useDialogDepth } from '@kortix/ui/lib/z-stack';
 
-import { createDocSaver, pendingSave, type DocSaveStatus, type DocSaver, type Known } from './doc-autosave';
+import {
+  createDocSaver,
+  pendingSave,
+  saveOnLeave,
+  type DocSaveStatus,
+  type DocSaver,
+  type Known,
+} from './doc-autosave';
+import { useUpdatedElsewhere } from './use-updated-elsewhere';
 import {
   DocFindBar,
   DocTabMenu,
@@ -146,6 +154,8 @@ export function DocEditor({
   // shown above the doc until they make it (a toast could be closed and take the choice with it).
   const [conflict, setConflict] = useState(false);
   const [confirmReload, setConfirmReload] = useState(false);
+  // "Updated elsewhere" after an outside change loads; any edit ends it.
+  const updatedElsewhere = useUpdatedElsewhere(artifact.artifact_id);
   const latest = useRef({ save: saveMutation, onStatus, onReload, artifact, onReady, page });
   useLayoutEffect(() => {
     latest.current = { save: saveMutation, onStatus, onReload, artifact, onReady, page };
@@ -231,7 +241,12 @@ export function DocEditor({
     return { version: detail.entry_version, text: await file.text() };
   };
 
-  const writeEntry = async (current: ArtifactDetail, markdown: string, base: string | null) => {
+  const writeEntry = async (
+    current: ArtifactDetail,
+    markdown: string,
+    base: string | null,
+    keepalive = false,
+  ) => {
     // On the page, the doc's name is its title line: a save carries it when it changed.
     // The API keeps a name to 200 characters; the heading itself stays whole in the file.
     // Only an edit of the title line renames: a name set on purpose survives body edits.
@@ -242,6 +257,7 @@ export function DocEditor({
       artifactId: current.artifact_id,
       ...(base ? { base_version: base } : {}),
       ...(title ? { title } : {}),
+      ...(keepalive ? { keepalive } : {}),
       files: { [current.entry]: { content: markdown } },
     });
     headingSeen.current = heading;
@@ -382,7 +398,9 @@ export function DocEditor({
         },
       },
       onUpdate: ({ editor: updated }) => {
-        if (editable && !updated.isDestroyed && updated.isEditable) saver.current?.edited();
+        if (!editable || updated.isDestroyed || !updated.isEditable) return;
+        updatedElsewhere.edited();
+        saver.current?.edited();
       },
     },
     [loaded, editable],
@@ -400,16 +418,16 @@ export function DocEditor({
     if (editor && loaded) latest.current.onReady?.();
   }, [editor, loaded]);
 
-  // The file moved (an agent wrote it, the artifact says so): an editor with nothing unsaved shows the new text.
+  // The file moved (an agent wrote it, the artifact says so): an editor with nothing unsaved shows
+  // the new text, with a notice whose Undo puts the text back and saves it.
   const fileVersion = artifact.entry_version;
   useEffect(() => {
     const docSaver = saver.current;
     if (!editor || !docSaver) return;
-    let live = true;
-    void docSaver.refresh(fileVersion).then((now) => {
-      if (!live || !now || editor.isDestroyed) return;
-      const next = parseDocTabs(now.text);
-      headingSeen.current = docHeadingTitle(now.text)?.slice(0, 200).trim() ?? null;
+    /** Show a whole file's text, as loaded (no save, a fresh undo history). */
+    const show = (text: string) => {
+      const next = parseDocTabs(text);
+      headingSeen.current = docHeadingTitle(text)?.slice(0, 200).trim() ?? null;
       const i = Math.min(activeRef.current, next.tabs.length - 1);
       docRef.current = next;
       activeRef.current = i;
@@ -417,6 +435,21 @@ export function DocEditor({
       setActive(i);
       editor.commands.setContent(tabHtml(next.tabs[i]!.markdown, i), { emitUpdate: false });
       freshHistory(editor);
+    };
+    let live = true;
+    void docSaver.refresh(fileVersion).then((now) => {
+      if (!live || !now || editor.isDestroyed) return;
+      show(now.text);
+      // The file as this editor writes it now: any edit after this changes it.
+      const shown = fileText(editor);
+      updatedElsewhere.announce({
+        text: now.text,
+        current: () => !editor.isDestroyed && fileText(editor) === shown,
+        restore: () => {
+          show(now.previous);
+          saver.current?.edited('structural');
+        },
+      });
     });
     return () => {
       live = false;
@@ -430,7 +463,7 @@ export function DocEditor({
     const current = latest.current.artifact;
     const docSaver = createDocSaver(loaded.start, {
       artifactId: current.artifact_id,
-      write: (markdown, base) => writeEntry(current, markdown, base),
+      write: (markdown, base, options) => writeEntry(current, markdown, base, options?.keepalive),
       read: () => readNow(current),
       text: () => fileText(editor),
       onStatus: (status) => latest.current.onStatus(status),
@@ -449,7 +482,9 @@ export function DocEditor({
     };
     window.addEventListener('keydown', onKey);
     window.addEventListener('beforeunload', onLeave);
+    const stopLeave = saveOnLeave(docSaver);
     return () => {
+      stopLeave();
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('beforeunload', onLeave);
       setConflict(false);

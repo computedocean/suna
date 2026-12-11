@@ -59,7 +59,7 @@ function under(pathname: string | null, href: string): boolean {
 
 /**
  * The Apps row. With `library` on it is the Library: Apps and artifacts, one
- * page. Off, it is Apps only, and `ProjectArtifactsNavItem` sits under it.
+ * page. Off, it is Apps only, and `ProjectArtifactsNavItem` is its own row.
  */
 export function ProjectAppsNavItem({ projectId }: { projectId: string }) {
   const library = useLibraryEnabled(projectId);
@@ -86,14 +86,20 @@ function AppsOnlyNavRow({ projectId }: { projectId: string }) {
   );
 }
 
+/** The Artifacts row shows when the `artifacts` flag is on and the Library (which lists them) is off. */
+export function useArtifactsRowVisible(projectId: string | undefined): boolean {
+  const library = useLibraryEnabled(projectId);
+  const artifactsOn = useFeatureFlag(projectId ?? '', 'artifacts').enabled === true;
+  return !!projectId && !library && artifactsOn;
+}
+
 /** `library` off: the Artifacts row, to `/artifacts`, where the project has Artifacts. */
 export function ProjectArtifactsNavItem({ projectId }: { projectId: string }) {
   const t = useTranslations('artifacts');
   const pathname = useUiPathname();
-  const library = useLibraryEnabled(projectId);
-  const artifactsOn = useFeatureFlag(projectId, 'artifacts').enabled === true;
+  const visible = useArtifactsRowVisible(projectId);
   const href = projectId ? uiRoutes().artifacts(projectId) : null;
-  if (!href || library || !artifactsOn) return null;
+  if (!href || !visible) return null;
   const label = t('title');
   return (
     <ProjectNavRow
@@ -111,13 +117,11 @@ export function ProjectArtifactsNavItem({ projectId }: { projectId: string }) {
   );
 }
 
-/** What the "+" makes besides a doc and a sheet: each opens `/apps/new` on that kind, where the agent makes it. */
-const AGENT_KINDS = ['slides'] as const;
-
 /**
- * The Artifacts row's "+": the Create menu of the Artifacts page, from the sidebar. A doc and a
- * sheet open at once, empty; slides open the composer on their kind. Rows the person cannot use are
- * left out, and with none left there is no "+". The last row opens the Artifacts page.
+ * The Artifacts row's "+": the Create menu of the Artifacts page, from the sidebar. A doc, a
+ * sheet and slides (a blank deck) open at once, empty. It shows where the Artifacts page's
+ * Create makes them: the editors on and artifact write allowed. With neither, there is no "+".
+ * The last row opens the Artifacts page.
  */
 function ArtifactCreateMenu({ projectId, href }: { projectId: string; href: string }) {
   const tApps = useTranslations('appsList');
@@ -130,10 +134,7 @@ function ArtifactCreateMenu({ projectId, href }: { projectId: string; href: stri
   const editorsOn = useFeatureFlag(projectId, 'artifact_feature_flag').enabled === true;
   const canWrite = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_ARTIFACT_WRITE).allowed === true;
   const canDoc = editorsOn && canWrite;
-  // Slides are an artifact kind too: an agent makes them only while the editors are on.
-  const canStart = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_SESSION_START).allowed === true;
-  const canAgent = editorsOn && canStart;
-  if (!canDoc && !canAgent) return null;
+  if (!canDoc) return null;
   const go = (to: string) => {
     if (isMobile) setOpenMobile(false);
     router.push(to);
@@ -161,6 +162,7 @@ function ArtifactCreateMenu({ projectId, href }: { projectId: string; href: stri
   };
   const DocGlyph = KIND_GLYPH.doc;
   const SheetGlyph = KIND_GLYPH.sheet;
+  const DeckGlyph = KIND_GLYPH.slides;
   const label = tApps('createMenu');
   return (
     <DropdownMenu>
@@ -179,26 +181,16 @@ function ArtifactCreateMenu({ projectId, href }: { projectId: string; href: stri
         </DropdownMenuTrigger>
       </Hint>
       <DropdownMenuContent align="start" side="right">
-        {canDoc ? (
-          <DropdownMenuItem onSelect={() => void newDoc()} disabled={create.isPending}>
-            <DocGlyph /> {tApps('kind.doc')}
-          </DropdownMenuItem>
-        ) : null}
-        {canDoc ? (
-          <DropdownMenuItem onSelect={() => void newSheet()} disabled={create.isPending}>
-            <SheetGlyph /> {tApps('kind.sheet')}
-          </DropdownMenuItem>
-        ) : null}
-        {canAgent
-          ? AGENT_KINDS.map((kind) => {
-              const Glyph = KIND_GLYPH[kind];
-              return (
-                <DropdownMenuItem key={kind} onSelect={() => go(`${uiRoutes().project(projectId)}/apps/new?kind=${kind}`)}>
-                  <Glyph /> {tApps(`kind.${kind}`)}
-                </DropdownMenuItem>
-              );
-            })
-          : null}
+        <DropdownMenuItem onSelect={() => void newDoc()} disabled={create.isPending}>
+          <DocGlyph /> {tApps('kind.doc')}
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => void newSheet()} disabled={create.isPending}>
+          <SheetGlyph /> {tApps('kind.sheet')}
+        </DropdownMenuItem>
+        {/* The deck's blank file is the web app's: its Artifacts page makes it (`?create=deck`) and opens it. */}
+        <DropdownMenuItem onSelect={() => go(`${href}?create=deck`)} disabled={create.isPending}>
+          <DeckGlyph /> {tApps('kind.slides')}
+        </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => go(href)}>
           <CardsThreeIcon /> {tArtifacts('title')}

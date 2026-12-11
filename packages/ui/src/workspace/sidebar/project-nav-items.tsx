@@ -50,7 +50,7 @@ import { adminPath } from '../../lib/routes';
  * list and a top row of the mobile drawer.
  *
  * `apps` is the Apps row. With the `library` flag on it is the one Library of
- * Apps and artifacts; off, the Artifacts row follows it.
+ * Apps and artifacts; off, `artifacts` is its own row.
  *
  * `memory` (`config_volume`) is not pinnable. It is the only entry to
  * workspace memory when `chat` is off.
@@ -107,7 +107,7 @@ export function ProjectNavItems({
   return (
     <>
       {rows.filter((id) => (review || id !== 'review') && (customize || id !== 'customize') && (bots && !pin ? true : id !== 'bots')).map((id) =>
-        pin && id !== 'customize' && id !== 'bots' && id !== 'memory' ? (
+        pin && id !== 'customize' && id !== 'bots' && id !== 'memory' && id !== 'artifacts' ? (
           <PinnableRow key={id} pinned={pin.pins.includes(id)} onToggle={() => pin.toggle(id)}>
             <NavItem id={id} projectId={projectId} counts={counts} />
           </PinnableRow>
@@ -299,9 +299,11 @@ function NavItem({ id, projectId, counts }: { id: NavRowId; projectId: string; c
       return (
         <>
           <ProjectAppsNavItem projectId={projectId} />
-          <ProjectArtifactsNavItem projectId={projectId} />
         </>
       );
+    case 'artifacts':
+      // Its own row, so moving Apps into More never hides it.
+      return <ProjectArtifactsNavItem projectId={projectId} />;
     case 'files':
       // Only Review shows a count in the sidebar.
       return <ProjectFilesNavItem projectId={projectId} showCount={false} />;

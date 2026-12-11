@@ -99,13 +99,14 @@ export function ScrollToLatestButton({
       onFocus={(event) => setKeyFocus(event.currentTarget.matches(':focus-visible'))}
       onBlur={() => setKeyFocus(false)}
       className={cn(
-        // The outline icon button, fully round. Width follows the label, up
-        // to the column it sits in; a longer label ends in an ellipsis.
-        'hit-area-2 bg-background relative h-8 w-auto max-w-full min-w-8 gap-0 rounded-full',
+        // The outline icon button, fully round, on a solid fill in both themes: the outline
+        // variant's dark fill is translucent and shows the thread through it. Width follows the
+        // label, up to the column it sits in; a longer label ends in an ellipsis.
+        'hit-area-2 bg-background dark:bg-background relative h-8 w-auto max-w-full min-w-8 gap-0 rounded-full',
         'transition-[opacity,scale,border-color,padding] active:scale-[0.96] motion-reduce:scale-100 motion-reduce:transition-opacity',
         EASE,
         // The pill keeps its own amber hover (the wash below); grey would muddy it.
-        needsYou ? 'border-kortix-orange/40 hover:bg-background px-3' : 'hover:bg-muted px-0',
+        needsYou ? 'border-kortix-orange/40 hover:bg-background dark:hover:bg-background px-3' : 'hover:bg-muted dark:hover:bg-muted px-0',
         // While the agent works, the border takes the ring's blue too.
         status === 'working' && !showCaret && 'border-ring/50',
         visible

@@ -292,6 +292,7 @@ describe('KORTIX_MANAGED_SKILL_NAMES', () => {
       'kortix-payments',
       'kortix-program-agents',
       'kortix-slack',
+      'kortix-slides',
       'kortix-system',
       'kortix-teams',
       'kortix-ui',

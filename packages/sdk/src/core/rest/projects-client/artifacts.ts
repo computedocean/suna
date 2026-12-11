@@ -59,6 +59,8 @@ export interface Artifact {
   entry: string;
   visibility: ArtifactVisibility;
   shared_with_user_ids: string[];
+  /** The people in `shared_with_user_ids` who may also edit it. Absent from an older API: none. */
+  edit_user_ids?: string[];
   /** Pinned by the caller. */
   pinned: boolean;
   created_by: ArtifactPerson;
@@ -125,10 +127,25 @@ export interface ArtifactVersion {
 }
 
 export interface ArtifactDetail extends Artifact {
-  /** The caller may write its files (write access to its path in Files). */
+  /**
+   * The caller may write its files: write access to its path in Files, or a share to edit
+   * (`edit_user_ids`) whose granter still writes its path in Files.
+   */
   can_edit: boolean;
+  /**
+   * `can_edit` through write access to its path in Files, not only through the share. A session the
+   * person starts writes only what Files lets it. Absent from an older API: same as `can_edit`.
+   */
+  can_edit_files?: boolean;
   /** The entry file's version now: pass it as `base_version` when you save. */
   entry_version: string | null;
+  /**
+   * The people in `edit_user_ids` who cannot edit now: their granter left the project or lost
+   * write access in Files. Listed only for a caller who may manage it. Sending them again in
+   * `edit_user_ids`, as someone who writes its path in Files, grants the edit again. Absent from
+   * an older API: none.
+   */
+  lapsed_edit_user_ids?: string[];
   version: { id: string | null; files: ArtifactFile[]; view_url: string };
   /** Who can open it, owner first, in a session's participants shape. Only on a read (`getArtifact`). */
   participants?: SessionParticipants;
@@ -202,6 +219,8 @@ export interface UpdateArtifactInput extends ArtifactBindingInput {
   kind?: ArtifactKind;
   /** People who may view a private artifact. Replaces the list. */
   shared_with_user_ids?: string[];
+  /** The people in `shared_with_user_ids` who may also edit it. Replaces the list. */
+  edit_user_ids?: string[];
 }
 
 const base = (projectId: string) => `/workspaces/${projectId}/artifacts`;
@@ -258,8 +277,40 @@ export async function shareArtifactPath(projectId: string, input: ShareArtifactP
 }
 
 /** Save files into the artifact in Files. */
-export async function saveArtifact(projectId: string, artifactId: string, input: SaveArtifactInput) {
-  return unwrap(await backendApi.put<ArtifactDetail>(`${base(projectId)}/${artifactId}`, input));
+/**
+ * A browser refuses a `keepalive` request when the bodies of all keepalive requests in flight
+ * reach 64 KiB. This SDK keeps its own keepalive saves under 60 000 bytes together; a save that
+ * would pass that goes out as a plain request.
+ */
+const KEEPALIVE_MAX_BYTES = 60_000;
+// replica-local: one browser tab.
+let keepaliveBytes = 0;
+
+/**
+ * Save files. `keepalive`: the request outlives a page that is closing (a tab hidden or
+ * unloaded with an edit not saved yet), while it fits the keepalive budget above.
+ */
+export async function saveArtifact(
+  projectId: string,
+  artifactId: string,
+  input: SaveArtifactInput,
+  options?: { keepalive?: boolean },
+) {
+  const bytes = options?.keepalive ? new TextEncoder().encode(JSON.stringify(input)).byteLength : 0;
+  const keepalive = !!options?.keepalive && keepaliveBytes + bytes < KEEPALIVE_MAX_BYTES;
+  if (keepalive) keepaliveBytes += bytes;
+  try {
+    // The editor shows its own save state and refusals (a file too large, a conflict): no
+    // second, generic error toast from the host.
+    return unwrap(
+      await backendApi.put<ArtifactDetail>(`${base(projectId)}/${artifactId}`, input, {
+        showErrors: false,
+        ...(keepalive ? { keepalive } : {}),
+      }),
+    );
+  } finally {
+    if (keepalive) keepaliveBytes -= bytes;
+  }
 }
 
 /** Rename or share. */

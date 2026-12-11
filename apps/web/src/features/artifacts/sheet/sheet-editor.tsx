@@ -38,9 +38,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslations } from '@/i18n/use-translations';
 
 import { artifactHref } from '../artifact-meta';
+import { useUpdatedElsewhere } from '../use-updated-elsewhere';
 import {
   createDocSaver,
   pendingSave,
+  saveOnLeave,
   type DocSaver,
   type DocSaveStatus,
   type Known,
@@ -181,6 +183,12 @@ export function SheetEditor({
     keep(key, format === 'xlsx' ? { bytes } : { text });
     return { version: detail.entry_version, text: key };
   }, [format, keyOf, projectId, oldVersion]);
+  // The saver reads through this ref: a new `readNow` (a new version after each save) must not
+  // rebuild the saver from the version it opened with.
+  const readNowRef = useRef(readNow);
+  useEffect(() => {
+    readNowRef.current = readNow;
+  }, [readNow]);
 
   // ── Load ─────────────────────────────────────────────────────────────────
   const [file, setFile] = useState<ArrayBuffer | null>(null);
@@ -265,6 +273,8 @@ export function SheetEditor({
 
   // ── Save ─────────────────────────────────────────────────────────────────
   const saver = useRef<DocSaver | null>(null);
+  // "Updated elsewhere" after an outside change loads; any edit ends it.
+  const updatedElsewhere = useUpdatedElsewhere(artifact.artifact_id);
   const latestKey = useRef<string | null>(null);
   const [conflict, setConflict] = useState(false);
   const [confirmReload, setConfirmReload] = useState(false);
@@ -275,12 +285,13 @@ export function SheetEditor({
     const { artifact: current } = latest.current;
     const sheetSaver = createDocSaver(start, {
       artifactId: current.artifact_id,
-      write: async (key, base) => {
+      write: async (key, base, options) => {
         const payload = payloads.current.get(key);
         if (!payload) throw new Error('The sheet to save is gone');
         const next = await latest.current.save.mutateAsync({
           artifactId: current.artifact_id,
           ...(base ? { base_version: base } : {}),
+          ...(options?.keepalive ? { keepalive: true } : {}),
           files: {
             [current.entry]:
               format === 'xlsx'
@@ -290,7 +301,7 @@ export function SheetEditor({
         });
         return next.entry_version;
       },
-      read: readNow,
+      read: () => readNowRef.current(),
       text: () => latestKey.current ?? start.text,
       onStatus: (status) => latest.current.onStatus(status),
       onConflict: () => setConflict(true),
@@ -301,13 +312,15 @@ export function SheetEditor({
       if (sheetSaver.busy()) e.preventDefault();
     };
     window.addEventListener('beforeunload', onLeave);
+    const stopLeave = saveOnLeave(sheetSaver);
     return () => {
+      stopLeave();
       window.removeEventListener('beforeunload', onLeave);
       setConflict(false);
       sheetSaver.close();
       if (saver.current === sheetSaver) saver.current = null;
     };
-  }, [editable, start, format, readNow]);
+  }, [editable, start, format]);
 
   /** Read the grid's file now and hand it to the saver. */
   const captureNow = useCallback(async () => {
@@ -331,12 +344,13 @@ export function SheetEditor({
     )
       return;
     latest.current.onStatus('unsaved');
+    updatedElsewhere.edited();
     if (capture.current) clearTimeout(capture.current);
     capture.current = setTimeout(() => {
       capture.current = null;
       void captureNow();
     }, CAPTURE_MS);
-  }, [controller.revision, editable, ready, captureNow]);
+  }, [controller.revision, editable, ready, captureNow, updatedElsewhere]);
   useEffect(
     () => () => {
       if (capture.current) clearTimeout(capture.current);
@@ -344,7 +358,8 @@ export function SheetEditor({
     [],
   );
 
-  // The file moved (an agent wrote it): an editor with nothing unsaved shows the new version.
+  // The file moved (an agent wrote it): an editor with nothing unsaved shows the new version,
+  // with a notice whose Undo puts the sheet back and saves it.
   const fileVersion = artifact.entry_version;
   useEffect(() => {
     const sheetSaver = saver.current;
@@ -356,6 +371,19 @@ export function SheetEditor({
       if (!payload || !engine.current) return;
       latestKey.current = now.text;
       showBytes(gridBytes(payload));
+      // Pinned here until the notice ends: the payload map may drop it meanwhile.
+      const before = payloads.current.get(now.previous);
+      if (!before) return;
+      updatedElsewhere.announce({
+        text: now.text,
+        current: () => latestKey.current === now.text && capture.current === null,
+        restore: () => {
+          keep(now.previous, before);
+          latestKey.current = now.previous;
+          showBytes(gridBytes(before));
+          saver.current?.edited('structural');
+        },
+      });
     });
     return () => {
       live = false;

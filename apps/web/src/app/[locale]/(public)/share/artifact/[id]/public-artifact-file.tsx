@@ -1,19 +1,66 @@
 'use client';
 
 import { Button } from '@kortix/ui/button';
-import { ArtifactFileView, ArtifactFrame, SLIDE_STAGE, artifactDownloads, downloadArtifactFile } from '@kortix/ui/artifacts';
+import {
+  ArtifactFileView,
+  ArtifactFrame,
+  ArtifactPptxView,
+  SLIDE_STAGE,
+  artifactDownloads,
+  downloadArtifactFile,
+  type ArtifactPptxPresenter,
+} from '@kortix/ui/artifacts';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@kortix/ui/dropdown-menu';
 import Hint from '@kortix/ui/hint';
-import { DownloadSimpleIcon } from '@phosphor-icons/react';
+import { DownloadSimpleIcon, PlayIcon } from '@phosphor-icons/react';
+import { createContext, useContext, useRef, type ReactNode, type RefObject } from 'react';
 
+import { relativeTime } from '@/features/artifacts/artifact-meta';
 import { DOWNLOAD_FORMAT_ICON } from '@/features/artifacts/download-format';
-import { useTranslations } from '@/i18n/use-translations';
+import { useLocale, useTranslations } from '@/i18n/use-translations';
+
+/** "Updated 3 hours ago": the header's one line of meta. Read where it renders, so a cached page never lies. */
+export function PublicArtifactUpdated({ at }: { at: string }) {
+  const t = useTranslations('artifacts');
+  const locale = useLocale();
+  return <span suppressHydrationWarning>{t('updated', { time: relativeTime(at, locale) })}</span>;
+}
 
 /** A public file artifact (a deck, a sheet, a PDF): the Files viewer over its public content URL. */
 export function PublicArtifactFile({ contentUrl, entry }: { contentUrl: string; entry: string }) {
   return (
     <div className="absolute inset-0">
       <ArtifactFileView viewUrl={contentUrl} entry={entry} />
+    </div>
+  );
+}
+
+const PptxPresenterContext = createContext<RefObject<ArtifactPptxPresenter | null> | null>(null);
+
+/** A public `.pptx`: the header's Present and the slides below share one presenter. */
+export function PublicPptxProvider({ children }: { children: ReactNode }) {
+  const presenter = useRef<ArtifactPptxPresenter | null>(null);
+  return <PptxPresenterContext.Provider value={presenter}>{children}</PptxPresenterContext.Provider>;
+}
+
+/** The header's Present for a `.pptx`: full screen, one slide at a time. */
+export function PublicPptxPresent() {
+  const t = useTranslations('artifacts.deck');
+  const presenter = useContext(PptxPresenterContext);
+  return (
+    <Button onClick={() => presenter?.current?.present()} data-testid="pptx-present">
+      <PlayIcon weight="fill" aria-hidden />
+      <span className="max-sm:sr-only">{t('present')}</span>
+    </Button>
+  );
+}
+
+/** A public `.pptx` as slides: the PowerPoint viewer, presented from the header. */
+export function PublicPptxView({ contentUrl, entry }: { contentUrl: string; entry: string }) {
+  const presenter = useContext(PptxPresenterContext);
+  return (
+    <div className="absolute inset-0">
+      <ArtifactPptxView viewUrl={contentUrl} entry={entry} presenterRef={presenter ?? undefined} />
     </div>
   );
 }
@@ -42,7 +89,9 @@ export function PublicArtifactDownload({
   const downloads = artifactDownloads({ entry, files: (files ?? [entry]).map((path) => ({ path })) });
   const button = (onClick?: () => void) => (
     <Button variant="secondary" onClick={onClick}>
-      <DownloadSimpleIcon className="size-3.5" aria-hidden /> {t('download')}
+      <DownloadSimpleIcon className="size-3.5" aria-hidden />
+      {/* A phone keeps the title room: the glyph alone, the name for screen readers. */}
+      <span className="max-sm:sr-only">{t('download')}</span>
     </Button>
   );
   const [only] = downloads;

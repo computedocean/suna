@@ -83,6 +83,15 @@ test('save seeds full detail and text, refreshes only list/history', async () =>
   expect(qc.getQueryState(qk.project.artifact('p', 'other'))?.isInvalidated).toBe(false);
 });
 
+test('save with keepalive sends the request with keepalive and never puts the flag in the body', async () => {
+  let mutations!: ReturnType<typeof useArtifactMutations>; const inits: RequestInit[] = [];
+  installFetch(async (_url, init) => { inits.push(init ?? {}); return Response.json({ ...detail, entry_version: 'v2' }); });
+  await mount(() => { mutations = useArtifactMutations('p'); });
+  await act(async () => { await mutations.save.mutateAsync({ artifactId: 'a', keepalive: true, files: { 'index.md': { content: 'x' } } }); });
+  expect(inits.at(-1)?.keepalive).toBe(true);
+  expect(JSON.parse(String(inits.at(-1)?.body))).toEqual({ files: { 'index.md': { content: 'x' } } });
+});
+
 test('delete evicts every detail version and text, leaving other artifacts alone', async () => {
   let mutations!: ReturnType<typeof useArtifactMutations>;
   installFetch(async () => Response.json({ deleted: true }));
@@ -159,4 +168,25 @@ test('a detail read started before a save cannot replace the saved revision', as
   finishRead?.(Response.json(detail));
   await pending;
   expect(qc.getQueryData<ArtifactDetail>(qk.project.artifact('p', 'a'))?.entry_version).toBe('saved-v2');
+});
+
+test('create resolves once the artifact exists, without waiting for the lists to refetch', async () => {
+  let mutations!: ReturnType<typeof useArtifactMutations>; let list!: ReturnType<typeof useArtifacts>;
+  let listReads = 0;
+  installFetch(async (_url, init) => {
+    if ((init?.method ?? 'GET') === 'POST') return Response.json(detail);
+    // The first list read answers; every refetch after the create hangs.
+    return listReads++ === 0 ? Response.json({ artifacts: [] }) : new Promise<Response>(() => {});
+  });
+  await mount(() => { mutations = useArtifactMutations('p'); list = useArtifacts('p'); }); await flush();
+  expect(list.data).toEqual([]);
+  let created: unknown = null;
+  await act(async () => {
+    void mutations.create.mutateAsync({ files: { 'index.md': { content: 'x' } } }).then((a) => { created = a; });
+    for (let i = 0; i < 10; i++) await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  expect(created).toEqual(detail);
+  expect(listReads).toBeGreaterThan(1);
+  await flush();
+  expect(mutations.create.isPending).toBe(false);
 });

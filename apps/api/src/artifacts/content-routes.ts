@@ -47,11 +47,20 @@ function restOf(c: Context, key: string): string | null {
   }
 }
 
-/** Read one file of the artifact, trying `x/index.html` and `x.html` for a path without one. Null when none exists. */
-async function readFirst(row: ArtifactRow, paths: string[], at: string | null, range?: string) {
+/** True when a file at `path` is served as an HTML page. */
+const isHtmlPath = (path: string) => /^(text\/html|application\/xhtml\+xml)\b/i.test(contentTypeFor(path));
+
+/**
+ * Read one file of the artifact, trying `x/index.html` and `x.html` for a path without one. Null
+ * when none exists. The entry page, and on a public link every HTML page, is always read whole,
+ * whatever path names it: a public page is cut (`stripPublicDeck`) from the whole file, so a Range
+ * read must never reach it.
+ */
+async function readFirst(row: ArtifactRow, paths: string[], at: string | null, range: string | undefined, publicView: boolean) {
   for (const path of paths) {
+    const whole = path === row.entry || (publicView && isHtmlPath(path));
     try {
-      return { path, response: await readArtifactFile(row, path, at, range) };
+      return { path, response: await readArtifactFile(row, path, at, whole ? undefined : range) };
     } catch (err) {
       if (!(err instanceof DriveStorageError && err.status === 404)) throw err;
     }
@@ -66,14 +75,53 @@ function sandboxCsp(c: Context): string {
   return own ? `${PUBLIC_SHARE_SANDBOX_CSP} allow-same-origin` : PUBLIC_SHARE_SANDBOX_CSP;
 }
 
-async function serve(c: Context, row: ArtifactRow | null, at: string | null, rest: string, cache: string): Promise<Response> {
+/**
+ * Remove every element `<tag …>` whose open tag passes `match`, up to its matching close tag.
+ * Nested elements of the same tag count, so a nested `</tag>` cannot end the cut early. An
+ * element with no close tag is cut to the end of the page.
+ */
+function cutElements(html: string, tag: string, match: (openTag: string) => boolean): string {
+  // A quoted attribute value may hold `>`: it does not end the tag.
+  const attrs = `(?:[^>"']|"[^"]*"|'[^']*')*`;
+  const open = new RegExp(`<${tag}\\b${attrs}>`, 'gi');
+  let out = '';
+  let from = 0;
+  for (let m = open.exec(html); m; m = open.exec(html)) {
+    if (!match(m[0])) continue;
+    const scan = new RegExp(`<(/?)${tag}\\b${attrs}>`, 'gi');
+    scan.lastIndex = m.index + m[0].length;
+    let depth = 1;
+    let end = html.length;
+    for (let t = scan.exec(html); t; t = scan.exec(html)) {
+      depth += t[1] ? -1 : 1;
+      if (depth === 0) {
+        end = t.index + t[0].length;
+        break;
+      }
+    }
+    out += html.slice(from, m.index);
+    from = end;
+    open.lastIndex = end;
+  }
+  return out + html.slice(from);
+}
+
+/**
+ * A deck keeps its review comments (names, user ids, text) in one `<template data-comments>`, and
+ * each slide's speaker notes in an `<aside class="notes">`. A public link serves the deck without
+ * both: they are for the people who edit and present it.
+ */
+export function stripPublicDeck(html: string): string {
+  const comments = cutElements(html, 'template', (tag) => /\sdata-comments\b/i.test(tag));
+  return cutElements(comments, 'aside', (tag) => /\sclass\s*=\s*(["']?)(?:[^"'>]*\s)?notes(?=[\s"'>]|$)/i.test(tag));
+}
+
+async function serve(c: Context, row: ArtifactRow | null, at: string | null, rest: string, cache: string, publicView = false): Promise<Response> {
   if (!row || !driveStorageAvailable() || !(await contentServed(row))) return notFound(c);
   const wanted = rest === '' ? row.entry : normalizeArtifactPath(rest.endsWith('/') ? `${rest}index.html` : rest);
   if (!wanted) return notFound(c);
-  const isEntry = wanted === row.entry;
-  // A Range read (a video seeking) passes through; the entry page is always read whole.
-  const range = isEntry ? undefined : c.req.header('range');
-  const found = await readFirst(row, /\.[a-z0-9]+$/i.test(wanted) ? [wanted] : [wanted, `${wanted}/index.html`, `${wanted}.html`], at, range);
+  // A Range read (a video seeking) passes through; the entry page is always read whole (`readFirst`).
+  const found = await readFirst(row, /\.[a-z0-9]+$/i.test(wanted) ? [wanted] : [wanted, `${wanted}/index.html`, `${wanted}.html`], at, c.req.header('range'), publicView);
   if (!found) return notFound(c);
   const headers: Record<string, string> = {
     'Content-Type': contentTypeFor(found.path),
@@ -89,6 +137,11 @@ async function serve(c: Context, row: ArtifactRow | null, at: string | null, res
   if (found.path === row.entry && row.type === 'doc' && !download) {
     const html = renderDoc(await found.response.text(), { print: c.req.query('print') === '1' });
     return c.body(html, 200, { ...headers, 'Content-Type': 'text/html; charset=utf-8' });
+  }
+  // Every HTML page a public link serves, not only the entry: a copy of the deck under another
+  // name carries the same comments and notes. `?download=1` too.
+  if (publicView && isHtmlPath(found.path)) {
+    return c.body(stripPublicDeck(await found.response.text()), 200, headers);
   }
   for (const name of ['content-length', 'content-range', 'etag', 'last-modified']) {
     const value = found.response.headers.get(name);
@@ -183,6 +236,6 @@ export function registerArtifactContentRoutes(): void {
     const row = await getArtifactById(id);
     // Revoking public access must take effect at once: no shared cache.
     // A private channel's artifact is never public, whatever its row says.
-    return serve(c, row?.visibility === 'public' && !(await artifactPrivateFolder(row)) ? row : null, null, rest, 'public, max-age=0, must-revalidate');
+    return serve(c, row?.visibility === 'public' && !(await artifactPrivateFolder(row)) ? row : null, null, rest, 'public, max-age=0, must-revalidate', true);
   });
 }

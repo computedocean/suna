@@ -10,7 +10,21 @@
 
 import { artifactFileUrl } from '@kortix/sdk';
 import { useQuery } from '@tanstack/react-query';
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import type { PowerPointViewerHandle, ViewerMode } from 'pptx-react-viewer';
+import {
+  createContext,
+  lazy,
+  Suspense,
+  useCallback,
+  useContext,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+} from 'react';
 
 import { cn } from '../lib/utils';
 import { FileAnnotationsProvider } from '../files/viewer/file-annotations';
@@ -147,6 +161,109 @@ export function ArtifactFileView({ viewUrl, entry, revision, className }: Artifa
     </ArtifactFilesProvider>
   );
 }
+
+const PptxRenderer = lazy(() => import('../files/renderers/pptx-renderer').then((m) => ({ default: m.PptxRenderer })));
+
+/** Present a `.pptx` artifact: full screen, one slide at a time, Esc to leave. */
+export interface ArtifactPptxPresenter {
+  present(): void;
+}
+
+/**
+ * A `.pptx` artifact as slides: the Files viewer's PowerPoint renderer (rail, slide, `n of N`),
+ * plus `present()` for the host's Present button. Present asks for full screen on the viewer and
+ * switches it to its present mode; leaving either one leaves both.
+ */
+export function ArtifactPptxView({
+  viewUrl,
+  entry,
+  revision,
+  className,
+  presenterRef,
+}: ArtifactFileProps & { presenterRef?: Ref<ArtifactPptxPresenter> }) {
+  return (
+    <ArtifactFilesProvider viewUrl={viewUrl} revision={revision}>
+      <PptxSlides entry={entry} className={className} presenterRef={presenterRef} />
+    </ArtifactFilesProvider>
+  );
+}
+
+function PptxSlides({
+  entry,
+  className,
+  presenterRef,
+}: {
+  entry: string;
+  className?: string;
+  presenterRef?: Ref<ArtifactPptxPresenter>;
+}) {
+  const { blob, blobUrl, error } = useArtifactBinaryBlob(entry);
+  const box = useRef<HTMLDivElement>(null);
+  const viewer = useRef<PowerPointViewerHandle>(null);
+  // The mode to go back to when presenting ends.
+  const before = useRef<ViewerMode>('preview');
+
+  useImperativeHandle(
+    presenterRef,
+    () => ({
+      present() {
+        const v = viewer.current;
+        const el = box.current;
+        if (!v || !el) return;
+        const mode = v.getMode();
+        before.current = mode === 'present' ? 'preview' : mode;
+        // Asked inside the click; a refusal keeps present mode in the page.
+        void el.requestFullscreen?.().catch(() => {});
+        v.setMode('present');
+      },
+    }),
+    [],
+  );
+
+  // Esc (the browser's own) leaves full screen: leave present mode too.
+  useEffect(() => {
+    const onChange = () => {
+      const v = viewer.current;
+      if (document.fullscreenElement !== box.current && v?.getMode() === 'present') v.setMode(before.current);
+    };
+    document.addEventListener('fullscreenchange', onChange);
+    return () => document.removeEventListener('fullscreenchange', onChange);
+  }, []);
+  // Present mode ended in the viewer (its own Esc): leave full screen too.
+  const onModeChange = useCallback((mode: ViewerMode) => {
+    if (mode !== 'present' && document.fullscreenElement && document.fullscreenElement === box.current) {
+      void document.exitFullscreen().catch(() => {});
+    }
+  }, []);
+
+  const name = entry.slice(entry.lastIndexOf('/') + 1);
+  return (
+    <div ref={box} className={cn('bg-background h-full', className)} data-testid="artifact-pptx">
+      {blob ? (
+        <Suspense fallback={<PptxLoading />}>
+          <PptxRenderer
+            blob={blob}
+            binaryUrl={blobUrl}
+            fileName={name}
+            className="h-full"
+            viewerRef={viewer}
+            onModeChange={onModeChange}
+          />
+        </Suspense>
+      ) : error ? (
+        <div className="text-muted-foreground grid h-full place-items-center p-6 text-sm">{error}</div>
+      ) : (
+        <PptxLoading />
+      )}
+    </div>
+  );
+}
+
+const PptxLoading = () => (
+  <div className="grid h-full place-items-center">
+    <Loading className="text-muted-foreground size-4" />
+  </div>
+);
 
 const THUMB_SCALE = 0.25;
 const noAnnotations = () => [];

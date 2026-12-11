@@ -26,13 +26,17 @@ import {
   DropdownMenuTrigger,
 } from '@kortix/ui/dropdown-menu';
 import Hint from '@kortix/ui/hint';
+import { Input } from '@kortix/ui/input';
+import { Label } from '@kortix/ui/label';
 import Loading from '@kortix/ui/loading';
+import { Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, ModalTitle } from '@kortix/ui/modal';
 import { errorToast, successToast } from '@kortix/ui/toast';
 import {
   ArrowSquareOutIcon,
   DotsThreeIcon,
   DownloadSimpleIcon,
   FolderIcon,
+  PencilSimpleIcon,
   PushPinIcon,
   PushPinSlashIcon,
   ShareNetworkIcon,
@@ -211,8 +215,8 @@ function StatusMark({ app }: { app: App }) {
 }
 
 /**
- * An artifact's ⋯: open it in a new tab, pin it, and for its manager share it, file it in a folder,
- * bind it to a space, or remove it. The same menu on its card and on its row.
+ * An artifact's ⋯: open it in a new tab, pin it, and for its manager rename it, share it, file it in
+ * a folder, bind it to a space, or delete it. The same menu on its card and on its row.
  */
 export function ArtifactMenu({
   projectId,
@@ -238,6 +242,7 @@ export function ArtifactMenu({
   const mutations = useArtifactMutations(projectId);
   const [sharing, setSharing] = useState(false);
   const [removing, setRemoving] = useState(false);
+  const [renaming, setRenaming] = useState(false);
   const moveToFolder = (next: string | null) => {
     if (next === (artifact.folder_id ?? null)) return;
     const name = next ? folders.find((f) => f.folder_id === next)?.name : t('title');
@@ -279,6 +284,12 @@ export function ArtifactMenu({
           </DropdownMenuItem>
           {artifact.can_manage ? (
             <>
+              {/* A doc's name is its title line: it is renamed there, or its next save undoes it. */}
+              {artifact.type !== 'doc' ? (
+                <DropdownMenuItem onSelect={() => setRenaming(true)}>
+                  <PencilSimpleIcon /> {t('rename')}
+                </DropdownMenuItem>
+              ) : null}
               <DropdownMenuItem onSelect={() => setSharing(true)}>
                 <ShareNetworkIcon /> {t('share')}
               </DropdownMenuItem>
@@ -317,29 +328,85 @@ export function ArtifactMenu({
               ) : null}
               <DropdownMenuSeparator />
               <DropdownMenuItem variant="destructive" onSelect={() => setRemoving(true)}>
-                <XCircleIcon /> {t('remove')}
+                <XCircleIcon /> {t('delete')}
               </DropdownMenuItem>
             </>
           ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
       {sharing ? <ShareArtifactDialog projectId={projectId} artifact={artifact} open onOpenChange={setSharing} /> : null}
+      {renaming ? <RenameArtifactDialog projectId={projectId} artifact={artifact} onClose={() => setRenaming(false)} /> : null}
       <ConfirmDialog
         open={removing}
         onOpenChange={setRemoving}
-        title={t('removeTitle')}
-        description={t('removeHint')}
-        confirmLabel={t('remove')}
+        title={t('deleteTitle', { name: artifact.title })}
+        description={t('deleteHint')}
+        confirmLabel={t('delete')}
         confirmVariant="destructive"
         isPending={mutations.remove.isPending}
         onConfirm={async () => {
           await mutations.remove.mutateAsync(artifact.artifact_id);
           pruneFrames(new Set(), (key) => key.startsWith(`artifact:${artifact.artifact_id}:`), true);
           setRemoving(false);
-          successToast(t('removed'));
+          successToast(t('deleted'));
         }}
       />
     </>
+  );
+}
+
+/** Rename an artifact from its ⋯ (card or row): one field, Enter saves. */
+function RenameArtifactDialog({ projectId, artifact, onClose }: { projectId: string; artifact: Artifact; onClose: () => void }) {
+  const t = useTranslations('artifacts');
+  const mutations = useArtifactMutations(projectId);
+  const [name, setName] = useState(artifact.title);
+  const pending = mutations.update.isPending;
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const next = name.trim();
+    if (!next || next === artifact.title) return onClose();
+    try {
+      await mutations.update.mutateAsync({ artifactId: artifact.artifact_id, title: next });
+      onClose();
+    } catch {
+      errorToast(t('renameFailed'));
+    }
+  };
+  return (
+    <Modal
+      open
+      onOpenChange={(open) => {
+        if (!open && !pending) onClose();
+      }}
+    >
+      <ModalContent className="lg:max-w-sm">
+        <ModalHeader>
+          <ModalTitle>{t('rename')}</ModalTitle>
+        </ModalHeader>
+        <form onSubmit={submit}>
+          <ModalBody>
+            <Label htmlFor="artifact-rename" className="sr-only">{t('artifactName')}</Label>
+            <Input
+              id="artifact-rename"
+              autoFocus
+              required
+              maxLength={200}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              onFocus={(e) => e.currentTarget.select()}
+              disabled={pending}
+            />
+          </ModalBody>
+          {/* No Cancel: the × closes, as in the folder dialog beside it. */}
+          <ModalFooter>
+            <Button type="submit" disabled={pending || !name.trim()} aria-busy={pending}>
+              {pending ? <Loading className="size-4" /> : null}
+              {t('save')}
+            </Button>
+          </ModalFooter>
+        </form>
+      </ModalContent>
+    </Modal>
   );
 }
 

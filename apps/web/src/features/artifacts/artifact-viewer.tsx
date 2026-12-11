@@ -1,6 +1,6 @@
 'use client';
 
-import type { ArtifactVersion } from '@kortix/sdk';
+import { readArtifactFile, type ArtifactVersion } from '@kortix/sdk';
 import { useArtifact, useArtifactMutations, useArtifactVersions, useArtifacts, useFeatureFlag } from '@kortix/sdk/react';
 import { cn, useIsMobile } from '@kortix/ui';
 import { pruneFrames, reloadFrame, requestFrameFullscreen, SESSION_BAR_CLASS } from '@kortix/ui/apps';
@@ -12,6 +12,7 @@ import {
   BreadcrumbSeparator,
 } from '@kortix/ui/breadcrumb';
 import { Button } from '@kortix/ui/button';
+import { useOptionalSessionPanel } from '@kortix/ui/session-panel';
 import { ButtonGroup } from '@kortix/ui/button-group';
 import { ConfirmDialog } from '@kortix/ui/confirm-dialog';
 import {
@@ -52,10 +53,14 @@ import {
   CornersOutIcon,
   DotsThreeIcon,
   DownloadSimpleIcon,
+  FileHtmlIcon,
+  FileImageIcon,
   FilePdfIcon,
+  FilePptIcon,
   FileZipIcon,
   FolderOpenIcon,
   PencilSimpleIcon,
+  PencilSimpleLineIcon,
   PushPinIcon,
   PushPinSlashIcon,
   ShareNetworkIcon,
@@ -89,9 +94,14 @@ import {
   type ArtifactDownloadFormat,
 } from '@kortix/ui/artifacts';
 import { VISIBILITY_ICON, libraryHref, relativeTime } from './artifact-meta';
-import { AskAgentSheet } from './ask-agent-sheet';
+import { AskAgentSheet, type AskRequest } from './ask-agent-sheet';
 import { DocEditor, type DocSaveStatus } from './doc-editor';
 import { SHEET_ENTRY, SheetEditor, type SheetAskRequest } from './sheet/sheet-editor';
+import { DeckEditor } from './deck/deck-editor';
+import { DECK_EXPORT_FORMATS, type DeckExportApi, type DeckExportFormat } from './deck/deck-export-formats';
+import { hasActiveContent } from './deck/deck-sanitize';
+import { isKortixDeck } from './deck/deck-template';
+import { settleSaves } from './doc-autosave';
 import { DOWNLOAD_FORMAT_ICON } from './download-format';
 import { ShareArtifactDialog } from './share-artifact-dialog';
 import { rootRem, useElementWidth } from './use-element-width';
@@ -106,7 +116,18 @@ const HEADER_MARK =
 type DownloadChoice =
   | { kind: 'file'; path: string; format: ArtifactDownloadFormat }
   | { kind: 'print' }
-  | { kind: 'zip' };
+  | { kind: 'zip' }
+  | { kind: 'deck'; format: DeckExportFormat };
+
+/** The glyph of each deck download row. */
+const DECK_EXPORT_ICON: Record<DeckExportFormat | 'htmlZip', typeof FilePdfIcon> = {
+  pptx: FilePptIcon,
+  pdf: FilePdfIcon,
+  pdfNotes: FilePdfIcon,
+  png: FileImageIcon,
+  html: FileHtmlIcon,
+  htmlZip: FileZipIcon,
+};
 
 /** Saves closer than this show as one row of the history: an editing burst. */
 const BURST_MS = 5 * 60_000;
@@ -215,6 +236,8 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
   // Below `sm` (40rem) the header has room for its essentials only: Ask AI moves into ⋯ and Share is an icon.
   const compact = headerWidth !== null && headerWidth < 40 * rem;
   const [docStatus, setDocStatus] = useState<DocSaveStatus>('saved');
+  // A save failed: it retries, waits for a fix, or meets a conflict.
+  const notSaved = !['saved', 'unsaved', 'saving'].includes(docStatus);
   // Bumped by a conflict's Reload: the editor opens again on the version now in Files.
   const [reloads, setReloads] = useState(0);
   const reloadDoc = () => {
@@ -245,13 +268,13 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
   const exportPdf = () => {
     if (!exportUrl) return;
     if (docStatus === 'saved') return printPdf(exportUrl);
-    if (docStatus === 'error' || docStatus === 'conflict') return errorToast(t('exportBlocked'));
+    if (notSaved) return errorToast(t('exportBlocked'));
     setExporting(true);
     progressToast(t('exportWaiting'), { id: exportToast });
   };
   useEffect(() => {
     if (!exporting) return;
-    if (docStatus === 'error' || docStatus === 'conflict') {
+    if (notSaved) {
       setExporting(false);
       dismissToast(exportToast);
       errorToast(t('exportBlocked'));
@@ -297,8 +320,12 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
     const next = title?.trim();
     const current = query.data;
     if (!current || !next || next === current.title) return;
-    // A failed rename toasts from the API client; the title shows the saved name again.
-    mutations.update.mutate({ artifactId: current.artifact_id, title: next });
+    // The server writes a deck's <title> into the file: the open editor saves its edits first, so
+    // the rewrite lands on them. A failed rename toasts from the API client; the title shows the
+    // saved name again.
+    void settleSaves(current.artifact_id).then(() =>
+      mutations.update.mutate({ artifactId: current.artifact_id, title: next }),
+    );
   };
   const [historyOpen, setHistoryOpen] = useState(false);
   // Read with the History menu, and while an old version is open: its banner names its time.
@@ -313,7 +340,12 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
   // In the session that made it, that session's chat sits beside the panel: a Chat or Ask agent
   // here would open a second chat for the same work. Anywhere else it opens that session (AskAgentSheet).
   const inMakingSession = embedded && !!sessionId && artifact?.created_by_session_id === sessionId;
-  const canAsk = canEdit && !inMakingSession;
+  // That session works now: the deck follows its writes (merged with the person's edits) until it stops.
+  const sessionPanel = useOptionalSessionPanel();
+  const makingRunLive = inMakingSession && sessionPanel?.isSessionBusy === true;
+  // Ask Kortix (and Make editable) start a session, and a session writes only what Files lets it:
+  // a person who edits only through the artifact's share (`can_edit_files` false) gets neither.
+  const canAsk = canEdit && artifact?.can_edit_files !== false && !inMakingSession;
   // A page of its own (not a panel in a session): the tab shows the artifact's kind.
   useKindFavicon(artifact && !embedded ? artifactKind(artifact) : null);
   // A real document (.pptx, .xlsx, .csv, .pdf, .docx): the Files viewer opens it.
@@ -321,13 +353,46 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
   const isFile = fileItem?.type === 'file';
   // A workbook (.xlsx, .csv, .tsv) opens in the sheet editor, laid out like a doc's page.
   const isSheet = editorsOn && isFile && !!fileItem && SHEET_ENTRY.test(fileItem.entry);
-  /** A doc or a sheet: its own page, with the title header, Share and the chat beside it. */
-  const isPage = isDoc || isSheet;
+  // An HTML deck opens in the deck editor: kind `slides`, or an HTML entry that parses as a deck
+  // and runs nothing (`deckProbe`, read once per artifact). A page with scripts or `on*` handlers
+  // keeps its read-only view: a save would strip them. A `slides` deck with scripts still opens,
+  // and the editor asks before its first save.
+  const htmlEntry = editorsOn && artifact?.type === 'html' && artifact.kind !== 'slides' && /\.html?$/i.test(artifact.entry);
+  const [deckProbe, setDeckProbe] = useState<Record<string, boolean>>({});
+  const probeId = htmlEntry ? artifact.artifact_id : null;
+  const probeVersion = artifact?.version.id ?? undefined;
+  useEffect(() => {
+    if (!probeId) return;
+    let live = true;
+    readArtifactFile(projectId, probeId, probeVersion ? { version: probeVersion } : {})
+      .then((blob) => blob.text())
+      .then((text) => isKortixDeck(text) && !hasActiveContent(text))
+      .catch(() => false)
+      .then((deck) => {
+        if (live) setDeckProbe((seen) => (probeId in seen ? seen : { ...seen, [probeId]: deck }));
+      });
+    return () => {
+      live = false;
+    };
+  }, [projectId, probeId, probeVersion]);
+  const probing = !!probeId && !(probeId in deckProbe);
+  const isDeckEditor =
+    editorsOn && artifact?.type === 'html' && (artifact.kind === 'slides' || deckProbe[artifact.artifact_id] === true);
+  // The deck editor's header controls render into this slot.
+  const [deckSlot, setDeckSlot] = useState<HTMLDivElement | null>(null);
+  /** A doc, a sheet or a deck: its own page, with the title header, Share and the chat beside it. */
+  const isPage = isDoc || isSheet || isDeckEditor;
   const fileViewUrl = artifact ? artifact.version.view_url : listed?.view_url;
   // An HTML deck is laid out for 1920 × 1080: it shows scaled to fit, never clipped.
   const isDeck = (artifact ?? preview)?.type === 'html' && (artifact ?? preview)?.kind === 'slides';
   const fileBox = useRef<HTMLDivElement>(null);
-  const downloads: DownloadChoice[] = artifact
+  // The deck editor's own downloads (PowerPoint, PDF, PNG, HTML), handed up once the deck loads.
+  const [deckExport, setDeckExport] = useState<DeckExportApi | null>(null);
+  const downloads: DownloadChoice[] = isDeckEditor
+    ? deckExport
+      ? DECK_EXPORT_FORMATS.map((format) => ({ kind: 'deck', format }))
+      : []
+    : artifact
     ? [
         ...artifactDownloads({ entry: artifact.entry, files: artifact.version.files }).map(
           (row): DownloadChoice => ({ kind: 'file', ...row }),
@@ -339,6 +404,11 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
   const [zipping, setZipping] = useState(false);
   const runDownload = (choice: DownloadChoice) => {
     if (!artifact) return;
+    if (choice.kind === 'deck') {
+      // The export reads the deck on screen; a save that failed means the file and the screen differ.
+      if (notSaved) return errorToast(t('exportBlocked'));
+      return deckExport?.run(choice.format);
+    }
     if (choice.kind === 'print') return exportPdf();
     if (choice.kind === 'file') return downloadArtifactFile(artifact.version.view_url, choice.path);
     if (zipping) return;
@@ -354,9 +424,25 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
       .finally(() => setZipping(false));
   };
   const downloadLabel = (choice: DownloadChoice) =>
-    choice.kind === 'print' ? t('downloadAs.pdf') : choice.kind === 'zip' ? t('downloadZip') : t(`downloadAs.${choice.format}`);
+    choice.kind === 'deck'
+      ? t(`deck.export.menu.${choice.format === 'html' && deckExport?.htmlZip ? 'htmlZip' : choice.format}`)
+      : choice.kind === 'print'
+        ? t('downloadAs.pdf')
+        : choice.kind === 'zip'
+          ? t('downloadZip')
+          : t(`downloadAs.${choice.format}`);
   const DownloadGlyph = (choice: DownloadChoice) =>
-    choice.kind === 'print' ? FilePdfIcon : choice.kind === 'zip' ? FileZipIcon : DOWNLOAD_FORMAT_ICON[choice.format];
+    choice.kind === 'deck'
+      ? DECK_EXPORT_ICON[choice.format === 'html' && deckExport?.htmlZip ? 'htmlZip' : choice.format]
+      : choice.kind === 'print'
+        ? FilePdfIcon
+        : choice.kind === 'zip'
+          ? FileZipIcon
+          : DOWNLOAD_FORMAT_ICON[choice.format];
+  const downloadKey = (choice: DownloadChoice) =>
+    choice.kind === 'file' ? choice.path : choice.kind === 'deck' ? `deck-${choice.format}` : choice.kind;
+  const downloadDisabled = (choice: DownloadChoice) =>
+    (choice.kind === 'zip' && zipping) || (choice.kind === 'deck' && !!deckExport?.busy);
   // A read-only doc opens a new editor per file version: an editable one takes new text in place.
   const docKey = artifact
     ? `${artifact.artifact_id}:${artifact.version.id ?? 'now'}:${reloads}${canEdit || viewingOld ? '' : `:${artifact.entry_version}`}`
@@ -387,11 +473,28 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
     setTitleFocus((n) => n + 1);
   };
   /** "Describe a change" from the toolbar: the chat opens and sends it. */
-  const [askRequest, setAskRequest] = useState<{ id: number; text: string } | null>(null);
+  const [askRequest, setAskRequest] = useState<AskRequest | null>(null);
   const askKortix = (text: string) => {
     setAsking(true);
     // Unique across mounts: ask-agent-sheet remembers sent ids for the page's life.
     setAskRequest({ id: Date.now() + Math.random(), text });
+  };
+  // A PowerPoint file: Kortix rebuilds it as a deck the editor opens (the kortix-slides skill).
+  const canMakeEditable = editorsOn && isFile && !!artifact && /\.pptx$/i.test(artifact.entry) && canAsk;
+  const makeEditable = () => {
+    if (artifact) askKortix(t('makeEditablePrompt', { path: `${artifact.path.replace(/\/+$/, '')}/${artifact.entry}`, title: artifact.title }));
+  };
+  /** Asks whose turn the deck follows: each resolves with the answer's words when its turn ends. */
+  const turns = useRef(new Map<number, (reply: string | null) => void>());
+  const askTurn = (request: Required<AskRequest>) =>
+    new Promise<string | null>((resolve) => {
+      turns.current.set(request.id, resolve);
+      setAsking(true);
+      setAskRequest(request);
+    });
+  const onTurnEnd = (id: number, reply: string | null) => {
+    turns.current.get(id)?.(reply);
+    turns.current.delete(id);
   };
   const docPage = {
     titleFocus,
@@ -543,8 +646,8 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
                     const Glyph = DownloadGlyph(choice);
                     return (
                       <DropdownMenuItem
-                        key={choice.kind === 'file' ? choice.path : choice.kind}
-                        disabled={choice.kind === 'zip' && zipping}
+                        key={downloadKey(choice)}
+                        disabled={downloadDisabled(choice)}
                         onSelect={() => runDownload(choice)}
                       >
                         <Glyph /> {downloadLabel(choice)}
@@ -562,6 +665,11 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
             <SparkleIcon weight="fill" /> {t('askAgent')}
           </DropdownMenuItem>
         ) : null}
+        {canMakeEditable && compact ? (
+          <DropdownMenuItem onSelect={makeEditable}>
+            <PencilSimpleLineIcon /> {t('makeEditable')}
+          </DropdownMenuItem>
+        ) : null}
         {isPage ? null : (
           <DropdownMenuItem
             onSelect={() => {
@@ -572,7 +680,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
             <CornersOutIcon /> {t('fullScreen')}
           </DropdownMenuItem>
         )}
-        {!isDoc && !isFile && viewUrl && frameKey ? (
+        {!isPage && !isFile && viewUrl && frameKey ? (
           <DropdownMenuItem onSelect={() => reloadFrame(frameKey, viewUrl)}>
             <ArrowClockwiseIcon /> {t('refresh')}
           </DropdownMenuItem>
@@ -628,7 +736,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem variant="destructive" onSelect={() => setRemoving(true)}>
-              <XCircleIcon /> {t('remove')}
+              <XCircleIcon /> {t('delete')}
             </DropdownMenuItem>
           </>
         ) : null}
@@ -739,10 +847,12 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
         {/* The doc's save state, or that it is view only. It gives way before the actions: it
             truncates, and the actions never leave the header. A conflict's choice is above the doc. */}
         {statusText ? (
+          // Wide enough for the longest refusal ("Not saved. No edit access"); it shrinks first in a narrow header.
           <span
+            title={statusText}
             className={cn(
-              'max-w-40 min-w-0 shrink truncate px-2 text-xs',
-              docStatus === 'conflict' || docStatus === 'error'
+              'max-w-56 min-w-0 shrink truncate px-2 text-xs',
+              notSaved
                 ? 'text-foreground'
                 : 'text-muted-foreground',
             )}
@@ -756,6 +866,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
         ) : null}
         {artifact && isPage ? (
           <div className="ml-auto flex shrink-0 items-center gap-2">
+            {isDeckEditor ? <div ref={setDeckSlot} className="flex items-center" /> : null}
             {people ? (
               <SessionParticipantStack
                 participants={people}
@@ -825,6 +936,13 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
                   <SparkleIcon weight="fill" className="size-3.5" aria-hidden /> {t('askAgent')}
                 </Button>
               ) : null}
+              {canMakeEditable && !compact ? (
+                <Hint label={t('makeEditableHint')} side="bottom">
+                  <Button variant="secondary" onClick={makeEditable}>
+                    <PencilSimpleLineIcon className="size-3.5" aria-hidden /> {t('makeEditable')}
+                  </Button>
+                </Hint>
+              ) : null}
             </ButtonGroup>
             <ButtonGroup>
               {downloads.length === 1 ? (
@@ -856,8 +974,8 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
                       const Glyph = DownloadGlyph(choice);
                       return (
                         <DropdownMenuItem
-                          key={choice.kind === 'file' ? choice.path : choice.kind}
-                          disabled={choice.kind === 'zip' && zipping}
+                          key={downloadKey(choice)}
+                          disabled={downloadDisabled(choice)}
                           onSelect={() => runDownload(choice)}
                         >
                           <Glyph /> {downloadLabel(choice)}
@@ -1007,10 +1125,24 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
           ) : null}
           <div className="flex min-h-0 min-w-0 flex-1">
             {/* Until the flag is read, neither the editor nor the read-only view flashes. */}
-            {(!artifact && !preview && !isFile) || editorsFlag.isLoading ? (
+            {(!artifact && !preview && !isFile) || editorsFlag.isLoading || probing ? (
               <div className="grid flex-1 place-items-center">
                 <Loading className="size-4" />
               </div>
+            ) : isDeckEditor && artifact ? (
+              <DeckEditor
+                key={docKey}
+                projectId={projectId}
+                artifact={artifact}
+                editable={canEdit}
+                onStatus={setDocStatus}
+                onReload={reloadDoc}
+                onAsk={canAsk ? askTurn : undefined}
+                headerSlot={deckSlot}
+                deepLink={!embedded}
+                onExport={setDeckExport}
+                followAgent={makingRunLive}
+              />
             ) : isSheet ? (
               artifact ? (
                 <SheetEditor
@@ -1083,10 +1215,12 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
           <AskAgentSheet
             projectId={projectId}
             artifact={artifact}
-            request={isPage ? askRequest : null}
+            request={askRequest}
             onAsk={isPage ? askKortix : undefined}
             leading={chatBeside ? <SidebarToggle /> : undefined}
             onAgentWork={() => void query.refetch()}
+            open={asking}
+            onTurnEnd={onTurnEnd}
           />
         ) : null}
       </SplitSheet>
@@ -1102,15 +1236,15 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
       <ConfirmDialog
         open={removing}
         onOpenChange={setRemoving}
-        title={t('removeTitle')}
-        description={t('removeHint')}
-        confirmLabel={t('remove')}
+        title={t('deleteTitle', { name: artifact?.title ?? '' })}
+        description={t('deleteHint')}
+        confirmLabel={t('delete')}
         confirmVariant="destructive"
         isPending={mutations.remove.isPending}
         onConfirm={async () => {
           await mutations.remove.mutateAsync(artifactId);
           pruneFrames(new Set(), (key) => key.startsWith(`artifact:${artifactId}:`), true);
-          successToast(t('removed'));
+          successToast(t('deleted'));
           if (onClose) onClose();
           else router.push(libraryHref(projectId, artifact?.folder_id));
         }}

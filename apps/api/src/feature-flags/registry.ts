@@ -977,12 +977,13 @@ const FLAGS: readonly FeatureFlagDef[] = [
     wip: true,
     available: () => true,
     platformDefault: () => false,
-    enforcement: 'ui-only',
+    enforcement: 'behavioral',
     enforcementNote:
-      'UI-ONLY: on, the web app opens a doc artifact in the page editor and an .xlsx/.csv/.tsv artifact in the sheet editor, ' +
+      'BEHAVIORAL: off, PATCH …/artifacts/:id refuses a new editor in edit_user_ids (403 feature_disabled) and a share to edit grants no write ' +
+      '(artifacts/service.ts sharedToEdit reads Viewer.editShares). UI: on, the web app opens a doc artifact in the page editor and an .xlsx/.csv/.tsv artifact in the sheet editor, ' +
       'and the library Create menu and the sidebar + make a doc or a sheet and offer Slides (a new agent session). Off, a doc opens as its rendered page ' +
       'and a sheet in the read-only file preview, Create offers none of the three, and the sidebar + is hidden. The publish and save routes stay open: an agent ' +
-      'still publishes and edits docs and sheets. No route reads it. BOX: listed in KORTIX_FEATURE_FLAGS like every enabled flag; nothing in the box reads it.',
+      'still publishes and edits docs and sheets. BOX: listed in KORTIX_FEATURE_FLAGS like every enabled flag; nothing in the box reads it.',
   },
 ];
 

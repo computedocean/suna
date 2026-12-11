@@ -151,6 +151,7 @@ import {
   writeVolumeFile,
   FILE_CHANGED_MESSAGE,
 } from './volumes';
+import { bareVersion, baseOnLive, volumeSameBytesStore, writeOnBase } from './same-bytes-write';
 import { versionAuthor, versionKind } from './version-labels';
 
 export const MAX_DRIVE_UPLOAD_BYTES = MAX_DRIVE_REQUEST_BYTES;
@@ -585,8 +586,14 @@ async function currentFileVersion(drive: DriveRow, path: string): Promise<string
   );
 }
 
-const bareVersion = (tag: string) => tag.trim().replace(/^W\//, '').replace(/^"|"$/g, '');
-const sameVersion = (a: string, b: string) => bareVersion(a) === bareVersion(b);
+/**
+ * The version a save that names `ifMatch` writes on: `ifMatch` itself, or the
+ * current version when a mounted session only re-committed the same bytes
+ * (`drives/same-bytes-write.ts`). Null: the file changed since, or is gone.
+ */
+async function baseFor(drive: DriveRow, path: string, ifMatch: string): Promise<string | null> {
+  return readDriveVolume(drive, (volume) => baseOnLive(() => currentFileVersion(drive, path), volumeSameBytesStore(volume), path, ifMatch), () => null);
+}
 
 const baseName = (p: string) => p.split('/').filter(Boolean).pop() ?? '';
 const parentOf = (p: string) => p.slice(0, p.lastIndexOf('/')) || '/';
@@ -1160,13 +1167,13 @@ drivesApp.openapi(
     // write (If-Match on the volume write); the read here only refuses a save
     // that is already stale before its bytes are sent.
     const ifMatch = c.req.header('if-match');
-    if (ifMatch) {
-      const current = await withStorage(() => currentFileVersion(caller.drive, path));
-      if (!current || !sameVersion(current, ifMatch)) fail(409, FILE_CHANGED_MESSAGE, 'file_changed');
-    }
+    const base = ifMatch ? await withStorage(() => baseFor(caller.drive, path, ifMatch)) : null;
+    if (ifMatch && !base) fail(409, FILE_CHANGED_MESSAGE, 'file_changed');
     const written = await withStorage(() =>
       writeDriveVolume(caller.drive, (volume) =>
-        writeVolumeFile(volume, path, body, { overwrite: true, ...(ifMatch ? { ifMatch } : {}) }),
+        base
+          ? writeOnBase(volumeSameBytesStore(volume), path, body, base)
+          : writeVolumeFile(volume, path, body, { overwrite: true }),
       ),
     );
     noteDriveWrite(caller.drive.driveId);
@@ -1175,7 +1182,7 @@ drivesApp.openapi(
     // could name a later save's version and let the next save clobber it.
     const version = ifMatch && written.version ? `"${bareVersion(written.version)}"` : null;
     if (version) c.header('etag', version);
-    return c.json({ path: written.path, size: written.size, ...(version ? { version } : {}) }, 200);
+    return c.json({ path: written.path ?? path, size: written.size ?? body.byteLength, ...(version ? { version } : {}) }, 200);
   },
 );
 
@@ -1265,10 +1272,7 @@ drivesApp.openapi(
     // Before any block is sent: a file that does not fit is refused here.
     await withStorage(() => assertDriveWriteFits(caller.drive, { bytes: size, replaces: () => existingFileSize(caller.drive, path) }));
     const ifMatch = c.req.header('if-match');
-    if (ifMatch) {
-      const current = await withStorage(() => currentFileVersion(caller.drive, path));
-      if (!current || !sameVersion(current, ifMatch)) fail(409, FILE_CHANGED_MESSAGE, 'file_changed');
-    }
+    if (ifMatch && !(await withStorage(() => baseFor(caller.drive, path, ifMatch)))) fail(409, FILE_CHANGED_MESSAGE, 'file_changed');
     const plan = (await withStorage(() =>
       writeDriveVolume(caller.drive, (volume) => planVolumeUpload(volume, { files: [{ path, size, blocks }], overwrite: true })),
     )) as { upload_id?: unknown; missing?: unknown; expires_at?: unknown };
@@ -1341,9 +1345,8 @@ drivesApp.openapi(
     const { caller, upload } = await callerUpload(c);
     // ponytail: storage's commit takes no If-Match, so the check and the commit
     // are two steps; a save landing between them is overwritten. Add it when storage does.
-    if (upload.ifMatch) {
-      const current = await withStorage(() => currentFileVersion(caller.drive, upload.path));
-      if (!current || !sameVersion(current, upload.ifMatch)) fail(409, FILE_CHANGED_MESSAGE, 'file_changed');
+    if (upload.ifMatch && !(await withStorage(() => baseFor(caller.drive, upload.path, upload.ifMatch!)))) {
+      fail(409, FILE_CHANGED_MESSAGE, 'file_changed');
     }
     await withUploadStorage(() =>
       writeDriveVolume(caller.drive, (volume) => commitVolumeUpload(volume, upload.uploadId)),

@@ -32,16 +32,29 @@ export function ShareChrome({
   );
 }
 
-/** The h-12 bar: the Kortix symbol, the shared content's title, the page's actions. */
-export function ShareHeader({ title, actions }: { title: ReactNode; actions?: ReactNode }) {
+/** The h-12 bar: the Kortix symbol (or the content's kind), the shared content's title, one line of meta, the page's actions. */
+export function ShareHeader({
+  title,
+  icon,
+  meta,
+  actions,
+}: {
+  title: ReactNode;
+  /** The glyph before the title. Default: the Kortix symbol. */
+  icon?: ReactNode;
+  /** One muted fact after the title ("Updated 3 hours ago"). Hidden on a phone, where the title needs the room. */
+  meta?: ReactNode;
+  actions?: ReactNode;
+}) {
   return (
     // Bar shape copied from the file viewer toolbar (file-preview-modal.tsx):
     // h-12, gap-2, px-3, name left, actions right. No border-b — the pane
     // below draws the seam with its own top border.
     <header className="flex h-12 shrink-0 items-center gap-3 pr-3 pl-4">
       <div className="flex min-w-0 flex-1 items-center gap-2.5">
-        <KortixLogo variant="symbol" size={16} className="shrink-0" />
-        <h1 className="truncate text-sm font-medium">{title}</h1>
+        {icon ?? <KortixLogo variant="symbol" size={16} className="shrink-0" />}
+        <h1 className="min-w-0 truncate text-sm font-medium">{title}</h1>
+        {meta ? <span className="text-muted-foreground hidden shrink-0 text-xs whitespace-nowrap md:inline">{meta}</span> : null}
       </div>
       {actions}
     </header>

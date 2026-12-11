@@ -10948,6 +10948,8 @@ export const cliDeviceGrants = kortixSchema.table('cli_device_grants', {
  *               file: the entry is a document Kortix opens in its file viewer
  *               (.pptx, .xlsx, .csv, .pdf, .docx)
  *   visibility  private: the creator and `shared_with_user_ids`
+ *   edit_user_ids  people shared with who may also edit (private only),
+ *               while their granter (`edit_granted_by`) writes the path in Files
  *               project: every member who may read the project
  *               public:  anyone with the link
  */
@@ -10984,6 +10986,10 @@ export const artifacts = kortixSchema.table('artifacts', {
   kind: varchar('kind', { length: 16 }),
   visibility: varchar('visibility', { length: 16 }).default('private').notNull(),
   sharedWithUserIds: uuid('shared_with_user_ids').array().default(sql`'{}'::uuid[]`).notNull(),
+  /** The people in `shared_with_user_ids` who may also edit its files through the artifact, whatever Files allows them. */
+  editUserIds: uuid('edit_user_ids').array().default(sql`'{}'::uuid[]`).notNull(),
+  /** Who granted each editor in `edit_user_ids` (editor id → granter id, lower case). The share holds only while its granter writes the path in Files. */
+  editGrantedBy: jsonb('edit_granted_by').$type<Record<string, string>>().default(sql`'{}'::jsonb`).notNull(),
   pinnedByUserIds: uuid('pinned_by_user_ids').array().default(sql`'{}'::uuid[]`).notNull(),
   createdByUserId: uuid('created_by_user_id').notNull(),
   createdBySessionId: text('created_by_session_id'),

@@ -26,6 +26,7 @@ import {
   sandboxRecents,
   shouldArmLoadTimeout,
   shouldAutoOpenPayoff,
+  shownArtifactToOpenWhileRunning,
   shouldKeepProbingPort,
   stepForCallId,
 } from './easy-panel-logic';
@@ -581,6 +582,29 @@ describe('deriveIsRunning', () => {
 
   it('is false only when neither signal says the run is active', () => {
     expect(deriveIsRunning(false, false)).toBe(false);
+  });
+});
+
+describe('shownArtifactToOpenWhileRunning', () => {
+  const deck = { callID: 'c1', name: 'Deck', kind: 'artifact', url: 'https://app.example/artifacts/a1', shown: true, fresh: 'new' } as unknown as OutputItem;
+  const base = { isRunning: true, detailOpen: false, interactedThisRun: false, files: [deck], opened: new Set<string>() };
+
+  test('opens an artifact the agent shows while it still works (a deck that grows slide by slide)', () => {
+    expect(shownArtifactToOpenWhileRunning(base)).toBe(deck);
+  });
+
+  test('never when the run is over, a detail is open, the person opened something, or it opened before', () => {
+    expect(shownArtifactToOpenWhileRunning({ ...base, isRunning: false })).toBeNull();
+    expect(shownArtifactToOpenWhileRunning({ ...base, detailOpen: true })).toBeNull();
+    expect(shownArtifactToOpenWhileRunning({ ...base, interactedThisRun: true })).toBeNull();
+    expect(shownArtifactToOpenWhileRunning({ ...base, opened: new Set([deck.url as string]) })).toBeNull();
+  });
+
+  test('only a shown artifact of this run, never a file or an old one', () => {
+    const file = { callID: 'c2', name: 'a.pdf', path: '/a.pdf', kind: 'file', shown: true, fresh: 'new' } as unknown as OutputItem;
+    expect(shownArtifactToOpenWhileRunning({ ...base, files: [file] })).toBeNull();
+    expect(shownArtifactToOpenWhileRunning({ ...base, files: [{ ...deck, fresh: undefined }] })).toBeNull();
+    expect(shownArtifactToOpenWhileRunning({ ...base, files: [{ ...deck, shown: undefined }] })).toBeNull();
   });
 });
 

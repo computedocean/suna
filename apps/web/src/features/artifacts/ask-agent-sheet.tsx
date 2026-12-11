@@ -29,6 +29,7 @@ import { useLocale, useTranslations } from '@/i18n/use-translations';
 import { artifactKind } from '../apps/apps-library';
 import { KIND_GLYPH } from '@kortix/ui/kind-glyphs';
 import { relativeTime } from './artifact-meta';
+import { turnOutcome } from './ask-turn';
 
 /**
  * The first prompt: the person's words, then the artifact as a `Referenced files` block whose
@@ -102,9 +103,77 @@ function useMadeInSession(projectId: string, artifact: ArtifactDetail, enabled: 
  */
 /** While the agent works, the artifact is read this often, so its edits show as they land. */
 const AGENT_WORK_POLL_MS = 4_000;
+/** A followed turn that never reports its end is let go after this long. */
+const TURN_CAP_MS = 10 * 60_000;
 
-/** A message for the chat from outside it. A new `id` sends again. */
-export type AskRequest = { id: number; text: string };
+/**
+ * A message for the chat from outside it. A new `id` sends again. With `marker` (a line of
+ * `text`, `askMarker`), the sheet follows the turn that answers it and calls `onTurnEnd`.
+ */
+export type AskRequest = { id: number; text: string; marker?: string };
+
+/** The Ask whose turn the sheet follows. */
+type TurnWatch = { id: number; marker: string };
+
+/**
+ * Follow `watch` in `session`'s transcript: `onEnd` once with the answer's words when its turn
+ * ends. The session hook is the chat's own (`useSession`): no second read of the session.
+ */
+function useTurnWatch(
+  session: { messages: readonly unknown[]; isBusy: boolean },
+  watch: TurnWatch | null,
+  onEnd: (id: number, reply: string | null) => void,
+) {
+  const end = useRef(onEnd);
+  useEffect(() => {
+    end.current = onEnd;
+  });
+  const { messages, isBusy } = session;
+  // The watch the session was seen busy for, after its message was sent.
+  const sawBusy = useRef<number | null>(null);
+  useEffect(() => {
+    if (!watch) return;
+    const outcome = turnOutcome(messages, watch.marker, isBusy, sawBusy.current === watch.id);
+    if (outcome.sent && isBusy) sawBusy.current = watch.id;
+    if (outcome.done) end.current(watch.id, outcome.reply);
+  }, [messages, isBusy, watch]);
+}
+
+/** The followed turn while the chat column is closed: the same session hook, mounted on its own. */
+function TurnWatcher({
+  projectId,
+  sessionId,
+  watch,
+  onEnd,
+  onAgentWork,
+}: {
+  projectId: string;
+  sessionId: string;
+  watch: TurnWatch;
+  onEnd: (id: number, reply: string | null) => void;
+  onAgentWork: () => void;
+}) {
+  const session = useSession(projectId, sessionId);
+  useTurnWatch(session, watch, onEnd);
+  useAgentWorkPoll(session.isBusy, onAgentWork);
+  return null;
+}
+
+/** The artifact is read every few seconds while the agent works, and once when its turn ends. */
+function useAgentWorkPoll(busy: boolean, onAgentWork: () => void) {
+  const work = useRef(onAgentWork);
+  useEffect(() => {
+    work.current = onAgentWork;
+  });
+  useEffect(() => {
+    if (!busy) return;
+    const timer = window.setInterval(() => work.current(), AGENT_WORK_POLL_MS);
+    return () => {
+      window.clearInterval(timer);
+      work.current();
+    };
+  }, [busy]);
+}
 
 /** The requests this tab already sent, so a remount never sends one twice. */
 const sentRequests = new Set<string>();
@@ -124,9 +193,15 @@ export function AskAgentSheet({
   onAsk,
   leading,
   onAgentWork,
+  open = true,
+  onTurnEnd,
 }: {
   projectId: string;
   artifact: ArtifactDetail;
+  /** The chat column is open. Closed, a followed turn is still followed to its end. */
+  open?: boolean;
+  /** The turn that answers a request with a `marker` ended (`reply`: its last words, or null when it failed). */
+  onTurnEnd?: (requestId: number, reply: string | null) => void;
   /** Drawn before the chat's name: the sidebar toggle while the chat is the page's first column. */
   leading?: ReactNode;
   /** A change asked from the page ("Describe a change"): sent once per `id`. */
@@ -152,10 +227,56 @@ export function AskAgentSheet({
     writePick(artifact.artifact_id, id ?? NEW_CHAT);
     setPicked(id ?? NEW_CHAT);
   };
+  // The Ask with a marker whose turn this sheet follows (the newest one).
+  const [watch, setWatch] = useState<TurnWatch | null>(null);
+  const watchRef = useRef<TurnWatch | null>(null);
+  const onTurnEndRef = useRef(onTurnEnd);
+  useEffect(() => {
+    onTurnEndRef.current = onTurnEnd;
+  });
+  useEffect(() => {
+    if (!request?.marker || watchRef.current?.id === request.id) return;
+    const prev = watchRef.current;
+    watchRef.current = { id: request.id, marker: request.marker };
+    setWatch(watchRef.current);
+    // A newer Ask replaces the one followed: the older one ends here, without words.
+    if (prev) onTurnEndRef.current?.(prev.id, null);
+  }, [request]);
+  /** The chat the followed Ask went to (null until a new chat exists). */
+  const watchSession = useRef<string | null>(null);
+  /** Once per followed Ask. */
+  const endTurn = (id: number, reply: string | null) => {
+    if (watchRef.current?.id !== id) return;
+    watchRef.current = null;
+    watchSession.current = null;
+    setWatch(null);
+    onTurnEnd?.(id, reply);
+  };
+  const endRef = useRef(endTurn);
+  useEffect(() => {
+    endRef.current = endTurn;
+  });
+  // A turn that never reports its end (a lost stream, a stuck session) is let go.
+  useEffect(() => {
+    if (!watch) return;
+    const timer = window.setTimeout(() => endRef.current(watch.id, null), TURN_CAP_MS);
+    return () => window.clearTimeout(timer);
+  }, [watch]);
+  // The person switched to another chat: the followed turn is not in it, so it ends here.
+  useEffect(() => {
+    const id = watchRef.current?.id;
+    if (id === undefined) return;
+    if (watchSession.current === null) watchSession.current = sessionId;
+    else if (watchSession.current !== sessionId) endRef.current(id, null);
+  }, [sessionId, watch]);
 
   return (
     // The page background, not the sheet's `bg-surface`: the column reads as part of the artifact page.
     // No open animation: the chat is a column of the page, not a sheet sliding over it.
+    <>
+    {!open && watch && sessionId ? (
+      <TurnWatcher projectId={projectId} sessionId={sessionId} watch={watch} onEnd={endTurn} onAgentWork={onAgentWork} />
+    ) : null}
     <SplitSheetContent aria-label={t('askAgent')} className="bg-background transition-none">
       <SplitSheetHeader
         showCloseButton={false}
@@ -229,6 +350,8 @@ export function AskAgentSheet({
           request={request}
           artifact={artifact}
           onAgentWork={onAgentWork}
+          watch={watch}
+          onTurnEnd={endTurn}
         />
       ) : (
         <AskAgentStart
@@ -240,9 +363,11 @@ export function AskAgentSheet({
             setFirstPrompt({ sessionId: id, text });
             pick(id);
           }}
+          onFailed={(id) => endTurn(id, null)}
         />
       )}
     </SplitSheetContent>
+    </>
   );
 }
 
@@ -259,6 +384,8 @@ function AskAgentThread({
   request,
   artifact,
   onAgentWork,
+  watch = null,
+  onTurnEnd,
 }: {
   projectId: string;
   sessionId: string;
@@ -266,6 +393,8 @@ function AskAgentThread({
   request?: AskRequest | null;
   artifact: ArtifactDetail;
   onAgentWork: () => void;
+  watch?: TurnWatch | null;
+  onTurnEnd: (id: number, reply: string | null) => void;
 }) {
   const t = useTranslations('artifacts');
   const session = useSession(projectId, sessionId);
@@ -280,20 +409,8 @@ function AskAgentThread({
   }, [artifactId, request]);
   // The route names the artifact, not this session.
   useEffect(() => markSessionOnScreen(sessionId), [sessionId]);
-  // The artifact is read every few seconds while the agent works, and once when its turn ends.
-  const work = useRef(onAgentWork);
-  useEffect(() => {
-    work.current = onAgentWork;
-  });
-  const busy = session.isBusy;
-  useEffect(() => {
-    if (!busy) return;
-    const timer = window.setInterval(() => work.current(), AGENT_WORK_POLL_MS);
-    return () => {
-      window.clearInterval(timer);
-      work.current();
-    };
-  }, [busy]);
+  useAgentWorkPoll(session.isBusy, onAgentWork);
+  useTurnWatch(session, watch, onTurnEnd);
   return (
     <SessionThread
       session={session}
@@ -391,12 +508,15 @@ function AskAgentStart({
   request,
   onAsk,
   onStarted,
+  onFailed,
 }: {
   projectId: string;
   artifact: ArtifactDetail;
   request?: AskRequest | null;
   onAsk?: (text: string) => void;
   onStarted: (sessionId: string, prompt: string) => void;
+  /** A request's start failed: its turn never runs. */
+  onFailed?: (requestId: number) => void;
 }) {
   const t = useTranslations('artifacts');
   const [starting, setStarting] = useState(false);
@@ -429,17 +549,21 @@ function AskAgentStart({
   const start = useRef(send);
   const tRef = useRef(t);
   const onAskRef = useRef(onAsk);
+  const onFailedRef = useRef(onFailed);
   useEffect(() => {
     start.current = send;
     tRef.current = t;
     onAskRef.current = onAsk;
+    onFailedRef.current = onFailed;
   });
   useEffect(() => {
     if (!request || !claimRequest(artifact.artifact_id, request)) return;
     // A failed start keeps the words: Try again asks once more, to whichever chat is open then.
     const text = request.text;
     const again = onAskRef.current;
+    const id = request.id;
     void start.current(text, undefined, {}).catch(() => {
+      onFailedRef.current?.(id);
       const tNow = tRef.current;
       errorToast(tNow('askAgentStartFailed'), again ? { actions: [{ label: tNow('retry'), onClick: () => again(text) }] } : undefined);
     });

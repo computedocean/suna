@@ -107,6 +107,27 @@ describe('selectPrimaryDeliverable (W2)', () => {
     expect(selectPrimaryDeliverable([], [css, pdf])).toBe(pdf);
   });
 
+  test('a published deck the agent handed over beats its own .pptx and .pdf exports', () => {
+    const deck = { callID: 'artifact:d1', name: 'Garden deck', kind: 'artifact', url: '/workspaces/p/artifacts/d1', shown: true, fresh: 'new' } as OutputItem;
+    const pptx = { ...file('Garden deck.pptx', 'presentation'), shown: true, fresh: 'new' } as OutputItem;
+    const pdf = { ...file('Garden deck.pdf'), shown: true, fresh: 'new' } as OutputItem;
+    expect(selectPrimaryDeliverable([], [deck, pptx, pdf], { artifactLinks: true })).toBe(deck);
+  });
+
+  test('a rank tie between the deck and its .pptx (both shown) opens the deck, in either order', () => {
+    const deck = { callID: 'artifact:d1', name: 'Garden deck', kind: 'artifact', url: '/workspaces/p/artifacts/d1', shown: true, fresh: 'new' } as OutputItem;
+    const pptx = { ...file('Garden deck.pptx', 'presentation'), shown: true, fresh: 'new' } as OutputItem;
+    expect(selectPrimaryDeliverable([], [pptx, deck], { artifactLinks: true })).toBe(deck);
+    expect(selectPrimaryDeliverable([], [deck, pptx], { artifactLinks: true })).toBe(deck);
+  });
+
+  test('artifact_feature_flag off (no artifactLinks): a link-only artifact is not the payoff; the .pptx is', () => {
+    const deck = { callID: 'artifact:d1', name: 'Garden deck', kind: 'artifact', url: '/workspaces/p/artifacts/d1', shown: true, fresh: 'new' } as OutputItem;
+    const pptx = { ...file('Garden deck.pptx', 'presentation'), shown: true, fresh: 'new' } as OutputItem;
+    expect(selectPrimaryDeliverable([], [deck, pptx])).toBe(pptx);
+    expect(selectPrimaryDeliverable([], [deck])).toBeNull();
+  });
+
   test('nothing openable → null', () => {
     expect(selectPrimaryDeliverable([], [])).toBeNull();
     const noPath = { callID: 'x', name: 'Image', kind: 'image' as const };

@@ -65,7 +65,7 @@ const { listFiles } = await import('./service');
 const artifact = (root = '/site', folder = true): ArtifactRow => ({
   artifactId: 'synthetic-artifact', projectId: 'synthetic-project', accountId: 'synthetic-account',
   driveId: drive.driveId, root, entry: 'index.html', folder, title: 'Synthetic page',
-  description: null, type: 'html', kind: null, visibility: 'project', sharedWithUserIds: [],
+  description: null, type: 'html', kind: null, visibility: 'project', sharedWithUserIds: [], editUserIds: [], editGrantedBy: {},
   pinnedByUserIds: [], createdByUserId: 'synthetic-user', createdBySessionId: null, space: null,
   agent: null, galleryFolderId: null, createdAt: new Date(0), updatedAt: new Date(0),
 });

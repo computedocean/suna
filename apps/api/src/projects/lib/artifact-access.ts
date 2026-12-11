@@ -10,7 +10,8 @@
  * in `/Project` while Kortix owns it, read access to its path in Files; with
  * `path_access` on, for any other its publisher's read access to it: without
  * it only its publisher finds it, and only its metadata); `write`
- * needs write access to its path in Files; `manage` needs its creator or
+ * needs write access to its path in Files, or a share to edit (`edit_user_ids`,
+ * with `artifact_feature_flag` on, while its granter writes its path in Files); `manage` needs its creator or
  * project.artifact.manage. An Artifact the caller may not view answers 404,
  * never 403.
  */
@@ -39,7 +40,11 @@ export async function authorizeArtifactCaller(c: Context, projectId: string, mod
   const can = async (leaf: string) => agentListAllows(getAgentGrant(c), leaf) && projectCapabilityAllowed(c, loaded.userId, loaded.row.accountId, projectId, leaf);
   const action = mode === 'read' ? PROJECT_ACTIONS.PROJECT_ARTIFACT_READ : PROJECT_ACTIONS.PROJECT_ARTIFACT_WRITE;
   await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, action);
-  const [projectWrite, manageAny] = await Promise.all([can(PROJECT_ACTIONS.PROJECT_WRITE), can(PROJECT_ACTIONS.PROJECT_ARTIFACT_MANAGE)]);
+  const [projectWrite, manageAny, artifactWrite] = await Promise.all([
+    can(PROJECT_ACTIONS.PROJECT_WRITE),
+    can(PROJECT_ACTIONS.PROJECT_ARTIFACT_MANAGE),
+    mode === 'write' ? Promise.resolve(true) : can(PROJECT_ACTIONS.PROJECT_ARTIFACT_WRITE),
+  ]);
   // A private channel's files: only its members, and a session token only from its own thread (the one Drive rule).
   const bound = callerKortixSessionId(c);
   const [folders, channelFolder] = await Promise.all([
@@ -51,6 +56,8 @@ export async function authorizeArtifactCaller(c: Context, projectId: string, mod
     peopleGrants: resolveFeatureFlag(loaded.row.metadata, 'path_access'),
     projectWrite,
     manageAny,
+    artifactWrite,
+    editShares: resolveFeatureFlag(loaded.row.metadata, 'artifact_feature_flag'),
     privateFolders: folders.visible,
     allPrivateFolders: folders.all,
     channelFolder,
@@ -65,7 +72,7 @@ export async function authorizeArtifactCaller(c: Context, projectId: string, mod
  * The Artifact the caller may view (`artifactSight`, 404 otherwise). `read` is
  * its metadata; `content` its files and history, 404 while it is unpublished
  * (`unpublished`: its publisher no longer reads its path, A4.4). `write` also
- * needs write access to its path in Files; `manage` needs the creator or
+ * needs write access to its path in Files or a share to edit; `manage` needs the creator or
  * project.artifact.manage.
  */
 export async function loadArtifactForCaller(

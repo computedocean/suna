@@ -2,8 +2,8 @@
 
 import { WarningIcon as AlertTriangle } from '@phosphor-icons/react';
 import { useTranslations } from '../../i18n';
-import { PowerPointViewer, type ViewerTheme } from 'pptx-react-viewer';
-import { useCallback, useEffect, useState } from 'react';
+import { PowerPointViewer, type PowerPointViewerHandle, type ViewerMode, type ViewerTheme } from 'pptx-react-viewer';
+import { useCallback, useEffect, useState, type Ref } from 'react';
 import { I18nextProvider } from 'react-i18next';
 
 import { Button } from '../../primitives/button';
@@ -33,6 +33,10 @@ interface PptxRendererProps {
   onDownload?: () => void;
   isDownloading?: boolean;
   onFullScreen?: () => void;
+  /** The viewer's API (go to a slide, switch to present mode), once the deck is parsed. */
+  viewerRef?: Ref<PowerPointViewerHandle>;
+  /** The viewer's mode changed (preview, present). */
+  onModeChange?: (mode: ViewerMode) => void;
 }
 
 /**
@@ -99,6 +103,8 @@ export function PptxRenderer({
   className,
   onDownload,
   isDownloading,
+  viewerRef,
+  onModeChange,
 }: PptxRendererProps) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const [bytes, setBytes] = useState<Uint8Array | null>(null);
@@ -206,6 +212,8 @@ export function PptxRenderer({
       >
         <I18nextProvider i18n={getPptxI18n()}>
           <PowerPointViewer
+            ref={viewerRef}
+            onModeChange={onModeChange}
             content={bytes}
             fileName={fileName}
             canEdit={false}

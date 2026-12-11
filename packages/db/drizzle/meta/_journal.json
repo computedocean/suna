@@ -2185,6 +2185,13 @@
       "when": 1796996370241,
       "tag": "20261211141344_password_changes",
       "breakpoints": true
+    },
+    {
+      "idx": 312,
+      "version": "7",
+      "when": 1797004885000,
+      "tag": "20261211160125_artifact_edit_user_ids",
+      "breakpoints": true
     }
   ]
 }

@@ -7,6 +7,8 @@ import { AlertDescription as CalloutDescription, AlertTitle as CalloutTitle } fr
 // a flow (a transcript, a form) where a filled box would read heavier than its message.
 const CALLOUT_RULE = {
   default: 'border-kortix-blue',
+  // A neutral rule for a quote or a reference, visible on a muted fill (a chat bubble).
+  secondary: 'border-muted-foreground/50',
   success: 'border-kortix-green',
   warning: 'border-kortix-orange',
   destructive: 'border-kortix-red',

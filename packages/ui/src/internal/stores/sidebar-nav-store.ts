@@ -12,7 +12,7 @@ import { registerPersistedStore, resetPersistedStore } from './persisted-store-r
  * project does not offer (flag off, permission denied) keeps its place here
  * and renders nothing. The Bots section is not a row here: it stays last.
  */
-export const SIDEBAR_NAV_ITEM_IDS = ['review', 'customize', 'files', 'apps', 'goals', 'memory'] as const;
+export const SIDEBAR_NAV_ITEM_IDS = ['review', 'customize', 'files', 'apps', 'artifacts', 'goals', 'memory'] as const;
 export type SidebarNavItemId = (typeof SIDEBAR_NAV_ITEM_IDS)[number];
 
 /** `never` moves the row into the More menu, so its page stays one click away. */

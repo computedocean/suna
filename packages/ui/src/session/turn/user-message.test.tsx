@@ -1058,7 +1058,6 @@ describe('UserMessage renders N inline reply quotes at their positions', () => {
 
   test('every quote keeps the existing rule-not-card treatment', () => {
     for (const quote of blockquotes(renderText(threeInterleaved))) {
-      expect(quote).toContain('border-border border-l-2 pl-2.5');
       expect(quote).toContain('text-muted-foreground line-clamp-2 text-sm leading-5');
     }
   });

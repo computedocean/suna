@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslations } from '../../../i18n';
 import { narrationToolName, normalizeActivityToolName } from '@kortix/sdk';
+import { useFeatureFlag } from '@kortix/sdk/react';
 import { useClearFocusedToolCall, useFocusedAgent, useFocusedToolCallId, useKortixComputerStore } from '../../../internal/stores/kortix-computer-store';
 import { SubagentPanel } from '../../agents/subagent-view';
 import { SessionCloudBrowser } from '../session-cloud-browser';
 import { DetailSidebarToggle, ToolParts } from '../easy/detail-view';
 import { useSessionBrowserStore } from '../../../internal/stores/session-browser-store';
-import { pathOutput, shouldAutoOpenPayoff, stepForCallId } from '../easy/easy-panel-logic';
+import { pathOutput, shouldAutoOpenPayoff, shownArtifactToOpenWhileRunning, stepForCallId } from '../easy/easy-panel-logic';
 import { StepDetailBody } from '../easy/step-detail-body';
 import { StepIcon } from '../easy/step-icon';
 import { selectPrimaryDeliverable } from './output-priority';
@@ -22,6 +23,9 @@ export function usePanelHandoffs({
   sessionId, projectId, projectSessionId, isRunning, outcome, apps, files, steps, calls,
   detail, handleOpenOutput, openDetail, closeDetail, openTerminal, openAudit, openReminders, openDesktop, openBrowser, openFiles,
 }: Handoffs) {
+  // Artifact editors (`artifact_feature_flag`): a published artifact opens by its link as the
+  // payoff, and a shown one opens while the run works. Off, neither happens.
+  const artifactLinks = useFeatureFlag(projectId ?? null, 'artifact_feature_flag').enabled === true;
   const tCloudBrowser = useTranslations('sessionCloudBrowser');
   // A string, so the effect below depends on the text, never on the translator's identity.
   const cloudBrowserTitle = tCloudBrowser('title');
@@ -49,7 +53,7 @@ export function usePanelHandoffs({
     // user already saw.
     const freshApps = apps.filter((a) => a.fresh);
     const freshFiles = files.filter((f) => f.fresh);
-    const primary = selectPrimaryDeliverable(freshApps, freshFiles);
+    const primary = selectPrimaryDeliverable(freshApps, freshFiles, { artifactLinks });
     if (
       shouldAutoOpenPayoff({
         wasRunning,
@@ -65,7 +69,24 @@ export function usePanelHandoffs({
       // actually picked it from — nav must page through that same list.
       handleOpenOutput(primary, primary.kind === 'app' ? apps : files, 'auto');
     }
-  }, [isRunning, outcome, detail, apps, files, handleOpenOutput]);
+  }, [isRunning, outcome, detail, apps, files, handleOpenOutput, artifactLinks]);
+
+  // A shown artifact opens while the run still works (a deck published slide by slide grows
+  // beside the chat). Once per link; the effect above already reset `interactedThisRunRef`.
+  const openedWhileRunningRef = useRef(new Set<string>());
+  useEffect(() => {
+    if (!artifactLinks) return;
+    const shown = shownArtifactToOpenWhileRunning({
+      isRunning,
+      detailOpen: detail !== null,
+      interactedThisRun: interactedThisRunRef.current,
+      files,
+      opened: openedWhileRunningRef.current,
+    });
+    if (!shown?.url) return;
+    openedWhileRunningRef.current.add(shown.url);
+    handleOpenOutput(shown, files, 'auto');
+  }, [isRunning, detail, files, handleOpenOutput, artifactLinks]);
 
   // Chip tap (W1→W2 handoff): the header asked us to open the primary
   // deliverable. Subscribe to the pending-request VALUE, not the (stable)
@@ -79,9 +100,9 @@ export function usePanelHandoffs({
     // earned by a real finish, possibly in an earlier render than this one —
     // the stale fallback is this path's legitimate purpose, so a user who
     // taps a chip after navigating away still lands on something.
-    const primary = selectPrimaryDeliverable(apps, files);
+    const primary = selectPrimaryDeliverable(apps, files, { artifactLinks });
     if (primary) handleOpenOutput(primary, primary.kind === 'app' ? apps : files, 'chip');
-  }, [pendingPrimaryOpenSessionId, sessionId, apps, files, handleOpenOutput]);
+  }, [pendingPrimaryOpenSessionId, sessionId, apps, files, handleOpenOutput, artifactLinks]);
 
   // A file path clicked in the chat, or in a read/write/edit tool card, lands
   // here. Same one-shot handoff shape as the chip- and quick-view-consume

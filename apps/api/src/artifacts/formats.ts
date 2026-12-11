@@ -223,5 +223,49 @@ export function docTitle(markdown: string): string | null {
 
 /** An HTML page's <title>. */
 export function htmlTitle(html: string): string | null {
-  return /<title[^>]*>([^<]{1,200})<\/title>/i.exec(html)?.[1]?.trim() || null;
+  const [from, to] = headRange(html);
+  const raw = TITLE.exec(html.slice(from, to))?.[2]?.trim();
+  return raw && raw.length <= 200 ? decodeTitle(raw) : null;
+}
+
+const TITLE = /(<title[^>]*>)([^<]*)(<\/title>)/i;
+const TITLE_ENTITIES: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'" };
+const decodeTitle = (s: string) => s.replace(/&(?:amp|lt|gt|quot|#39);/g, (m) => TITLE_ENTITIES[m]!);
+/** As a browser serializes text: quotes stay, so the editor's own save of the same title is byte-equal. */
+const escapeTitle = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+/**
+ * Where the page's title may be: inside `<head>…</head>`; with no head tag, everything before
+ * `<body`. An inline SVG's `<title>` in the body is never the page's.
+ */
+function headRange(html: string): [number, number] {
+  const open = /<head(?:\s[^>]*)?>/i.exec(html);
+  if (open) {
+    const from = open.index + open[0].length;
+    const close = html.slice(from).search(/<\/head\s*>|<body[\s>]/i);
+    return [from, close < 0 ? html.length : from + close];
+  }
+  const body = html.search(/<body[\s>]/i);
+  return [0, body < 0 ? html.length : body];
+}
+
+/**
+ * The page with its `<title>` set to `title` (escaped), every other byte kept; a head without a
+ * title gets one first in it. Null when the title already reads `title`, the title is blank, or
+ * the page has no `<head>`.
+ */
+export function withHtmlTitle(html: string, title: string): string | null {
+  const name = title.trim();
+  if (!name) return null;
+  const [from, to] = headRange(html);
+  const tag = TITLE.exec(html.slice(from, to));
+  if (tag) {
+    if (decodeTitle(tag[2]!.trim()) === name) return null;
+    const at = from + tag.index;
+    return html.slice(0, at) + tag[1] + escapeTitle(name) + tag[3] + html.slice(at + tag[0].length);
+  }
+  const head = /<head(?:\s[^>]*)?>/i.exec(html);
+  if (!head) return null;
+  const at = head.index + head[0].length;
+  return `${html.slice(0, at)}<title>${escapeTitle(name)}</title>${html.slice(at)}`;
 }

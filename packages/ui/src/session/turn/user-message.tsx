@@ -46,6 +46,7 @@ import {
 import { CopyButton } from '../../markdown/copy-button';
 import { HoverPrefetchLink } from '../../internal/components/hover-prefetch-link';
 import { Button } from '../../primitives/button';
+import { Callout } from '../../primitives/callout';
 import Hint from '../../primitives/hint';
 import { InlineMeta } from '../../primitives/inline-meta';
 import Loading from '../../primitives/loading';
@@ -1005,9 +1006,9 @@ export function QuotedMessageBody({
       {pieces.map((piece, position) => {
         if (piece.kind === 'quote') {
           return (
-            <blockquote key={`quote-${piece.index}`} className="border-border border-l-2 pl-2.5">
-              <p className="text-muted-foreground line-clamp-2 text-sm leading-5">{piece.text}</p>
-            </blockquote>
+            <Callout key={`quote-${piece.index}`} variant="secondary" role={undefined} className="pl-2.5">
+              <blockquote className="text-muted-foreground line-clamp-2 text-sm leading-5">{piece.text}</blockquote>
+            </Callout>
           );
         }
         // Two text runs are never adjacent — a quote always separates them —

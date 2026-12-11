@@ -245,6 +245,27 @@ export function groupOutputsByKind(outputs: OutputItem[]): OutputKindGroup[] | n
 }
 
 /**
+ * An artifact the agent showed in THIS run, to open beside the chat while the run still works:
+ * a deck the agent publishes after each slide opens at its first slide and grows in place
+ * (the viewer reads each new version). Once per artifact link, never over a detail that is
+ * open, and never after the person opened or closed something this run.
+ */
+export function shownArtifactToOpenWhileRunning(args: {
+  isRunning: boolean;
+  detailOpen: boolean;
+  interactedThisRun: boolean;
+  files: OutputItem[];
+  opened: ReadonlySet<string>;
+}): OutputItem | null {
+  if (!args.isRunning || args.detailOpen || args.interactedThisRun) return null;
+  return (
+    args.files.find(
+      (f) => f.kind === 'artifact' && f.shown && f.fresh && typeof f.url === 'string' && !args.opened.has(f.url),
+    ) ?? null
+  );
+}
+
+/**
  * Whether the panel should present the primary deliverable on this render —
  * the payoff screen (W2). It fires once, on the running -> idle transition,
  * with four refusals: a failed or stopped

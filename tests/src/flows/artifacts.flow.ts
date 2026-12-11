@@ -23,7 +23,7 @@ const CONTENT = '/v1/workspaces/:projectId/artifacts/:artifactId/content';
 
 type Detail = {
   artifact_id: string; title: string; type: string; path: string; entry: string; visibility: string;
-  can_edit: boolean; can_manage: boolean; pinned: boolean; entry_version: string | null;
+  can_edit: boolean; can_edit_files?: boolean; can_manage: boolean; pinned: boolean; entry_version: string | null;
   view_url: string; public_url: string | null; public_content_url: string | null;
   version: { id: string | null; files: { path: string }[]; view_url: string };
   participants?: { participants: { user_id: string; is_viewer: boolean }[]; total: number; multi_user: boolean };
@@ -62,6 +62,12 @@ flow(
       'PATCH /v1/workspaces/:projectId/features',
       'GET /v1/projects/:projectId/artifacts/:artifactId/comments',
       'GET /v1/drives',
+      'GET /v1/drives/:driveId/files',
+      'PUT /v1/drives/:driveId/files/content',
+      'PUT /v1/drives/:driveId/access',
+      'PUT /v1/workspaces/:projectId/access/:userId',
+      'GET /v1/workspaces/:projectId/resource-grants',
+      'POST /v1/workspaces/:projectId/resource-grants',
       'GET /v1/workspaces/:projectId/link-preview',
       `GET ${TYPES}`, `GET ${LIST}`, `POST ${LIST}`, `POST ${SHARE}`, `GET ${ONE}`, `PUT ${ONE}`, `PATCH ${ONE}`, `DELETE ${ONE}`,
       `PUT ${PIN}`, `DELETE ${PIN}`, `GET ${VERSIONS}`, `POST ${RESTORE}`, `GET ${CONTENT}`,
@@ -71,8 +77,12 @@ flow(
   async (ctx) => {
     const team = await ctx.fixtures.team();
     const project = await team.project();
+    // A managed-Git project for the read-only-folder step: its starter agents give a member read access to a folder.
+    // Created before the member joins the account, so the member reaches it as well.
+    const folderProject = ctx.env.capabilities.managedGit ? await team.project({ managedGit: true }) : null;
     const member = await team.addMember('member');
     await team.grantProjectRole(project.id, member.userId!, 'user');
+    if (folderProject) await team.grantProjectRole(folderProject.id, member.userId!, 'user');
     const owner = ctx.client.as(ctx.P.OWNER);
     const asMember = ctx.client.as(member);
     const p = { projectId: project.id };
@@ -226,6 +236,96 @@ flow(
       (await asMember.patch(ONE, { visibility: 'public' }, one())).status(403);
     });
 
+    await ctx.step("artifact_feature_flag off: a new editor → 403 feature_disabled; on: OWNER naming themselves an editor → 400 self_edit_grant", async () => {
+      (await owner.patch(ONE, { shared_with_user_ids: [member.userId], edit_user_ids: [member.userId] }, one())).status(403).body().has('$.code', 'feature_disabled');
+      (await owner.patch('/v1/workspaces/:projectId/features', { feature: 'artifact_feature_flag', enabled: true }, { params: p })).status(200);
+      (await owner.patch(ONE, { shared_with_user_ids: [member.userId, ctx.P.OWNER.userId], edit_user_ids: [ctx.P.OWNER.userId] }, one())).status(400).body().has('$.code', 'self_edit_grant');
+      const a = (await owner.get(ONE, one())).status(200).json<Detail>();
+      if (!a.can_edit || a.can_edit_files !== true) throw new Error(JSON.stringify({ can_edit: a.can_edit, can_edit_files: a.can_edit_files }));
+    });
+
+    await ctx.step("shared with the member to edit (edit_user_ids): can_edit, their save passes the gate (a stale base → 409), still no manage; an editor not shared with is dropped; edit removed → 403 again", async () => {
+      const r = (await owner.patch(ONE, { shared_with_user_ids: [member.userId], edit_user_ids: [member.userId, ctx.P.NONMEMBER.userId] }, one())).status(200).json<{ edit_user_ids: string[] }>();
+      if (JSON.stringify(r.edit_user_ids) !== JSON.stringify([member.userId])) throw new Error(JSON.stringify(r.edit_user_ids));
+      const a = (await asMember.get(ONE, one())).status(200).json<Detail>();
+      // Write through the share only: can_edit_files false (the web hides Ask Kortix: a session writes only what Files lets it).
+      if (!a.can_edit || a.can_edit_files !== false || a.can_manage) throw new Error(JSON.stringify({ can_edit: a.can_edit, can_edit_files: a.can_edit_files, can_manage: a.can_manage }));
+      // Past the edit gate without a new version (the versions step below counts them): a stale base → 409, not 403.
+      // A real version of another file: storage refuses a malformed one with 400 before the If-Match check.
+      const stale = (await owner.get(ONE, one(page))).status(200).json<Detail>().entry_version;
+      (await asMember.put(ONE, { base_version: stale, files: { 'index.md': { content: 'edited by the member' } } }, one())).status(409).body().has('$.code', 'version_conflict');
+      (await asMember.patch(ONE, { edit_user_ids: [member.userId] }, one())).status(403).body().has('$.code', 'artifact_read_only');
+      (await owner.patch(ONE, { edit_user_ids: [] }, one())).status(200);
+      if ((await asMember.get(ONE, one())).status(200).json<Detail>().can_edit) throw new Error('can_edit after the edit right was removed');
+      (await asMember.put(ONE, { files: { 'index.md': { content: 'x' } } }, one())).status(403).body().has('$.code', 'artifact_read_only');
+    });
+
+    await ctx.step("a share to edit follows its granter's Files write: a project manager grants the member edit on OWNER's /Notes/plan; dropped to member (no Files write) → the member's can_edit false and save 403 artifact_read_only, still views; manager again → can_edit and save pass", async () => {
+      const granter = await team.addMember('member');
+      await team.grantProjectRole(project.id, granter.userId!, 'manager');
+      const asGranter = ctx.client.as(granter);
+      const driveId = (await owner.get('/v1/drives', { query: p })).status(200).json<{ drives: { driveId: string }[] }>().drives[0]!.driveId;
+      (await owner.put('/v1/drives/:driveId/files/content', '# Plan\n\nv1\n', { params: { driveId }, query: { path: '/Notes/plan/index.md' }, raw: true })).status([200, 201]);
+      const plan = (await owner.post(SHARE, { path: '/Notes/plan' }, { params: p })).status(201).json<Detail>().artifact_id;
+      (await owner.patch(ONE, { shared_with_user_ids: [member.userId, granter.userId] }, one(plan))).status(200);
+      const granted = (await asGranter.patch(ONE, { edit_user_ids: [member.userId] }, one(plan))).status(200).json<{ edit_user_ids: string[] }>();
+      if (JSON.stringify(granted.edit_user_ids) !== JSON.stringify([member.userId])) throw new Error(JSON.stringify(granted.edit_user_ids));
+      const save = (text: string) => asMember.put(ONE, { files: { 'index.md': { content: text } } }, one(plan));
+      // Access caches per API process for up to 15 s: read until can_edit answers `want` six times in a row.
+      const settle = async (want: boolean) => {
+        const deadline = Date.now() + 45_000;
+        for (let streak = 0; streak < 6; ) {
+          if (Date.now() > deadline) throw new Error(`member can_edit never became ${want}`);
+          const a = (await asMember.get(ONE, one(plan))).status(200).json<Detail>();
+          streak = a.can_edit === want && a.can_edit_files === false ? streak + 1 : 0;
+          if (streak === 0) await new Promise((resolve) => setTimeout(resolve, 500));
+        }
+      };
+      await settle(true);
+      (await save('# Plan\n\nby the member\n')).status(200);
+      const role = (r: string) => owner.put('/v1/workspaces/:projectId/access/:userId', { role: r }, { params: { projectId: project.id, userId: granter.userId! } });
+      (await role('member')).status([200, 201]);
+      await settle(false);
+      (await save('# Plan\n\nafter the downgrade\n')).status(403).body().has('$.code', 'artifact_read_only');
+      (await asMember.get(CONTENT, one(plan))).status(200);
+      (await role('manager')).status([200, 201]);
+      await settle(true);
+      (await save('# Plan\n\nafter the restore\n')).status(200);
+      (await owner.del(ONE, one(plan))).status([200, 204]);
+    });
+
+    await ctx.step("a member who reads a folder in Files only through an agent cannot share it (404 not_found): an artifact follows the person's own Files access, so no edit grant starts from read-only access (the grant rule is unit-tested in share-edit.test.ts)", async () => {
+      const fp = folderProject;
+      // An agent's folder grant needs managed Git: a target without it skips this step (KE2E_CAP_MANAGED_GIT=0).
+      if (!fp) return;
+      const q = { projectId: fp.id };
+      (await owner.patch('/v1/workspaces/:projectId/features', { feature: 'artifact_feature_flag', enabled: true }, { params: q })).status(200);
+      const driveId = (await owner.get('/v1/drives', { query: q })).status(200).json<{ drives: { driveId: string }[] }>().drives[0]!.driveId;
+      const folderVolume = `kd-${driveId.replace(/-/g, '').slice(0, 20)}`;
+      try {
+        const files = (path: string) => ({ params: { driveId }, query: { path } });
+        const folder = '/Finance';
+        (await owner.put('/v1/drives/:driveId/files/content', '<!doctype html><title>Plan</title><p>Plan</p>', { ...files(`${folder}/plan/index.html`), raw: true })).status([200, 201]);
+        // Read access to /Finance through an agent the member may use (the Files rule for a shared folder).
+        const catalog = (await owner.get('/v1/workspaces/:projectId/resource-grants', { params: q })).status(200);
+        const agent = catalog.json<{ resources: { agents: Array<{ id: string }> } }>().resources.agents.map((x) => x.id).find((x) => x !== 'mykortix' && x !== 'meta');
+        if (!agent) throw new Error(`no agent to grant: ${catalog.text().slice(0, 400)}`);
+        (await owner.put('/v1/drives/:driveId/access', { path: folder, principalType: 'agent', principalId: agent, level: 'read' }, { params: { driveId } })).status(200);
+        (await owner.post('/v1/workspaces/:projectId/resource-grants', { resource_type: 'agent', resource_id: agent, principal_type: 'member', principal_id: member.userId }, { params: q })).status(201);
+        // Access caches per API process for up to 15 s: read until the member reads the folder.
+        const deadline = Date.now() + 45_000;
+        for (let streak = 0; streak < 6; ) {
+          if (Date.now() > deadline) throw new Error(`member never read ${folder}`);
+          const r = await asMember.get('/v1/drives/:driveId/files', files(folder));
+          streak = r.statusCode === 200 && r.json<{ access?: string }>().access === 'read' ? streak + 1 : 0;
+          if (streak === 0) await new Promise((resolve) => setTimeout(resolve, 500));
+        }
+        (await asMember.post(SHARE, { path: `${folder}/plan` }, { params: q })).status(404).body().has('$.code', 'not_found');
+      } finally {
+        if (!storageDisabled) await provider('DELETE', `/v1/volumes/${folderVolume}?missing_ok=true`);
+      }
+    });
+
     await ctx.step("visibility project: every member lists it; the member cannot share a path in OWNER's folder (404)", async () => {
       (await owner.patch(ONE, { visibility: 'project', shared_with_user_ids: [] }, one())).status(200);
       const list = (await asMember.get(LIST, { params: p })).status(200).json<{ artifacts: Detail[] }>().artifacts;
@@ -259,12 +359,22 @@ flow(
       if (!now.includes('1.9%')) throw new Error(now);
     });
 
-    await ctx.step('a save keeps the artifact\'s name; only an "Untitled doc" takes its first heading', async () => {
+    await ctx.step('a save keeps the artifact\'s name; only an "Untitled doc" takes its first heading and an "Untitled deck" its <title>; a deck rename writes its <title>', async () => {
       const fresh = (await owner.post(LIST, { files: { 'index.md': { content: '# Untitled doc\n\n' } } }, { params: p })).status(201).json<Detail>();
       const save = (content: string) => owner.put(ONE, { files: { 'index.md': { content } } }, one(fresh.artifact_id));
       if ((await save('# Launch notes\n\nDraft.\n')).status(200).json<Detail>().title !== 'Launch notes') throw new Error('an untitled doc did not take its heading');
       if ((await save('# Launch notes, revised\n\nDraft.\n')).status(200).json<Detail>().title !== 'Launch notes') throw new Error('a save renamed a named artifact');
       (await owner.del(ONE, one(fresh.artifact_id))).status(200);
+      const page = (t: string) => `<!doctype html><html data-kortix-deck="1"><head><title>${t}</title></head><body><section class="slide" data-slide="s1a2b3c"><h1>${t}</h1></section></body></html>`;
+      const deck = (await owner.post(LIST, { title: 'Untitled deck', kind: 'slides', entry: 'index.html', files: { 'index.html': { content: page('Untitled deck') } } }, { params: p })).status(201).json<Detail>();
+      const saveDeck = (t: string) => owner.put(ONE, { files: { 'index.html': { content: page(t) } } }, one(deck.artifact_id));
+      if ((await saveDeck('Board update')).status(200).json<Detail>().title !== 'Board update') throw new Error('an "Untitled deck" did not take its <title>');
+      if ((await saveDeck('Board update, revised')).status(200).json<Detail>().title !== 'Board update') throw new Error('a save renamed a named deck');
+      // A rename writes the deck's <title> (escaped); every other byte of the page stays.
+      (await owner.patch(ONE, { title: 'R&D <review>' }, one(deck.artifact_id))).status(200);
+      const renamed = (await owner.get(CONTENT, one(deck.artifact_id))).status(200).text();
+      if (renamed !== page('Board update, revised').replace('<title>Board update, revised</title>', '<title>R&amp;D &lt;review&gt;</title>')) throw new Error(`rename left the page: ${renamed}`);
+      (await owner.del(ONE, one(deck.artifact_id))).status(200);
     });
 
     await ctx.step('versions come from the Files history: two saves; the old one reads 2.1%; restoring it writes it back as a third save', async () => {

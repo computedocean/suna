@@ -114,6 +114,18 @@ test('720px Artifact intent renders the registered Viewer while its session is b
   expect(m.store.getState().pendingQuickView).toBeNull();
 });
 
+test('an Artifact in the drawer draws only its own header: no Browser title row, no second close', async () => {
+  await mount();
+  await m.act(async () => m.open('browser', 'chat', { url: artifactUrl(artifactA) }));
+  const visibleBrowserTitle = [...document.querySelectorAll('h2, [data-slot=modal-title], [data-slot=dialog-title]')].find(
+    (e) => e.textContent?.trim() === 'Browser' && !e.classList.contains('sr-only'),
+  );
+  expect(visibleBrowserTitle).toBeUndefined();
+  expect([...document.querySelectorAll('button')].some((b) => b.getAttribute('aria-label') === 'Close' || b.textContent?.trim() === 'Close')).toBe(false);
+  await m.act(async () => ([...document.querySelectorAll('button')].find((b) => b.textContent === 'Close owned Artifact') as HTMLButtonElement).click());
+  expect(m.store.getState().mobileToolView).toBeNull();
+});
+
 test('actual drawer target replacement drops A draft, and close or session switch clears its target', async () => {
   await mount();
   await m.act(async () => m.open('browser', 'chat', { url: artifactUrl(artifactA) }));
@@ -123,7 +135,7 @@ test('actual drawer target replacement drops A draft, and close or session switc
   await m.act(async () => m.open('browser', 'chat', { url: artifactUrl(artifactB) }));
   expect(document.querySelector(`[data-host-artifact="${artifactA}"]`)).toBeNull();
   expect((document.querySelector('input[aria-label="Owned draft"]') as HTMLInputElement).value).toBe('');
-  await m.act(async () => closeButton().click());
+  await m.act(async () => ([...document.querySelectorAll('button')].find((b) => b.textContent === 'Close owned Artifact') as HTMLButtonElement).click());
   expect(m.store.getState().mobileToolView).toBeNull();
   expect(m.store.getState().mobileToolTarget).toBeNull();
   await m.act(async () => m.open('browser', 'chat', { url: artifactUrl(artifactA) }));
