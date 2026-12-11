@@ -268,7 +268,8 @@ describe('A7.5 (M4 + AD39): write changes an agent\'s skills list; adding a skil
     const held = await change(w, writer.bearer, { 'agents/alpha.yaml': agentFile('alpha', '[triage, vault]') });
     expect(held.status).toBe(202);
     const { cr } = await heldRecord(w, held.body);
-    const merge = (token: string) => call({ ...w, token }, 'POST', `/v1/projects/${w.projectId}/change-requests/${cr.crId}/merge`, {});
+    // With path_access on, an accept names the revision it read (here 1).
+    const merge = (token: string) => call({ ...w, token }, 'POST', `/v1/projects/${w.projectId}/change-requests/${cr.crId}/merge`, { expected_revision: 1 });
 
     const manager = await personWithId(w, { actions: [...GIT_READ, AGENT, 'project.members.manage'] }, 'manager');
     await usesAlpha(w, manager.userId);

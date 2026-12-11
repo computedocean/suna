@@ -33,6 +33,7 @@ const { config } = await import('../config');
 const { clearAuthorizeCaches } = await import('../iam/authorize');
 const { createServiceAccount, ensureAgentServiceAccount } = await import('../repositories/service-accounts');
 const { setNoticeBatchHoldForTests } = await import('../projects/session-notice-batch');
+const { writeProjectFeatureFlag } = await import('../feature-flags/write');
 const { insertIntoView } = await import('./helpers/compat-views');
 const { FAKE_GITHUB_TOKEN } = await import('./helpers/automerge-world');
 const { upsertResourceGrant } = await import('../iam');
@@ -301,7 +302,8 @@ describe('A3.2 (AD17): a person with write on every held path reads and merges a
     const base = `/v1/projects/${w.projectId}/change-requests`;
     const detail = (token: string) => call({ ...w, token }, 'GET', `${base}/${cr.crId}`);
     const diff = (token: string) => call({ ...w, token }, 'GET', `${base}/${cr.crId}/diff`);
-    const merge = (token: string) => call({ ...w, token }, 'POST', `${base}/${cr.crId}/merge`, {});
+    // With path_access on, an accept names the revision it read (here 1).
+    const merge = (token: string) => call({ ...w, token }, 'POST', `${base}/${cr.crId}/merge`, { expected_revision: 1 });
     const listed = async (token: string) => {
       const r = await call({ ...w, token }, 'GET', `${base}?status=all`);
       expect(r.status).toBe(200);
@@ -441,7 +443,7 @@ describe('security review 3 (AD17): a suggestion is read by who meets the requir
     expect(await seen(w, fileWriter.bearer, cr.crId)).toEqual([404, false]);
     const sectionOnly = await personWithId(w, { actions: [...GIT_READ, 'project.connector.write'] }, 'connectoronly');
     expect(await seen(w, sectionOnly.bearer, cr.crId)).toEqual([200, true]);
-    const merged = await call({ ...w, token: sectionOnly.bearer }, 'POST', `${crPath(w, cr.crId)}/merge`, {});
+    const merged = await call({ ...w, token: sectionOnly.bearer }, 'POST', `${crPath(w, cr.crId)}/merge`, { expected_revision: 1 });
     expect(merged.status).toBe(200);
     expect(fx.fileAtHead(w, 'kortix.yaml')).toContain('synthetic-crm');
   });
@@ -484,8 +486,8 @@ describe('security review 3 (AD17): a suggestion is read by who meets the requir
   });
 });
 
-describe('security review 4: a join is a new revision; a merge may name the revision it read', () => {
-  test('revision 1, a join makes 2; a merge that names 1: 409 suggestion_changed, nothing saved; one that names 2: 200; none: optional', async () => {
+describe('security review 4: a join is a new revision; with path_access on, a merge names the revision it read', () => {
+  test('revision 1, a join makes 2; a merge that names 1: 409 suggestion_changed; one that names none: 400 expected_revision_required; both save nothing; one that names 2: 200; path_access off: none is not refused', async () => {
     const w = await workspace();
     const GIT_READ = [...READS, 'project.gitops.read'];
     const suggester = await personWithId(w, { actions: GIT_READ }, 'revsuggester');
@@ -503,13 +505,68 @@ describe('security review 4: a join is a new revision; a merge may name the revi
     const stale = await call({ ...w, token: accepter.bearer }, 'POST', `/v1/projects/${w.projectId}/change-requests/${cr.crId}/merge`, { expected_revision: 1 });
     expect([stale.status, stale.body.code, stale.body.revision]).toEqual([409, 'suggestion_changed', 2]);
     expect(fx.headOf(w)).toBe(head);
+    // No client skips the check: without `expected_revision`, 400 with the revision it is at; nothing saved, still open.
+    const unnamed = await call({ ...w, token: accepter.bearer }, 'POST', `/v1/projects/${w.projectId}/change-requests/${cr.crId}/merge`, {});
+    expect([unnamed.status, unnamed.body.code, unnamed.body.revision]).toEqual([400, 'expected_revision_required', 2]);
+    expect(fx.headOf(w)).toBe(head);
+    expect(await revisionOf(w, accepter.bearer, cr.crId)).toBe(2);
     const merged = await call({ ...w, token: accepter.bearer }, 'POST', `/v1/projects/${w.projectId}/change-requests/${cr.crId}/merge`, { expected_revision: 2 });
     expect(merged.status).toBe(200);
     expect(fx.fileAtHead(w, 'workflows/rev-after-review.md')).toBe('# added after review\n');
-    // Without `expected_revision` a merge does not compare (optional until the web sends it).
+    // path_access off: a suggestion held while it was on merges without `expected_revision`, as before this rule.
     const other = await personWithId(w, { actions: GIT_READ }, 'revother');
     const next = await heldRequest(w, (await change(w, other.bearer, [{ path: 'workflows/rev2.md', content: '# x\n' }])).body);
-    expect((await call({ ...w, token: accepter.bearer }, 'POST', `/v1/projects/${w.projectId}/change-requests/${next.crId}/merge`, {})).status).toBe(200);
+    await db.update(projects).set({ metadata: { experimental: { config_volume: true, change_request_automerge: true, path_access: false } } }).where(eq(projects.projectId, w.projectId));
+    clearAuthorizeCaches();
+    // The owner reads and merges every change request with the flag off.
+    const offMerge = await call(w, 'POST', `/v1/projects/${w.projectId}/change-requests/${next.crId}/merge`, {});
+    expect([offMerge.status, offMerge.body.code]).toEqual([200, undefined]);
+  });
+});
+
+describe("security review 8: a session's held change has a revision too; with path_access on, its merge names it", () => {
+  test('a session hold is revision 1, a join makes 2; a merge that names 1: 409 suggestion_changed; none: 400 expected_revision_required; both save nothing; 2: 200', async () => {
+    const w = await workspace();
+    const reads = await fx.agentSession(w, w.owner, [...AGENT_READS, FILE, AUTOMERGE]);
+    const first = await change(w, reads.bearer.token, [edit('alpha', 'Suggested by an agent.')]);
+    expect(first.status).toBe(202);
+    const cr = await heldRequest(w, first.body);
+    expect(cr.headRef).toBe(`held:${reads.sessionId}`);
+    expect(await revisionOf(w, w.token, cr.crId)).toBe(1);
+    // A write of the same session after the review joins the request: a new revision.
+    const joined = await change(w, reads.bearer.token, [edit('narrow', 'Joined after the review.')]);
+    expect([joined.status, (joined.body.change_request as { cr_id: string }).cr_id]).toEqual([202, cr.crId]);
+    expect(await revisionOf(w, w.token, cr.crId)).toBe(2);
+    const head = fx.headOf(w);
+    const merge = (body: Record<string, unknown>) => call(w, 'POST', `/v1/projects/${w.projectId}/change-requests/${cr.crId}/merge`, body);
+    const stale = await merge({ expected_revision: 1 });
+    expect([stale.status, stale.body.code, stale.body.revision]).toEqual([409, 'suggestion_changed', 2]);
+    expect(fx.headOf(w)).toBe(head);
+    const unnamed = await merge({});
+    expect([unnamed.status, unnamed.body.code, unnamed.body.revision]).toEqual([400, 'expected_revision_required', 2]);
+    expect(fx.headOf(w)).toBe(head);
+    const merged = await merge({ expected_revision: 2 });
+    expect(merged.status).toBe(200);
+    expect(fx.fileAtHead(w, 'agents/narrow.yaml')).toBe(agentFile('narrow', 'Joined after the review.'));
+  });
+
+  test('path_access off: a session hold records no revision and merges without one, as before; turning path_access on stamps revision 1 on an open one, whose merge then names it', async () => {
+    const w = await workspace();
+    await db.update(projects).set({ metadata: { experimental: { config_volume: true, change_request_automerge: true, path_access: false } } }).where(eq(projects.projectId, w.projectId));
+    clearAuthorizeCaches();
+    // No automerge right: the change waits for a person (flag off: no level decides).
+    const agent = await fx.agentSession(w, w.owner, [...AGENT_READS, AGENT, FILE]);
+    const before = await heldRequest(w, (await change(w, agent.bearer.token, [edit('alpha', 'Held with the flag off.')])).body);
+    expect(Object.keys((before.metadata as { held_change: Record<string, unknown> }).held_change)).not.toContain('revision');
+    expect((await call(w, 'POST', `/v1/projects/${w.projectId}/change-requests/${before.crId}/merge`, {})).status).toBe(200);
+    const open = await heldRequest(w, (await change(w, agent.bearer.token, [edit('narrow', 'Held before the switch.')])).body);
+    expect(await revisionOf(w, w.token, open.crId)).toBeUndefined();
+    await writeProjectFeatureFlag(w.projectId, 'path_access', true);
+    clearAuthorizeCaches();
+    expect(await revisionOf(w, w.token, open.crId)).toBe(1);
+    const unnamed = await call(w, 'POST', `/v1/projects/${w.projectId}/change-requests/${open.crId}/merge`, {});
+    expect([unnamed.status, unnamed.body.code, unnamed.body.revision]).toEqual([400, 'expected_revision_required', 1]);
+    expect((await call(w, 'POST', `/v1/projects/${w.projectId}/change-requests/${open.crId}/merge`, { expected_revision: 1 })).status).toBe(200);
   });
 });
 

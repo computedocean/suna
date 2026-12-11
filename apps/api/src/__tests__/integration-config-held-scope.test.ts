@@ -385,7 +385,8 @@ describe('path_access on: a read config grant opens the diff of a hidden path, n
     await db.execute(sql`delete from kortix.role_assignments where account_id = ${w.accountId} and object_type = 'config' and principal_id = ${manager.userId}`);
     await grant('writer');
     clearAuthorizeCaches();
-    expect((await call(manager.bearer, 'POST', fx.changeRequestsPath(w, `/${crId}/merge`), {})).status).toBe(200);
+    // Held with path_access on: revision 1, which the merge names (the scope's 404 above came before that check).
+    expect((await call(manager.bearer, 'POST', fx.changeRequestsPath(w, `/${crId}/merge`), { expected_revision: 1 })).status).toBe(200);
     expect(fx.fileAtHead(w, 'agents/secretive.md')).toBe('Synthetic hidden prompt v2.\n');
     expect(await statusOf(crId)).toBe('merged');
   });

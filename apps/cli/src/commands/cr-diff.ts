@@ -25,6 +25,7 @@ import { UUID_RE } from '../iam.ts';
 import { C, pad, status } from '../style.ts';
 import { terminalName, terminalText } from '../terminal-text.ts';
 import { webDashboardUrl } from '../web-url.ts';
+import { printSuggestionRevision, printUnshownRevision, suggestionRevision } from './cr-suggestions.ts';
 
 // `kortix cr` — the diff surfaces, plus the plumbing every CR verb shares.
 //
@@ -241,8 +242,13 @@ export async function crDiff(argv: string[], opts: CtxOpts, json = false): Promi
     );
   }
   process.stdout.write(
-    `\n  ${C.dim}${diff.files_changed} file${diff.files_changed === 1 ? '' : 's'},${C.reset} ${C.green}+${diff.additions}${C.reset} ${C.red}-${diff.deletions}${C.reset}\n\n`,
+    `\n  ${C.dim}${diff.files_changed} file${diff.files_changed === 1 ? '' : 's'},${C.reset} ${C.green}+${diff.additions}${C.reset} ${C.red}-${diff.deletions}${C.reset}\n`,
   );
+  // `cr` was read before the diff: the revision printed is never newer than the diff. Only a diff it
+  // printed names the merge: a dropped patch (`patch_truncated`) shows no body, so it names none.
+  if (patch.length > 0 && diff.patch_truncated !== true) printSuggestionRevision(cr, 'content');
+  else if (suggestionRevision(cr) !== undefined) printUnshownRevision(cr, diff.patch_truncated === true, await changeRequestWebUrl(ctx, cr.cr_id));
+  process.stdout.write('\n');
 
   if (noColor) {
     process.stdout.write(patch);

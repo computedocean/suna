@@ -398,7 +398,7 @@ flow(
         check((await w.content("prompts/a.md")) === "A1\n", "prompts/a.md still reads A1", null);
       });
 
-      await ctx.step("OWNER reads the held change request (open, head `held:<kortix session>`, reason `automerge`), its diff (prompts/a.md and prompts/b.md), and merges it → 200: one version authored by OWNER", async () => {
+      await ctx.step("OWNER reads the held change request (open, head `held:<kortix session>`, reason `automerge`, no revision: path_access off), its diff (prompts/a.md and prompts/b.md), and merges it → 200: one version authored by OWNER", async () => {
         const params = { ...w.params, crId: held.cr_id };
         const read = await w.owner.get(CHANGE_REQUEST, { params });
         read
@@ -409,6 +409,9 @@ flow(
           .has("$.change_request.origin_session_id", kortix.sessionId)
           .has("$.change_request.metadata.held_change.reason", "automerge")
           .has("$.change_request.metadata.held_change.base", edited);
+        // path_access off: a session's held change keeps no revision, and its merge names none (as before the rule).
+        const record = read.json<{ change_request: { metadata: { held_change: Record<string, unknown> } } }>().change_request.metadata.held_change;
+        check(!("revision" in record), "no revision with path_access off", record);
         const diff = await w.owner.get(`${CHANGE_REQUEST}/diff`, { params });
         diff.status(200);
         const files = diff.json<{ files: Array<{ path: string; status: string }> }>().files.map((f) => `${f.path}:${f.status}`);
@@ -1147,8 +1150,19 @@ flow(
         await w.unchanged(split);
       });
 
-      await ctx.step("OWNER (write on the path) merges it → 200 merged: one version on the split, authored by the member, merged_by OWNER", async () => {
-        (await w.owner.post(`${CHANGE_REQUEST}/merge`, {}, { params: crParams() })).status(200).body().has("$.change_request.status", "merged");
+      let revision = 0;
+      await ctx.step("OWNER merges it without expected_revision → 400 expected_revision_required with revision 1; nothing saved; OWNER reads the request: revision 1", async () => {
+        (await w.owner.post(`${CHANGE_REQUEST}/merge`, {}, { params: crParams() })).status(400).body().has("$.code", "expected_revision_required").has("$.revision", 1);
+        await w.unchanged(split);
+        const read = await w.owner.get(CHANGE_REQUEST, { params: crParams() });
+        read.status(200);
+        const cr = read.json<{ change_request: { status: string; metadata: { held_change?: { revision?: number } } } }>().change_request;
+        revision = cr.metadata.held_change?.revision ?? 0;
+        check(cr.status === "open" && revision === 1, "still open, at revision 1", cr);
+      });
+
+      await ctx.step("OWNER (write on the path) merges it with expected_revision 1, the revision read → 200 merged: one version on the split, authored by the member, merged_by OWNER", async () => {
+        (await w.owner.post(`${CHANGE_REQUEST}/merge`, { expected_revision: revision }, { params: crParams() })).status(200).body().has("$.change_request.status", "merged");
         const head = await w.head();
         check(head.parent_id === split && JSON.stringify(head.paths) === '["agents/alpha.yaml"]', "one version with agents/alpha.yaml on the split", head);
         check(head.author.kind === "person" && head.author.id === suggesterId, "the author is the member", head.author);

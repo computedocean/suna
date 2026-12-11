@@ -1719,6 +1719,9 @@ await changeRequests.close(change_request.cr_id); // reject
   - `CR_HELD_NEEDS_PERSON` (403: a session, a service account or a bot key
     never accepts one);
   - `suggestion_changed` (409, `revision`: read it again);
+  - `expected_revision_required` (400, `revision`: with `path_access` on,
+    an accept of a person's suggestion names the revision the caller
+    read);
   - `MERGE_CONFLICT` (409, `conflicts`);
   - `CR_HELD_MERGE_BUSY`, `CR_HELD_FILES_GONE`, `CR_HELD_BASE_UNAVAILABLE`
     (409).

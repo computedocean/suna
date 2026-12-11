@@ -40,6 +40,7 @@ import {
 } from '../config-sync.ts';
 import { runGit } from '../git-run.ts';
 import { HeldChangeError } from '../held-change.ts';
+import { pulledFolderTarget, recordPull } from '../config-folders.ts';
 import { terminalName, terminalText } from '../terminal-text.ts';
 import { C, help, status } from '../style.ts';
 
@@ -69,10 +70,21 @@ Subcommands:
                                as one new version. In git: checks them out in
                                your clone; push saves them.
 
+On a config volume, pull records the folder on this machine, beside the CLI
+config (by its real path). Push and a later pull there take the workspace from
+that record or --workspace, never from a file in the folder: a folder copied
+from elsewhere (a zip, a shared drive) needs --workspace, and one whose
+.kortix/config-state.json or .kortix/link.json names another workspace is
+refused before anything is sent.
+
 On a config volume, when files you changed also changed on the server, push
 keeps yours as <path>${MINE_SUFFIX}, writes the server's, and exits 1: merge them and
-push again. An agent session's change that waits for a person prints its
-change request and exits 3.
+push again. A change that waits for a person prints its change request and
+exits 3: an agent session's change, and, where Drive-style access is on, a
+change to a path you may only read (a suggestion; a person with write accepts
+it, kortix cr ls --suggestions). One such path holds the whole push. Pull then
+writes only the files you may read: a file you may no longer read stays as you
+pulled it, and is never counted as removed.
 
 Options:
   --workspace <id>             Act on this workspace (default: linked/default).
@@ -191,7 +203,7 @@ async function syncTo(ctx: Ctx, dir: string, head: string, allFiles: ConfigFileE
   const files = allFiles.filter((file) => safe(file.path));
   const force = new Set([...named].filter(safe));
   const local = scanLocal(dir);
-  const result = { written: 0, kept: [] as string[], conflicts: [] as string[], removed: 0, skipped: [] as string[] };
+  const result = { written: 0, kept: [] as string[], conflicts: [] as string[], removed: 0, skipped: [] as string[], hidden: [] as string[] };
   const hashes: Record<string, string> = {};
   const toFetch: string[] = [];
   for (const file of files) {
@@ -222,6 +234,7 @@ async function syncTo(ctx: Ctx, dir: string, head: string, allFiles: ConfigFileE
     result.written += 1;
   });
   const atHead = new Set(allFiles.map((f) => f.path));
+  const gone: string[] = [];
   for (const path of [...Object.keys(state?.files ?? {}), ...force]) {
     if (atHead.has(path) || !safe(path)) continue;
     if (force.has(path)) {
@@ -229,14 +242,45 @@ async function syncTo(ctx: Ctx, dir: string, head: string, allFiles: ConfigFileE
       removeLocal(dir, path);
       result.removed += 1;
     } else if (local.get(path) === state?.files[path]) {
-      removeLocal(dir, path);
-      result.removed += 1;
+      gone.push(path);
     } else if (local.has(path)) {
       result.kept.push(path);
     }
   }
+  const hiddenNow = state && gone.length ? await hiddenSince(ctx, state.version, gone) : new Set<string>();
+  for (const path of gone) {
+    if (hiddenNow.has(path)) {
+      // Hidden, not removed: the file stays as pulled, and its hash stays, so push neither sends nor removes it.
+      hashes[path] = state!.files[path]!;
+      result.hidden.push(path);
+    } else {
+      removeLocal(dir, path);
+      result.removed += 1;
+    }
+  }
   result.skipped = [...skipped].sort();
   return { ...result, state: { workspace_id: ctx.projectId, version: head, files: hashes } satisfies ConfigState };
+}
+
+/**
+ * The paths of `paths` (each pulled at `version`, absent at the head) that the
+ * caller may not read now. With `path_access` on, a version's file list holds
+ * only the paths the caller may read (Drive-style Access Plan A4.3): a path
+ * that the pulled version no longer lists to them is hidden, not removed. A
+ * path the pulled version still lists was removed at a later version. When the
+ * pulled version cannot be read, or its list is cut, no path counts as hidden:
+ * the pull removes them as before.
+ */
+async function hiddenSince(ctx: Ctx, version: string, paths: string[]): Promise<Set<string>> {
+  let detail: VersionDetail;
+  try {
+    detail = await ctx.client.get<VersionDetail>(`${configBase(ctx)}/versions/${encodeURIComponent(version)}`);
+  } catch {
+    return new Set();
+  }
+  if (detail.files_truncated) return new Set();
+  const listed = new Set(detail.files.map((file) => file.path));
+  return new Set(paths.filter((path) => !listed.has(path)));
 }
 
 // ─── volume ──────────────────────────────────────────────────────────────────
@@ -250,11 +294,18 @@ async function volumePull(ctx: Ctx, dir: string, at: { head: string; files: Conf
   }
   const synced = await syncTo(ctx, dir, at.head, at.files, state);
   writeState(dir, synced.state);
+  try {
+    // This machine's record, never a file in the folder, names its workspace for push and ship.
+    recordPull(dir, ctx.projectId);
+  } catch (err) {
+    process.stderr.write(`${status.warn(`This pull is not recorded on this machine (${shown((err as Error).message)}): push and ship there need --workspace ${shown(ctx.projectId)}.`)}\n`);
+  }
   process.stdout.write(`${status.ok(`Pulled version ${shown(at.head)}`)}: ${synced.written} written, ${synced.removed} removed, ${synced.kept.length} of your edits kept.\n`);
   if (synced.conflicts.length) {
     process.stdout.write(`  ${status.warn(`Changed on both sides; yours are in <path>${MINE_SUFFIX}:`)} ${synced.conflicts.map(shown).join(', ')}\n`);
   }
   reportSkipped(synced.skipped);
+  reportHidden(synced.hidden);
   return 0;
 }
 
@@ -264,6 +315,12 @@ function reportSkipped(paths: string[]): void {
   process.stderr.write(
     `  ${status.warn(`Not written here (a path the CLI does not write, or a link out of the folder):`)} ${paths.map(shown).join(', ')}\n`,
   );
+}
+
+/** The pulled files the caller may not read now: left in place, never reported as removed. */
+function reportHidden(paths: string[]): void {
+  if (!paths.length) return;
+  process.stderr.write(`  ${status.warn('Not in the config you may read now, so left here as it was:')} ${[...paths].sort().map(shown).join(', ')}\n`);
 }
 
 async function volumePush(ctx: Ctx, dir: string, message: string | undefined, json: boolean): Promise<number> {
@@ -316,6 +373,7 @@ async function volumeConflict(ctx: Ctx, dir: string, state: ConfigState, err: Ap
   const synced = await syncTo(ctx, dir, at.head, at.files, state, new Set(named));
   writeState(dir, synced.state);
   reportSkipped(synced.skipped);
+  reportHidden(synced.hidden);
   const paths = [...new Set(synced.conflicts)].sort();
   process.stderr.write(
     `${status.err(`${named.length} file(s) changed on the server since version ${shown(state.version)}: ${named.map(shown).join(', ')}.`)}\n` +
@@ -484,6 +542,16 @@ async function volumeMode(ctx: Ctx): Promise<boolean | null> {
   }
 }
 
+/** For `kortix ship`: is the workspace served from its config volume? The probe `config push` runs; null when it failed (printed). */
+export function servedFromConfigVolume(client: ApiClient, auth: Auth, projectId: string): Promise<boolean | null> {
+  return volumeMode({ client, auth, projectId });
+}
+
+/** For `kortix ship`: `kortix config push` of `dir`, with its output and exit codes (1 refused or a conflict, 3 held). */
+export function pushPulledConfig(client: ApiClient, auth: Auth, projectId: string, dir: string, message: string | undefined): Promise<number> {
+  return volumePush({ client, auth, projectId }, dir, message, false);
+}
+
 export async function runConfig(argv: string[]): Promise<number> {
   const helpCode = splitHelp(argv, HELP);
   if (helpCode !== null) return helpCode;
@@ -516,7 +584,24 @@ export async function runConfig(argv: string[]): Promise<number> {
     return !readState(dir) && isGitClone(dir) ? gitStatus(dir) : volumeStatus(dir);
   }
 
-  const opts: CtxOpts = { projectArg: projectFlag, hostArg: hostFlag, onePrincipal: true };
+  // A folder `pull` wrote from a config volume: the workspace is --workspace or this
+  // machine's record of that pull, never the folder's own files (config-folders.ts).
+  let projectArg = projectFlag;
+  if (sub === 'pull' || sub === 'push') {
+    const dir = rest[0] ?? '.';
+    let pulledState: ConfigState | null = null;
+    try {
+      pulledState = readState(dir);
+    } catch {
+      // Not a state file `pull` wrote: the command reports it where it reads it, as before.
+    }
+    if (pulledState) {
+      const target = pulledFolderTarget(dir, pulledState.workspace_id, projectFlag, { folder: dir, command: `kortix config ${sub}`, verb: sub });
+      if (!target.ok) return fatal(target.line);
+      projectArg = target.workspaceId;
+    }
+  }
+  const opts: CtxOpts = { projectArg, hostArg: hostFlag, onePrincipal: true };
   const resolved = await resolveProjectContext(opts);
   if (!resolved) return 1;
   const ctx: Ctx = { client: resolved.client, projectId: resolved.projectId, auth: resolved.auth };

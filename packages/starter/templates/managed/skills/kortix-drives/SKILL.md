@@ -142,7 +142,8 @@ one version stays at the path and the other is saved beside it as
 | `kortix drive mkdir <path>` | Create a folder |
 | `kortix drive mv <from> <to>` | Move or rename |
 | `kortix drive rm <path> [-r]` | Delete a file, or a folder with `-r` |
-| `kortix drive access <path>` | Who has access to a folder, with grant ids |
+| `kortix drive access <path>` | Who has access to a path, with grant ids |
+| `kortix drive share <path> --agent <name> \| --user <email> \| --team <name> [--level read\|write\|manage]` | Share a path (needs manage; from a person's own session) |
 
 - Every command takes `--json`.
 - Outside the user's own private session, a folder not added to the agent
@@ -153,6 +154,13 @@ one version stays at the path and the other is saved beside it as
   admin's own session).
 - A session never changes sharing: `kortix drive share` answers 403
   `session_cannot_share` there.
+- A Files folder is shared with agents only. Where Drive-style access is on,
+  Files also holds the config (`/Agents/<name>.yaml`, `/Skills/<name>`,
+  `/Config/...`), shared with people and teams too. Write on a config path
+  saves; read makes a suggestion: `put`, `mv` or `rm` exits 3 and prints its
+  change request, and a person with write accepts it (`kortix cr ls
+  --suggestions`). Tell the user who may give you write (`kortix drive access
+  <path>`).
 - In a private channel's thread `kortix drive` writes only that channel's
   folder; everything else is read-only (403 on a write).
 - `kortix search <words> [--path <folder>] [--json]` finds files by name and

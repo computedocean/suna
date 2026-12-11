@@ -45,13 +45,13 @@ export function registerChangeRequestActionsRoutes(): void {
             }),
             expected_revision: z.number().int().min(1).optional().openapi({
               description:
-                "A person's suggestion (`head_ref` `held:person`): the revision the caller read (`metadata.held_change.revision`). A later write of its author joins the suggestion as a new revision; when the suggestion is at another revision, 409 `suggestion_changed`, nothing merged. Ignored for any other request.",
+                "A person's suggestion (`head_ref` `held:person`): the revision the caller read (`metadata.held_change.revision`). A later write of its author joins the suggestion as a new revision; when the suggestion is at another revision, 409 `suggestion_changed`, nothing merged. With `path_access` on it is required: without it, 400 `expected_revision_required` (with `revision`, the one it is at), nothing merged. Ignored for any other request.",
             }),
           }) } } },
       },
       responses: {
         200: json(z.any(), '`{change_request, merge, also_merged}`. `also_merged` lists the other open requests on the same base whose commits the merge carried and that the caller may read; each is now merged.'),
-        ...errors(403, 404, 409, 422, 502, 503),
+        ...errors(400, 403, 404, 409, 422, 502, 503),
       },
     }),
     async (c) => {

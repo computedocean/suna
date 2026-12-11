@@ -117,6 +117,13 @@ What an agent may do to the workspace through the CLI, the API and Git.
 `kortix whoami --token-only` prints your grant. It says `none` right after a
 `kortix.yaml` change? The change broke your grant: revert it first.
 
+Where Drive-style access is on, each agent's file (`/Agents/<name>.yaml` in
+Files) has its own read, write and manage. Its permission lines (every key but
+`title`, `description`, `color`, `primary`, `prompt`, `model`, `variant`,
+`temperature`, `top_p`, `steps`, `context`) need manage on that file: from
+write, a change to them becomes a suggestion a person accepts. `kortix
+validate` names the agent files that have them.
+
 ## imports
 
 ```yaml

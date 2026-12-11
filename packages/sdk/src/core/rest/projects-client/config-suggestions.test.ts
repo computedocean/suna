@@ -214,6 +214,12 @@ test('every refusal of an accept or a reject reads as one typed value', async ()
     },
     {
       call: () => mergeChangeRequest(W, 'cr-person'),
+      status: 400,
+      body: { error: 'Change request #7 is a suggestion: name the revision you read (expected_revision). Nothing was merged.', code: 'expected_revision_required', revision: 3 },
+      expected: { code: 'expected_revision_required', status: 400, revision: 3, message: 'Change request #7 is a suggestion: name the revision you read (expected_revision). Nothing was merged.' },
+    },
+    {
+      call: () => mergeChangeRequest(W, 'cr-person'),
       status: 403,
       body: { error: "Change request #7 holds a person's suggestion. A person accepts it.", code: 'CR_HELD_NEEDS_PERSON' },
       expected: { code: 'CR_HELD_NEEDS_PERSON', status: 403, message: "Change request #7 holds a person's suggestion. A person accepts it." },
@@ -265,6 +271,7 @@ test('the refusal codes are exactly the listed ones; any other error is not a su
       'CR_HELD_NEEDS_PERSON',
       'MERGE_CONFLICT',
       'config_level_insufficient',
+      'expected_revision_required',
       'removal_needs_manage',
       'skill_not_readable',
       'suggestion_changed',

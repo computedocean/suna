@@ -16,6 +16,7 @@ import {
   settleConfigImportAfterSwitch,
   seedPathAccess,
   splitAgentsForPathAccess,
+  stampHeldRevisions,
 } from '../projects/surface';
 import { botFoldersInAgents, refuseReservedDriveNames } from '../drives/reserved-names';
 import { RENAMED_FROM, requiredFeatureFlag, resolveFeatureFlag } from './registry';
@@ -175,11 +176,13 @@ async function splitBeforePathAccessOn(projectId: string, feature: FeatureFlagKe
   await refuseReservedDriveNames(projectId, botFoldersInAgents(metadata));
   await splitAgentsForPathAccess({ ...row, metadata });
   const seed = await seedPathAccess({ ...row, metadata });
+  // With the flag on, a merge of a session's held change names its revision: each open one gets revision 1.
+  const stamped = await stampHeldRevisions(projectId);
   const oldPeople = await deleteOldPeopleGrants(projectId);
   // Only what was shared before the first switch: a share made while the flag was on before is the person's choice.
   const inertProjectFolder = await deleteInertProjectFolderGrants(projectId, projectFolderMade(row.metadata), seed.reseed ? new Date(seed.seededAt) : null);
   logger.info(
-    `[path-access-switch] project ${projectId}: ${seed.pruned} stale config grant(s), ${oldPeople} Drive share(s) with a person or a team from before 2026-11-03 and ${inertProjectFolder} inert /Project grant(s) deleted`,
+    `[path-access-switch] project ${projectId}: ${seed.pruned} stale config grant(s), ${oldPeople} Drive share(s) with a person or a team from before 2026-11-03 and ${inertProjectFolder} inert /Project grant(s) deleted; ${stamped} open held change(s) given revision 1`,
   );
 }
 

@@ -113,6 +113,15 @@ function loadLegacyLink(cwd: string): ProjectLink | null {
   }
 }
 
+/**
+ * The workspace an older CLI's `.kortix/link.json` in `dir` names. It is a file
+ * of the folder: a folder someone hands you brings it, so it never chooses where
+ * a pulled folder's config is saved (`config-folders.ts`), it only has to agree.
+ */
+export function legacyLinkWorkspace(dir: string): string | undefined {
+  return loadLegacyLink(dir)?.project_id;
+}
+
 /** The folder's binding: the checkout's git config, else an older CLI's `.kortix/link.json`. */
 export function loadLink(cwd = process.cwd()): ProjectLink | null {
   return loadGitLink(cwd) ?? loadLegacyLink(cwd);

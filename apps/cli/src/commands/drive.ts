@@ -2,6 +2,10 @@ import { openAsBlob } from 'node:fs';
 import {
   deleteDriveFile,
   type Drive,
+  driveAccessRefusal,
+  driveWriteHeld,
+  type FolderAccessView,
+  type FolderGrant,
   getFolderAccess,
   getProjectDrive,
   listDriveFolder,
@@ -23,15 +27,20 @@ import {
   takeFlagBool,
   takeFlagValue,
 } from '../command-helpers.ts';
+import { HeldChangeError } from '../held-change.ts';
 import { C, help, pad, status } from '../style.ts';
+import { terminalName, terminalText } from '../terminal-text.ts';
+import { machineErrors, writeMachineError } from '../token-denial.ts';
+import { type DriveVerb, driveRefusalLine, resolveSharePrincipal, type SharePrincipal, shareRequest, sharedWith } from './drive-share.ts';
 
 const HELP = help`Usage: kortix drive <subcommand> [options]
 
 The workspace's Files: one drive of folders. You reach your own folder
 (/Users/<name>) and the Drive of each agent you may use (/Agents/<agent>).
-Every command acts as you, with your folder access. Inside a session it acts
-as the person who started the session, and works only in their own private
-session.
+Where Drive-style access is on, Files also holds the workspace's config:
+/Agents/<name>.yaml (one file per agent), /Skills/<name> and /Config.
+Every command acts as you, with your access. Inside a session it acts as the
+person who started the session, and works only in their own private session.
 
 Subcommands:
   ls [<path>]                       List a folder (default: the top of Files).
@@ -44,25 +53,35 @@ Subcommands:
   mkdir <path>                      Create a folder.
   mv <from> <to>                    Move or rename a file or folder.
   rm <path> [-r]                    Delete a file, or a folder with -r.
-  access <path>                     Show who has access to a folder.
-  share <path> --agent <name> [--write]
-                                    Give an agent a folder (read, or write with
-                                    --write): its sessions mount it, and everyone
-                                    who may use the agent can open it.
+  access <path>                     Show who has access to a path: each share
+                                    with its id, and on a config path the role
+                                    rule (general access).
+  share <path> --agent <name> | --user <email|id> | --team <name|id>
+        [--level read|write|manage] Give an agent, a person or a team access
+                                    (default: read). An agent's sessions mount
+                                    a Files folder shared with it.
   unshare <path> <grantId>          Stop one share (the id from \`access\`).
 
 Options:
   -r, --recursive    rm: delete a folder and everything in it.
   --agent <name>     share: one of the workspace's agents.
-  --write            share: give write instead of read.
+  --user <email|id>  share: a person of the workspace.
+  --team <name|id>   share: a team of the account.
+  --level <level>    share: read (default), write or manage.
+  --write            share: the same as --level write.
   --json             Emit the API payload as JSON.
   --workspace <id>   Operate on this workspace id (default: linked).
   --host <name>      Operate against a non-default Kortix host.
   -h, --help         Show this help.
 
-Nothing is shared with a person, a team or the whole workspace: a person
-reaches a folder through an agent they may use. Sharing from inside a session
-works only in your own private session.
+Sharing needs manage on the path. A Files folder is shared with agents only: a
+person reaches it through an agent they may use. Where Drive-style access is
+on, a config path is also shared with a person or a team. A config change on a
+path you may only read is not saved: it becomes a suggestion that a person
+with write accepts (kortix cr ls --suggestions), and the command prints its
+change request and exits 3. Nothing is shared with the whole workspace.
+Sharing from inside a session works only in your own private session, and
+never on a config path.
 `;
 
 /** Paths in Files are absolute: `Agents/sales/x` means `/Agents/sales/x`. */
@@ -87,7 +106,9 @@ export async function runDrive(argv: string[]): Promise<number> {
   let projectFlag: string | undefined;
   let hostFlag: string | undefined;
   let user: string | undefined;
+  let team: string | undefined;
   let agent: string | undefined;
+  let level: string | undefined;
   let everyone = false;
   let write = false;
   let recursive = false;
@@ -96,7 +117,9 @@ export async function runDrive(argv: string[]): Promise<number> {
     projectFlag = takeFlagValue(rest, ['--project', '--workspace']);
     hostFlag = takeFlagValue(rest, ['--host']);
     user = takeFlagValue(rest, ['--user']);
+    team = takeFlagValue(rest, ['--team']);
     agent = takeFlagValue(rest, ['--agent']);
+    level = takeFlagValue(rest, ['--level']);
     everyone = takeFlagBool(rest, ['--everyone']);
     write = takeFlagBool(rest, ['--write']);
     recursive = takeFlagBool(rest, ['-r', '--recursive']);
@@ -105,14 +128,25 @@ export async function runDrive(argv: string[]): Promise<number> {
     return fail((err as Error).message);
   }
   const [a, b] = rest.filter((x) => !x.startsWith('-'));
+  // A share's usage errors exit 2 before any call.
+  const share = sub === 'share' ? shareRequest({ agent, user, team, everyone, write, level }) : null;
+  if (share && !a) return missing('a folder path');
+  if (share && 'error' in share) return fail(share.error);
   const ctx = await resolveProjectContext({ projectArg: projectFlag, hostArg: hostFlag });
   if (!ctx) return 1;
 
+  // What a refusal names: the path the person gave, the call, and the principal of a share.
+  // A read (ls, cat, access) prints its error as before: the refusals below are of sharing and writes.
+  const verb: DriveVerb | null = sub === 'share' ? 'share' : sub === 'unshare' ? 'unshare' : WRITES.has(sub ?? '') ? 'write' : null;
+  let refused: { path: string; verb: DriveVerb; principal?: SharePrincipal } = { path: (sub === 'put' ? b : a) ?? '/', verb: verb ?? 'write' };
   try {
     return await withKortixScope(ctx.auth, async () => {
       const drive = await getProjectDrive(ctx.projectId);
       const id = drive.driveId;
       const abs = (p: string) => drivePath(p, drive.personalFolder);
+      // `put <local> <path>` names its Files path second.
+      const named = sub === 'put' ? b : a;
+      if (named) refused = { ...refused, path: abs(named) };
       const done = (payload: unknown, line: string) => {
         if (json) emitJson(payload);
         else process.stdout.write(`${status.ok(line)}\n`);
@@ -148,14 +182,11 @@ export async function runDrive(argv: string[]): Promise<number> {
           if (!a) return missing('a folder path');
           return driveAccess(id, abs(a), json);
         case 'share': {
-          if (!a) return missing('a folder path');
-          if (everyone || user) {
-            return fail('Folders are shared with agents only: pass --agent <name>. A person reaches a folder through an agent they may use.');
-          }
-          if (!agent) return fail('Pass --agent <name>.');
-          const level = write ? 'write' : 'read';
-          const result = await shareFolder(id, { path: abs(a), principalType: 'agent', principalId: agent, level });
-          return done(result, `Shared ${abs(a)} with agent ${agent} (${level})`);
+          if (!share || 'error' in share || !a) return 2;
+          const principal = await resolveSharePrincipal(id, share.kind, share.value);
+          refused = { ...refused, principal };
+          const result = await shareFolder(id, { path: abs(a), principalType: principal.type, principalId: principal.id, level: share.level });
+          return done(result, `Shared ${terminalName(abs(a))} with ${sharedWith(principal)} (${share.level})`);
         }
         case 'unshare':
           if (!a || !b) return missing('a folder path and a grant id (from `kortix drive access`)');
@@ -166,8 +197,26 @@ export async function runDrive(argv: string[]): Promise<number> {
       }
     });
   } catch (err) {
+    // A config write the API held as a suggestion: nothing saved, the change request, exit 3.
+    const held = driveWriteHeld(err);
+    if (held) return surfaceApiError(new HeldChangeError(held));
+    const refusal = verb ? driveAccessRefusal(err) : null;
+    if (refusal) return refuse(refusal.status, refusal.code, driveRefusalLine(refusal, refused));
     return surfaceApiError(err);
   }
+}
+
+/** The subcommands that write Files: their refusals print as one sentence ({@link driveRefusalLine}). */
+const WRITES: ReadonlySet<string> = new Set(['put', 'mkdir', 'mv', 'rm']);
+
+/** A refusal: one plain sentence on stderr (one JSON line when a program reads errors), exit 1. */
+function refuse(httpStatus: number | undefined, code: string, line: string): number {
+  if (machineErrors()) {
+    writeMachineError({ kind: httpStatus === 403 ? 'denied' : 'failed', ...(httpStatus ? { status: httpStatus } : {}), code, message: line });
+  } else {
+    process.stderr.write(`${status.err(line)}\n`);
+  }
+  return 1;
 }
 
 const megabytes = (bytes: number) => `${(bytes / 1e6).toFixed(1)} MB`;
@@ -211,9 +260,34 @@ async function driveAccess(driveId: string, path: string, json: boolean): Promis
     return 0;
   }
   process.stdout.write(`  ${C.dim}${view.path} · your access: ${view.access}${C.reset}\n`);
+  // A config path (`path_access` on): the role rule, and the kind of each grant beside its label.
+  if (view.generalAccess) process.stdout.write(`  ${generalAccessLine(view.generalAccess)}\n`);
   for (const g of view.grants) {
     const from = g.inherited ? ` ${C.faded}(from ${g.path})${C.reset}` : '';
-    process.stdout.write(`  ${pad(g.label, 32)} ${pad(g.level, 7)} ${C.faded}${g.grantId}${C.reset}${from}\n`);
+    const kind = view.generalAccess ? `${pad(GRANT_KIND[g.principalType], 7)} ` : '';
+    process.stdout.write(`  ${kind}${pad(g.label, 32)} ${pad(g.level, 7)} ${C.faded}${g.grantId}${C.reset}${from}\n`);
   }
   return 0;
+}
+
+/** The word `drive access` prints for a grant's principal on a config path. */
+const GRANT_KIND: Record<FolderGrant['principalType'], string> = { user: 'person', group: 'team', agent: 'agent', project: 'workspace' };
+
+/** What a level lets its holder do, as a verb. */
+const LEVEL_VERB = { read: 'reads', write: 'writes', manage: 'manages' } as const;
+
+/** The role rule of a config path (`path_access` on). */
+type FolderGeneralAccess = NonNullable<FolderAccessView['generalAccess']>;
+
+/** What the role rule gives everyone else in the workspace (a plain member): `others`. */
+const OTHERS_CLAUSE: Record<FolderGeneralAccess['others'], string> = {
+  read: 'everyone else in the workspace reads it',
+  none: "nobody else in the workspace can open it without a grant or a role that reads the workspace's files",
+};
+
+/** The role rule of a config path, as one sentence. */
+function generalAccessLine(general: FolderGeneralAccess): string {
+  const action = terminalText(general.action);
+  const others = OTHERS_CLAUSE[general.others] ?? `everyone else in the workspace: ${terminalText(String(general.others))}`;
+  return `General access: who holds ${action} ${LEVEL_VERB[general.level] ?? terminalText(general.level)} it; ${others}.`;
 }

@@ -316,13 +316,14 @@ export async function storeHeldChange(
   heldRead: HeldRead | null = null,
 ): Promise<ConfigSaveHeld | ConfigSaveFailure> {
   if (!('accountId' in project)) throw new Error('A config change was held on a project without a workspace row');
-  const key = writerHeldKey(writer, personSuggests(project));
+  const pathAccess = personSuggests(project);
+  const key = writerHeldKey(writer, pathAccess);
   if (!key) {
     return failure(403, 'config_hold_needs_session', 'This change needs a person to merge it, and this credential names no session to hold it for. Nothing was saved.');
   }
   const claim = writer.system ? undefined : writer.claimAnswer;
   const sessionId = 'session' in key ? key.session : key;
-  const stored = await holdConfigChange({ project, sessionId, createdBy: writer.actor.userId, held, message, heldRead, ...(claim ? { claimAnswer: claim } : {}) });
+  const stored = await holdConfigChange({ project, sessionId, createdBy: writer.actor.userId, held, message, heldRead, pathAccess, ...(claim ? { claimAnswer: claim } : {}) });
   if (!stored.ok) {
     // The held copy the write read changed since: today's revision conflict, which a retrying writer reads again on.
     if (stored.conflict) return { ok: false, status: 409, error: stored.error, conflict: true, body: { error: stored.error } };

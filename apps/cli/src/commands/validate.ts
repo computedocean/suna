@@ -18,9 +18,9 @@
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, relative, resolve } from 'node:path';
-import { DEPRECATED_KORTIX_PERMISSION_ALIASES, fixManifestText, GRANTABLE_KORTIX_PERMISSIONS, isEveryGrant } from '@kortix/manifest-schema';
+import { AGENT_FILES_DIR, DEPRECATED_KORTIX_PERMISSION_ALIASES, fixManifestText, GRANTABLE_KORTIX_PERMISSIONS, isEveryGrant } from '@kortix/manifest-schema';
 import { toLegacyAction, toWorkspaceAction } from '@kortix/shared/workspace-actions';
-import { isMap, isScalar, isSeq, parseDocument } from 'yaml';
+import { isMap, isScalar, isSeq, parse, parseDocument } from 'yaml';
 import { type FileIssue, formatIssueLine, validateManifestFile } from '../manifest.ts';
 import { resolveLocalManifestImports } from '../manifest-imports.ts';
 import { applyLocalLegacy, convertLocalLegacy, localManifestFile, readLegacyManifest } from '../manifest-legacy.ts';
@@ -40,7 +40,11 @@ from the base branch. Keep big static assets in object storage, not in Git.
 
 Prints one line per issue: <file>:<line>:<col>  <severity>  <path>  <message>.
 An entry that \`imports:\` brings in is reported in the file that declares it.
-Exit 1 on any error; warnings alone exit 0.
+Exit 1 on any error; warnings alone exit 0. An agent file (agents/<name>.yaml)
+whose agent has permission lines (kortix_permissions, connectors, secrets,
+apps, policy_sets, tools, skills: every key but its prompt, model and look)
+gets one info line: where Drive-style access is on, changing them needs
+manage on that file, and with write the change becomes a suggestion.
 
 A deprecated shape still works and is a warning with \`fix: <id>\`. \`--fix\`
 rewrites every deprecated shape to the latest one, in kortix.yaml and in the
@@ -71,6 +75,70 @@ function describeAgents(parsed: Record<string, unknown> | null): string {
     ([name, block]) => `  ${C.cyan}${name}${C.reset}  ${keys.map((key) => `${key}=[${show(block?.[key])}]`).join('  ')}`,
   );
   return lines.length === 0 ? '' : `\n${C.dim}What each agent enables:${C.reset}\n${lines.join('\n')}\n`;
+}
+
+/**
+ * The keys of an agent's block that are content only. Every other key is a
+ * permission line: where Drive-style access is on, changing it needs manage
+ * on the agent's file (AD13). A copy of `AGENT_CONTENT_KEYS` in
+ * apps/api/src/iam/path-access.ts, which decides; this list only words the
+ * info line `kortix validate` prints.
+ */
+const AGENT_CONTENT_KEYS: ReadonlySet<string> = new Set([
+  'title',
+  'description',
+  'color',
+  'primary',
+  'mode',
+  'hidden',
+  'prompt',
+  'model',
+  'variant',
+  'temperature',
+  'top_p',
+  'steps',
+  'context',
+]);
+
+/**
+ * One info line per agent file (`agents/<name>.yaml`, imported) whose agent
+ * has permission lines: changing them needs manage on that file where
+ * Drive-style access is on. Static: no API call. Empty for a single-file
+ * manifest and when the imports cannot be read (validation reports that).
+ */
+function permissionLineNotes(manifestPath: string): string[] {
+  let files: Array<{ path: string; raw: Record<string, unknown>; text?: string }>;
+  try {
+    files = resolveLocalManifestImports(manifestPath).files;
+  } catch {
+    return [];
+  }
+  const [root, ...imported] = files;
+  if (!root) return [];
+  const dir = `${root.path.slice(0, root.path.lastIndexOf('/') + 1)}${AGENT_FILES_DIR}/`;
+  const notes: string[] = [];
+  for (const file of imported) {
+    const stem = file.path.startsWith(dir) ? /^([^/]+)\.ya?ml$/i.exec(file.path.slice(dir.length))?.[1] : undefined;
+    // The file as written: the resolved shape adds keys no one wrote.
+    let written: unknown = file.raw;
+    if (file.text !== undefined) {
+      try {
+        written = parse(file.text);
+      } catch {
+        continue;
+      }
+    }
+    const agents = written && typeof written === 'object' ? (written as Record<string, unknown>).agents : undefined;
+    if (!stem || !agents || typeof agents !== 'object' || Array.isArray(agents)) continue;
+    const block = (agents as Record<string, unknown>)[stem];
+    if (!block || typeof block !== 'object' || Array.isArray(block)) continue;
+    const lines = Object.keys(block).filter((key) => !AGENT_CONTENT_KEYS.has(key)).sort();
+    if (lines.length === 0) continue;
+    notes.push(
+      `${file.path}: permission lines (${lines.join(', ')}). Where Drive-style access is on, changing them needs manage on this file; with write, the change becomes a suggestion.`,
+    );
+  }
+  return notes;
 }
 
 /**
@@ -271,6 +339,7 @@ export function runValidate(argv: string[]): number {
     return 1;
   }
   process.stdout.write(`${warnings.length > 0 ? '\n' : ''}${status.ok(`${basename(filePath)} is valid${warnings.length > 0 ? ` (${counts})` : ''}`)}\n`);
+  for (const note of permissionLineNotes(filePath)) process.stdout.write(`${status.info(note)}\n`);
   process.stdout.write(describeAgents(parsed));
   return 0;
 }

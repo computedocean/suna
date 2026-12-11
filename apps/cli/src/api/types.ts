@@ -46,6 +46,8 @@ export interface ProjectSummary {
   updated_at: string;
   /** Web dashboard URL for this project (server-provided; not the API host). */
   dashboard_url?: string;
+  /** The workspace's feature flags, on or off (`experimental` of the project the API serializes). */
+  experimental?: Partial<Record<string, boolean>>;
   /** `GET /v1/workspaces` (2026-11-06 and later): the workspace id (= project_id). */
   workspace_id?: string;
   /** `GET /v1/workspaces`: the caller's workspace role. */
@@ -524,6 +526,8 @@ export interface ChangeRequestDiffResponse {
   additions: number;
   deletions: number;
   patch: string;
+  /** True when the server could not produce the patch text (over its diff size limit): `patch` is '' and `files` lists what changed. */
+  patch_truncated?: boolean;
 }
 
 export interface ChangeRequestMergePreview {
