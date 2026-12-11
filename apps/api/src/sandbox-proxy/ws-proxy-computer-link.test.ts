@@ -41,7 +41,9 @@ const auditRows: Record<string, unknown>[] = [];
 mock.module('../tunnel/machine-credential', () => ({
   verifyMachineCredential: async (tunnelId: string | null | undefined, token: string | null | undefined) => {
     verifyCalls.push([tunnelId, token]);
-    return machineRow && tunnelId === machineRow.tunnelId && token === MACHINE_TOKEN ? machineRow : null;
+    return machineRow && tunnelId === machineRow.tunnelId && token === MACHINE_TOKEN
+      ? { ok: true, machine: machineRow }
+      : { ok: false, expired: false };
   },
 }));
 mock.module('../computer-link/store', () => ({

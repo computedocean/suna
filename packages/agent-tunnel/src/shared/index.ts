@@ -27,12 +27,13 @@ export type {
   TunnelServerConfig,
   TunnelAuthMessage,
   AuthResult,
+  AuthRefusal,
   TunnelCapability,
   TunnelMethod,
   TunnelErrorCodeValue,
 } from './types';
 
-export { TunnelErrorCode, TunnelMethods } from './types';
+export { CREDENTIAL_EXPIRED_CLOSE_REASON, TunnelErrorCode, TunnelMethods } from './types';
 export {
   capabilityForMethod,
   normalizeDesktopCall,

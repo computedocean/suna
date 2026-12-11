@@ -6,11 +6,12 @@ import { createAccountToken, resolveMintExpiry } from '../repositories/account-t
 import { actorForUser, type Actor } from '../iam/actor';
 import { ACCOUNT_ACTIONS, assertAuthorized } from '../iam';
 import { captureProductEvent } from '../shared/product-analytics';
+import { LOGIN_IDLE_DAYS } from '../shared/login-idle';
 
 export const CLI_GRANT_TTL = 600;
 export const CLI_POLL_INTERVAL = 5;
-/** The CLI device login expires after this many days without use. */
-export const CLI_LOGIN_TTL_DAYS = 90;
+/** The CLI device login expires after this many days without use (shared/login-idle.ts). */
+export const CLI_LOGIN_TTL_DAYS = LOGIN_IDLE_DAYS;
 const digest = (secret: string) => createHash('sha256').update(secret).digest('hex');
 export const normalizeCliCode = (code: string) => code.trim().toUpperCase().replace(/-/g, '');
 

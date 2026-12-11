@@ -9,6 +9,7 @@ import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { generateDeviceCode, hashSecretKey, randomAlphanumeric, scryptHashCandidates } from '../shared/crypto';
 import { bearerToken } from '../shared/bearer-token';
 import { db } from '../shared/db';
+import { loginIdleExpired } from '../shared/login-idle';
 import { accountPrefix, deviceFields } from './format';
 
 export const GRANT_TTL_MS = 15 * 60_000;
@@ -89,9 +90,11 @@ export async function pollDeviceGrant(deviceCode: string): Promise<PollOutcome> 
       .where(and(eq(captureDeviceGrants.grantId, grant.grantId), eq(captureDeviceGrants.status, 'approved')))
       .returning({ deviceId: captureDeviceGrants.deviceId });
     if (!consumed?.deviceId) return null;
+    // A person's sign-in replaces any token an enrollment token minted: the device
+    // is theirs now, and its token ends 90 days after its last use (deviceTokenExpired).
     const [row] = await tx
       .update(captureDevices)
-      .set({ tokenHash: hashSecretKey(token), tokenIssuedAt: sql`now()`, updatedAt: sql`now()` })
+      .set({ tokenHash: hashSecretKey(token), tokenIssuedAt: sql`now()`, enrollmentTokenId: null, updatedAt: sql`now()` })
       .where(and(eq(captureDevices.deviceId, consumed.deviceId), isNull(captureDevices.revokedAt)))
       .returning();
     return row ?? null;
@@ -124,8 +127,33 @@ export async function deviceForToken(header: string | undefined): Promise<Device
   return device ?? null;
 }
 
+/**
+ * The last use of the device token: its sign-in, or the newest credential
+ * request, whichever is later. A device asks for S3 credentials once per
+ * credential lifetime (1 h) while it records or uploads: its uploads go to the
+ * store with those credentials, never through Kortix.
+ */
+export function deviceTokenLastUsedAt(device: Pick<Device, 'tokenIssuedAt' | 'lastCredentialsAt' | 'createdAt'>): Date {
+  const times = [device.tokenIssuedAt, device.lastCredentialsAt].filter((at): at is Date => at !== null);
+  return times.length > 0 ? new Date(Math.max(...times.map((at) => at.getTime()))) : device.createdAt;
+}
+
+/**
+ * A device a person paired (no enrollment token) stops working 90 days after
+ * the last use of its token, like a CLI login. A computer IT enrolled with an
+ * enrollment token belongs to the organization: its token stays until an
+ * admin revokes it.
+ */
+export function deviceTokenExpired(
+  device: Pick<Device, 'enrollmentTokenId' | 'tokenIssuedAt' | 'lastCredentialsAt' | 'createdAt'>,
+  now = Date.now(),
+): boolean {
+  return device.enrollmentTokenId === null && loginIdleExpired(deviceTokenLastUsedAt(device), now);
+}
+
+/** One write per credential request, on the app clock `deviceTokenExpired` reads. */
 export async function markCredentialsIssued(deviceId: string): Promise<void> {
-  await db.update(captureDevices).set({ lastCredentialsAt: sql`now()` }).where(eq(captureDevices.deviceId, deviceId));
+  await db.update(captureDevices).set({ lastCredentialsAt: new Date() }).where(eq(captureDevices.deviceId, deviceId));
 }
 
 const normalizeUserCode = (raw: string) =>

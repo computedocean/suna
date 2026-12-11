@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { signMessage } from '../shared/crypto';
+import { CREDENTIAL_EXPIRED_CLOSE_REASON } from '../shared/types';
 import { TunnelRelay } from './relay';
 import { createWsHandlers } from './ws-handler';
 
@@ -175,6 +176,20 @@ describe('tunnel WebSocket identity binding', () => {
       console.error = originalError;
     }
     expect(socket.closes).toEqual([{ code: 1011, reason: 'authentication error' }]);
+  });
+
+  // The agent reads the reason: an expired setup token asks its person to connect again.
+  test('closes a refused credential with 4001 and the authenticator\'s reason', async () => {
+    const relay = new TunnelRelay();
+    const handlers = createWsHandlers(relay, {
+      onAuthenticate: async () => ({ refused: CREDENTIAL_EXPIRED_CLOSE_REASON }),
+    });
+    const socket = fakeWs();
+    handlers.onOpen('tunnel-1', socket);
+    await handlers.onMessage('tunnel-1', socket, JSON.stringify({ type: 'auth', token: 't' }));
+    expect(socket.closes).toEqual([{ code: 4001, reason: 'credential expired' }]);
+    expect(socket.sent).toEqual([]);
+    expect(relay.isConnected('tunnel-1')).toBe(false);
   });
 
   test('closes with a retryable code when auth does not complete in time', async () => {

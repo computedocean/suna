@@ -552,7 +552,7 @@ function registerDeviceAuthApproveRoute(router: OpenAPIHono<AppEnv>): void {
         if (registered) {
           await tx
             .update(tunnelConnections)
-            .set({ name, capabilities, setupTokenHash, updatedAt: new Date() })
+            .set({ name, capabilities, setupTokenHash, setupTokenLastUsedAt: new Date(), updatedAt: new Date() })
             .where(eq(tunnelConnections.tunnelId, registered.tunnelId));
           await tx.delete(tunnelPermissions).where(eq(tunnelPermissions.tunnelId, registered.tunnelId));
         }
@@ -567,6 +567,7 @@ function registerDeviceAuthApproveRoute(router: OpenAPIHono<AppEnv>): void {
                 capabilities,
                 status: 'offline',
                 setupTokenHash,
+                setupTokenLastUsedAt: new Date(),
                 machineInfo: row.machineId ? { machineId: row.machineId } : {},
               })
               .returning();

@@ -25,6 +25,7 @@ import { auth, errors, json, makeOpenApiApp } from '../openapi';
 import { callerKortixSessionId } from '../middleware/caller-session';
 import { requestClientKey } from '../middleware/client-ip';
 import { readJsonObject } from '../shared/http-body';
+import { LOGIN_IDLE_DAYS } from '../shared/login-idle';
 import { TokenBucketRateLimiter, type RateLimitPolicy } from '../shared/rate-limit';
 import type { AppEnv } from '../types';
 import { captureIssuerForAccount } from './account-store';
@@ -35,6 +36,7 @@ import {
   denyDeviceGrant,
   revokedByAdmin,
   deviceForToken,
+  deviceTokenExpired,
   grantByUserCode,
   grantView,
   markCredentialsIssued,
@@ -265,6 +267,10 @@ function registerDeviceIssuerRoutes(app: OpenAPIHono<AppEnv>) {
       'x-kortix-exposure': 'local',
       tags: ['capture'],
       summary: "Short-lived S3 credentials scoped to the calling device's folder",
+      description:
+        `A device a person paired stops working ${LOGIN_IDLE_DAYS} days after its last credential request or sign-in: ` +
+        '401 `capture_device_unauthorized` with `reason: device_token_expired`, and the person signs the device in again. ' +
+        'A computer IT enrolled with an enrollment token keeps working until an admin revokes it.',
       ...auth,
       responses: {
         200: json(
@@ -290,6 +296,18 @@ function registerDeviceIssuerRoutes(app: OpenAPIHono<AppEnv>) {
       const device = await deviceForToken(c.req.header('Authorization'));
       if (!device) {
         return c.json({ error: 'Invalid or revoked device token; sign in again', code: 'capture_device_unauthorized' }, 401);
+      }
+      if (deviceTokenExpired(device)) {
+        // Same code: the Capture app signs a device out on this code only
+        // (apps/capture/src/memory/sync/issuer.rs DEVICE_REFUSED). `reason` says why.
+        return c.json(
+          {
+            error: `This device was not used for ${LOGIN_IDLE_DAYS} days; sign in again`,
+            code: 'capture_device_unauthorized',
+            reason: 'device_token_expired',
+          },
+          401,
+        );
       }
       const blocked = limited(c, 'captureCredentials', device.deviceId);
       if (blocked) return blocked as never;

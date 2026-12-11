@@ -16,7 +16,9 @@
  */
 
 import {
+  CREDENTIAL_EXPIRED_CLOSE_REASON,
   createWsHandlers,
+  type AuthRefusal,
   type AuthResult,
   type TunnelAuthMessage,
 } from 'agent-tunnel';
@@ -33,6 +35,7 @@ import { createDeviceAuthRouter } from './routes/device-auth';
 import { tunnelRelay } from './core/relay';
 import { heartbeatManager } from './core/heartbeat';
 import { effectiveRegisteredCapabilities } from './relay-persistence';
+import { noteSetupTokenUse, setupTokenExpired } from './machine-credential';
 // Static imports — these MUST NOT be dynamic `await import(...)`. Under
 // `bun --hot` (local dev) a dynamic import inside the WS auth handler can wedge
 // and never settle, so onAuthenticate hangs → the agent never gets `auth_ok`
@@ -62,7 +65,7 @@ tunnelApp.route('/device-auth', createDeviceAuthRouter());
 
 // ─── Handshake audit ─────────────────────────────────────────────────────────
 
-type TunnelAgentAuthRefusal = 'not_a_tunnel_token' | 'bad_secret' | 'capabilities_rejected';
+type TunnelAgentAuthRefusal = 'not_a_tunnel_token' | 'bad_secret' | 'credential_expired' | 'capabilities_rejected';
 
 /**
  * The audit row for a tunnel agent's handshake. The machine's setup token
@@ -114,7 +117,7 @@ const wsHandlers = createWsHandlers(tunnelRelay, {
     tunnelId: string,
     token: string,
     auth: TunnelAuthMessage,
-  ): Promise<AuthResult | null> {
+  ): Promise<AuthResult | AuthRefusal | null> {
     // Only the machine-specific setup token can become a tunnel agent.
     // User, PAT, service-account, and sandbox credentials are HTTP principals;
     // accepting them here lets those callers impersonate and replace a machine.
@@ -136,6 +139,18 @@ const wsHandlers = createWsHandlers(tunnelRelay, {
         reason: 'bad_secret',
       });
       return null;
+    }
+    // 90 days without use (machine-credential.ts). Checked after the secret,
+    // so only the holder of the real token learns why: the agent asks its
+    // person to connect the computer again.
+    if (setupTokenExpired(tunnel)) {
+      recordTunnelAgentAuth({
+        tunnelId,
+        accountId: tunnel.accountId,
+        outcome: 'denied',
+        reason: 'credential_expired',
+      });
+      return { refused: CREDENTIAL_EXPIRED_CLOSE_REASON };
     }
 
     // The DB list is the browser-approved ceiling. The auth list is the exact
@@ -172,6 +187,7 @@ const wsHandlers = createWsHandlers(tunnelRelay, {
       outcome: 'success',
       credentialFingerprint,
     });
+    void noteSetupTokenUse(tunnelId);
     return {
       signingKey,
       metadata: {

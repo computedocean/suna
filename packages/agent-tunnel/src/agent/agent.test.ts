@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 
-import { TunnelAgent, isCredentialRejection, type TunnelAgentStatus } from './agent';
+import { TunnelAgent, credentialRejectedText, isCredentialRejection, type TunnelAgentStatus } from './agent';
 import { CapabilityRegistry } from './capabilities/index';
 import { loadConfig } from './config';
 
@@ -130,6 +130,10 @@ describe('TunnelAgent auth close handling', () => {
     expect(isCredentialRejection(4001, 'authentication response failed')).toBe(false);
     expect(isCredentialRejection(1011, 'authentication error')).toBe(false);
     expect(isCredentialRejection(1006, '')).toBe(false);
+    // 90 days without use: terminal, and the person reads why.
+    expect(isCredentialRejection(4001, 'credential expired')).toBe(true);
+    expect(credentialRejectedText('credential expired')).toBe("This computer's connection to Kortix expired after 90 days without use.");
+    expect(credentialRejectedText('authentication failed')).toStartWith('This computer is no longer connected to Kortix');
   });
 });
 

@@ -177,20 +177,33 @@ export interface AuthResult {
   metadata?: Record<string, unknown>;
 }
 
+/**
+ * onAuthenticate's refusal with a reason: the relay closes the socket with
+ * code 4001 and `refused` as the close reason (at most 123 bytes). Every 4001
+ * except a relay fault is terminal for the agent (agent.ts isCredentialRejection).
+ */
+export interface AuthRefusal {
+  refused: string;
+}
+
+/** The close reason for a setup token not used for 90 days. The agent asks its person to connect the computer again. */
+export const CREDENTIAL_EXPIRED_CLOSE_REASON = 'credential expired';
+
 export interface TunnelServerConfig {
   port?: number;
   relay?: TunnelRelayConfig;
   heartbeat?: HeartbeatConfig;
   /**
    * Called when an agent sends its auth handshake.
-   * Return { signingKey, metadata } to accept, or null to reject.
+   * Return { signingKey, metadata } to accept, null to reject, or
+   * { refused } to reject with a close reason the agent can read.
    * If not provided, all connections are rejected.
    */
   onAuthenticate?: (
     tunnelId: string,
     token: string,
     auth: TunnelAuthMessage,
-  ) => Promise<AuthResult | null>;
+  ) => Promise<AuthResult | AuthRefusal | null>;
   /**
    * Called before relaying an RPC to the agent.
    * Return false to deny. If not provided, all RPCs are allowed.

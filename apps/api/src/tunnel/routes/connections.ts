@@ -37,6 +37,7 @@ import { readJsonObject } from '../../shared/http-body';
 import { uniqueComputerLabel } from '../../connectors/computers';
 import { bearerToken } from '../../shared/bearer-token';
 import { unpairMachine } from '../registrations';
+import { setupTokenExpired } from '../machine-credential';
 import { changeComputerAccess, computerAccessView, parseAccessChange } from '../access-control';
 import { isTunnelCapability } from 'agent-tunnel';
 import { effectiveRegisteredCapabilities } from '../relay-persistence';
@@ -67,7 +68,7 @@ const SAFE_CONNECTION_COLUMNS = {
   updatedAt: tunnelConnections.updatedAt,
 };
 
-function serializeConnection(conn: Omit<typeof tunnelConnections.$inferSelect, 'setupTokenHash'>) {
+function serializeConnection(conn: Omit<typeof tunnelConnections.$inferSelect, 'setupTokenHash' | 'setupTokenLastUsedAt'>) {
   const isLive = isTunnelConnectionLive(conn);
   return {
     ...conn,
@@ -294,7 +295,7 @@ export function createConnectionsRouter() {
 
       const [rotated] = await db
         .update(tunnelConnections)
-        .set({ setupTokenHash: newTokenHash, updatedAt: new Date() })
+        .set({ setupTokenHash: newTokenHash, setupTokenLastUsedAt: new Date(), updatedAt: new Date() })
         .where(and(eq(tunnelConnections.tunnelId, tunnelId), ownerClause))
         .returning({ tunnelId: tunnelConnections.tunnelId });
       if (!rotated) return c.json({ error: 'Tunnel connection not found' }, 404);
@@ -407,7 +408,7 @@ export function createTunnelSelfRouter() {
       security: [{ bearerAuth: [] }],
       summary: 'A machine unpairs itself with its own credential',
       description:
-        "Deletes the calling machine and revokes its computer accounts, exactly like `DELETE /v1/tunnel/connections/{tunnelId}`. Authenticated only by the machine's setup token (`Authorization: Bearer kortix_tnl_…`) and `X-Tunnel-Id`. Rate-limited per client.",
+        "Deletes the calling machine and revokes its computer accounts, exactly like `DELETE /v1/tunnel/connections/{tunnelId}`. Authenticated only by the machine's setup token (`Authorization: Bearer kortix_tnl_…`) and `X-Tunnel-Id`. A setup token not used for 90 days is refused (`401`, `code: credential_expired`). Rate-limited per client.",
       request: {
         headers: z.object({ 'x-tunnel-id': z.string().uuid() }),
       },
@@ -428,13 +429,21 @@ export function createTunnelSelfRouter() {
       // Look the machine up before the costly verifier, as the WS handshake does.
       const [machine] = isTunnelToken(token)
         ? await db
-            .select({ setupTokenHash: tunnelConnections.setupTokenHash })
+            .select({
+              setupTokenHash: tunnelConnections.setupTokenHash,
+              setupTokenLastUsedAt: tunnelConnections.setupTokenLastUsedAt,
+            })
             .from(tunnelConnections)
             .where(eq(tunnelConnections.tunnelId, tunnelId))
             .limit(1)
         : [];
       if (!machine?.setupTokenHash || !verifySecretKey(token, machine.setupTokenHash)) {
         return c.json({ error: 'Invalid machine credential' }, 401);
+      }
+      // An expired token is refused here too. The agent's logout still clears
+      // its local credential; the person removes the computer in settings.
+      if (setupTokenExpired(machine)) {
+        return c.json({ error: 'This computer was not used for 90 days; connect it again', code: 'credential_expired' }, 401);
       }
       // A token rotated after the check above no longer matches this hash.
       const unpaired = await unpairMachine(

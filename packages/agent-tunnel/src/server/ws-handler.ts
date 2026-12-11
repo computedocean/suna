@@ -1,6 +1,6 @@
 import type { AgentSocket, TunnelRelay } from './relay';
 import type { HeartbeatManager } from './heartbeat';
-import type { TunnelAuthMessage, AuthResult } from '../shared/types';
+import type { TunnelAuthMessage, AuthRefusal, AuthResult } from '../shared/types';
 
 export interface WsHandlerOptions {
   heartbeat?: HeartbeatManager;
@@ -9,7 +9,7 @@ export interface WsHandlerOptions {
     tunnelId: string,
     token: string,
     auth: TunnelAuthMessage,
-  ) => Promise<AuthResult | null>;
+  ) => Promise<AuthResult | AuthRefusal | null>;
   authTimeoutMs?: number;
 }
 
@@ -117,9 +117,9 @@ export function createWsHandlers(relay: TunnelRelay, opts?: WsHandlerOptions): W
           }
           clearTimeout(pending.timer);
           pendingConnections.delete(ws);
-          if (!result) {
+          if (!result || 'refused' in result) {
             try {
-              ws.close(4001, 'authentication failed');
+              ws.close(4001, result?.refused.slice(0, 123) || 'authentication failed');
             } catch {}
             return;
           }

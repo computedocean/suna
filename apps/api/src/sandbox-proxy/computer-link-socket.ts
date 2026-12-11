@@ -33,6 +33,8 @@ export const COMPUTER_LINK_PORT = 8000;
 type Prepared = { ok: true; data: PreviewWsData } | { ok: false; status: number; message: string };
 
 const UNAUTHORIZED = { ok: false, status: 401, message: 'unauthorized' } as const;
+/** 90 days without use (tunnel/machine-credential.ts): the person connects the computer again. */
+const CREDENTIAL_EXPIRED = { ok: false, status: 401, message: 'this computer was not used for 90 days; connect it again' } as const;
 const NOT_THIS_COMPUTER = { ok: false, status: 403, message: "not the session person's computer" } as const;
 
 /** The machine credential of an upgrade request, or null when it carries none. Header only, never a query. */
@@ -62,8 +64,9 @@ export async function prepareComputerLinkUpgrade(input: {
   if (input.port !== COMPUTER_LINK_PORT || canonical === null || pathnameOf(canonical) !== COMPUTER_LINK_PATH) {
     return UNAUTHORIZED;
   }
-  const machine = await verifyMachineCredential(input.credential.tunnelId, input.credential.token);
-  if (!machine) return UNAUTHORIZED;
+  const verified = await verifyMachineCredential(input.credential.tunnelId, input.credential.token);
+  if (!verified.ok) return verified.expired ? CREDENTIAL_EXPIRED : UNAUTHORIZED;
+  const { machine } = verified;
   const credentialFingerprint = machine.setupTokenHash ? fingerprintTunnelCredentialHash(machine.setupTokenHash) : null;
   bindAuditPrincipal({
     actorType: 'system',

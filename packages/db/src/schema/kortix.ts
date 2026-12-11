@@ -7279,6 +7279,10 @@ export const tunnelConnections = kortixSchema.table(
     relayOwnerStartedAt: timestamp('relay_owner_started_at', { withTimezone: true }),
     relayOwnerHeartbeatAt: timestamp('relay_owner_heartbeat_at', { withTimezone: true }),
     setupTokenHash: varchar('setup_token_hash', { length: 128 }),
+    /** The last use of the setup token: its pairing or rotation, a relay
+     *  handshake, a heartbeat, a computer link. 90 days after it the token
+     *  stops working (apps/api/src/tunnel/machine-credential.ts). */
+    setupTokenLastUsedAt: timestamp('setup_token_last_used_at', { withTimezone: true }).defaultNow().notNull(),
     lastHeartbeatAt: timestamp('last_heartbeat_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
