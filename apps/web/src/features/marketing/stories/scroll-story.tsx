@@ -70,7 +70,10 @@ export function ScrollStory({
   lead?: StoryLead;
   /** Drawn behind the last frame's words, so they read over the scene. */
   finalBackdrop?: ReactNode;
-  /** Classes for the stage, e.g. its background before the scene paints. */
+  /**
+   * The story's backdrop color, e.g. `bg-[#1a1511]`: what shows before the
+   * scene paints. The stage and the section behind it both take it.
+   */
   className?: string;
   children: ReactNode;
 }) {
@@ -93,11 +96,19 @@ export function ScrollStory({
       className={cn(theme === 'dark' && 'dark')}
       data-theme-preview={theme === 'light' ? 'pure-light' : undefined}
     >
+      {/* The stage is one small viewport (svh) tall, so its bottom row stays
+          above a phone's browser toolbar. When iOS Safari hides that toolbar
+          on scroll, the screen grows to the large viewport and the strip
+          under the stage shows this section. It takes the stage's backdrop,
+          not the page's: a light-theme visitor saw a white bar there. */}
       <section
         ref={ref}
         aria-label={label}
         style={{ '--story-screens': screens + 1 } as CSSProperties}
-        className="relative h-[calc(var(--story-screens)*100vh)] supports-[height:100svh]:h-[calc(var(--story-screens)*100svh)]"
+        className={cn(
+          'bg-background duration-slower relative h-[calc(var(--story-screens)*100vh)] transition-colors supports-[height:100svh]:h-[calc(var(--story-screens)*100svh)]',
+          className,
+        )}
       >
         <div
           data-part="stage"
