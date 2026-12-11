@@ -18,6 +18,7 @@ planned, in flight, or parked, so another person or agent can pick it up.
 
 | Topic | Status |
 |---|---|
+| [`kortix-core-v2/`](kortix-core-v2/README.md) | planned (Marko, 2026-12-11): Track 1 functional core for every workspace (volumes as source of truth, Drive-style levels for people and agents, rules in YAML, admin-only two-way git; via `config-volume/` and `drive-access/`, Dimitrije) and Track 2 v2 UX behind one flag `kortix_v2_ux` (Agents and Channels on a Board, one Review inbox, one Agent modal; Jay); Board core unowned |
 | [`local-terminal/`](local-terminal/README.md) | P0 in review (#13837, `local-terminal`): the session terminal as a main coding environment: exact-byte resume (protocol v2), a passthrough attach client in the CLI and the TUI; next P1, a link to the person's computer (ports, clipboard, browser, exec) |
 | [`calendar-removal/`](calendar-removal/README.md) | planned (Marko, 2026-12-04): Calendar code, flag and routes removed (branch `flags-groups`, old calls `410`); step 2 drops `kortix.calendar_*` tables one release after step 1 is live in prod |
 | [`agentic-payments/`](agentic-payments/README.md) | v1 in draft PR #13618 (flag `agent_payments`): a card per agent as a person would send it to a coworker, with a note, no enforced limits; build-out parked with research: Ramp/Mercury single-use cards, Stripe Issuing, x402; Plaid is no payment rail |
