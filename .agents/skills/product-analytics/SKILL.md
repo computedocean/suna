@@ -343,6 +343,25 @@ PostHog stores the first campaign a person arrived with as person properties
 that add a click id (`gclid`, `fbclid`, `msclkid`, `li_fat_id`, `ttclid`) need
 no tagging beyond their own auto-tagging.
 
+### Google Ads conversions
+
+Google Ads counts two conversions, uploaded from PostHog by the destination
+"Google Ads Conversions" (template `template-google-ads`, import from clicks,
+matched by the person's `$initial_gclid`):
+
+| Google Ads conversion action | PostHog event |
+|---|---|
+| Sign-up (PostHog) | `auth_completed` with `kind: signup` |
+| Call booked (PostHog) | `demo_booked` |
+
+Both send only events with `ad_consent: granted` (decision 2026-12-11). Every
+web event carries `ad_consent` (`granted`, `denied`, `unknown`), read from the
+CookieYes `advertisement` category (`readAdConsent` in `posthog-config.ts`).
+A visitor who rejected or never answered the advertising category is never
+sent to Google. The sign-up is the web event, not `user_signed_up`: the API
+cannot read the banner cookie. GTM cannot fire these conversions because it
+never loads on signed-in pages.
+
 Tag every link we publish. Lowercase, `_` between words, no spaces:
 
 | Parameter | Meaning | Example values |

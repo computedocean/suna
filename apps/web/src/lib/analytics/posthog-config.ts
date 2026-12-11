@@ -61,33 +61,55 @@ export {
 export type AnalyticsConsent = 'granted' | 'denied' | 'unknown';
 
 /**
- * The analytics answer stored by the CookieYes banner (loaded through GTM on
- * marketing pages). Its cookie reads
- * `consentid:…,consent:yes,action:yes,necessary:yes,analytics:yes,…`;
- * `action:yes` means the visitor answered. A region where the banner grants
- * by default writes `analytics:yes` without an action, which is a grant.
+ * The fields of the CookieYes banner's cookie (loaded through GTM on marketing
+ * pages), or null when there is none or it does not decode. The cookie reads
+ * `consentid:…,consent:yes,action:yes,necessary:yes,analytics:yes,advertisement:yes,…`;
+ * `action:yes` means the visitor answered.
  */
-export function readAnalyticsConsent(cookieHeader: string): AnalyticsConsent {
+function readConsentCookie(cookieHeader: string): Map<string, string> | null {
   const raw = cookieHeader
     .split(/;\s*/)
     .find((part) => part.startsWith('cookieyes-consent='))
     ?.slice('cookieyes-consent='.length);
-  if (!raw) return 'unknown';
+  if (!raw) return null;
   let decoded: string;
   try {
     decoded = decodeURIComponent(raw);
   } catch {
-    return 'unknown';
+    return null;
   }
-  const fields = new Map(
+  return new Map(
     decoded.split(',').map((pair) => {
       const index = pair.indexOf(':');
       return [pair.slice(0, index).trim(), pair.slice(index + 1).trim()] as const;
     }),
   );
-  if (fields.get('analytics') === 'yes') return 'granted';
+}
+
+/**
+ * One category's answer. A region where the banner grants by default writes
+ * `<category>:yes` without an action, which is a grant.
+ */
+function consentFor(fields: Map<string, string> | null, category: string): AnalyticsConsent {
+  if (!fields) return 'unknown';
+  if (fields.get(category) === 'yes') return 'granted';
   if (fields.get('action') === 'yes') return 'denied';
   return 'unknown';
+}
+
+/** The analytics answer: it decides storage (rule 6 in the product-analytics skill). */
+export function readAnalyticsConsent(cookieHeader: string): AnalyticsConsent {
+  return consentFor(readConsentCookie(cookieHeader), 'analytics');
+}
+
+/**
+ * The advertising answer from the same banner. Every event carries it as
+ * `ad_consent`. The PostHog destination that uploads sign-ups and booked calls
+ * to Google Ads sends only events with `ad_consent: 'granted'` (decision
+ * 2026-12-11: a visitor who did not accept advertising cookies is never sent).
+ */
+export function readAdConsent(cookieHeader: string): AnalyticsConsent {
+  return consentFor(readConsentCookie(cookieHeader), 'advertisement');
 }
 
 /** Signed-in and capability-token pages. Their paths and text are customer data. */

@@ -45,6 +45,7 @@ import {
   POSTHOG_UI_HOST,
   type PostHogProject,
   posthogProjectForHost,
+  readAdConsent,
   readAnalyticsConsent,
   REPLAY_BLOCK_SELECTOR,
   REPLAY_CONTENT_SELECTOR,
@@ -218,10 +219,13 @@ async function start(user: PostHogUser | null): Promise<PostHog | null> {
         environment,
         platform: isDesktop() ? 'desktop' : 'web',
         app_version: process.env.NEXT_PUBLIC_KORTIX_VERSION || 'unknown',
+        ad_consent: readAdConsent(document.cookie),
       }),
   });
 
   document.addEventListener('cookieyes_consent_update', () => {
+    // The advertising answer can change without the analytics one.
+    posthog.register({ ad_consent: readAdConsent(document.cookie) });
     const next = readAnalyticsConsent(document.cookie);
     if (next === consent) return;
     consent = next;
