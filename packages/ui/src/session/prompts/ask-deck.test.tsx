@@ -53,6 +53,20 @@ const accessAsk = {
   access: { colleague: 'Invoice check', connectors: ['gmail'], secrets: ['STRIPE_KEY'] },
 } as SessionAsk;
 
+const questionAsk = {
+  id: 'question:q1',
+  kind: 'question',
+  session_id: 'session-q',
+  surface_session_id: 'session-q',
+  request_id: 'q1',
+  title: 'Which report should I prepare?',
+  asked_at: '2026-11-09T09:00:00.000Z',
+  expires_at: null,
+  question: {
+    questions: [{ question: 'Which report should I prepare?', header: 'Report', options: [{ label: 'Weekly' }, { label: 'Monthly' }] }],
+  },
+} as SessionAsk;
+
 function text(node: ReactTestInstance | string): string {
   return typeof node === 'string' ? node : node.children.map(text).join('');
 }
@@ -106,6 +120,63 @@ describe('AskDeck access asks', () => {
     const renderer = await mountDeck();
     expect(text(renderer.root)).toContain('Nothing waits on you');
     await act(async () => renderer.unmount());
+  });
+});
+
+describe('AskDeck question asks', () => {
+  test('draw the session question card: its own answer row and Submit, no second answer box or Yes/No keys', async () => {
+    asks = [questionAsk];
+    const renderer = await mountDeck();
+    try {
+      expect(renderer.root.findAll((node) => node.type === 'input' && node.props['aria-label'] === 'Custom answer')).toHaveLength(1);
+      expect(renderer.root.findAllByType('button').some((node) => text(node) === 'Submit answer')).toBe(true);
+      expect(renderer.root.findAllByType('textarea')).toHaveLength(0);
+      // The deck's swipe keys decide a yes/no card; a question needs a chosen answer.
+      expect(text(renderer.root)).not.toContain('→');
+    } finally {
+      await act(async () => renderer.unmount());
+    }
+  });
+
+  test('an answer typed in the card is sent as the answer after the Undo window', async () => {
+    asks = [questionAsk];
+    const renderer = await mountDeck();
+    const input = renderer.root.find((node) => node.type === 'input' && node.props['aria-label'] === 'Custom answer');
+    await act(async () => input.props.onChange({ target: { value: 'Quarterly' } }));
+    const submit = renderer.root.findAllByType('button').find((node) => text(node) === 'Submit answer');
+    if (!submit) throw new Error('Missing Submit answer');
+    await act(async () => submit.props.onClick());
+    expect(undoMessages).toEqual(['Answer sent']);
+    await act(async () => renderer.unmount());
+    expect(sent).toEqual([{ askId: questionAsk.id, answer: { answers: [['Quarterly']] } }]);
+  });
+
+  test('a picked option is sent once; the arrow keys never dismiss a question', async () => {
+    asks = [questionAsk];
+    const renderer = await mountDeck();
+    await act(async () => {
+      win.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'ArrowLeft' }));
+    });
+    expect(undoMessages).toEqual([]);
+    const monthly = renderer.root.findAllByType('button').find((node) => text(node).includes('Monthly'));
+    if (!monthly) throw new Error('Missing Monthly');
+    await act(async () => monthly.props.onClick());
+    await act(async () => renderer.unmount());
+    expect(sent).toEqual([{ askId: questionAsk.id, answer: { answers: [['Monthly']] } }]);
+  });
+
+  test('Next moves an unanswered question back, so the ask behind it stays reachable', async () => {
+    asks = [questionAsk, accessAsk];
+    const renderer = await mountDeck();
+    try {
+      const next = renderer.root.findAllByType('button').find((node) => text(node).startsWith('Next'));
+      if (!next) throw new Error('Missing Next');
+      await act(async () => next.props.onClick());
+      expect(text(renderer.root)).toContain('Invoice check');
+      expect(sent).toEqual([]);
+    } finally {
+      await act(async () => renderer.unmount());
+    }
   });
 });
 

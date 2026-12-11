@@ -9,18 +9,21 @@
  * colleague, across every session they may decide. Connector approvals keep
  * their full parameter review in the inbox list below the deck. Each card
  * shows what is asked, who asked and the exact command, call or access list.
- * Yes / No decide it, Skip moves it to the back.
+ * A question is the session's own card: pick or type an answer, Submit or
+ * Skip it (the agent decides); Next moves it to the back. A permission or
+ * access card is Yes / No; Skip moves it to the back.
  *
- * Keyboard: → or Y yes, ← or N no, S skip (the inbox list below owns j/k,
- * the arrows up and down, and 1–3). Touch:
- * swipe right yes, left no. A decision waits `UNDO_MS` before it is sent, so
- * Undo takes it back; leaving the page sends what waits.
+ * Keyboard: S moves the card to the back; on a Yes / No card → or Y yes, ← or
+ * N no (the inbox list below owns j/k, the arrows up and down, and 1–3).
+ * Touch, on a Yes / No card: swipe right yes, left no. A decision waits
+ * `UNDO_MS` before it is sent, so Undo takes it back; leaving the page sends
+ * what waits.
  */
 
 import { resolveApproval, type SessionAsk } from '@kortix/sdk';
 import { qk, useAnswerSessionAsk, useSessionAsks } from '@kortix/sdk/react';
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowUpIcon, CheckIcon, ShieldWarningIcon } from '@phosphor-icons/react';
+import { CheckIcon, ShieldWarningIcon } from '@phosphor-icons/react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { agentDisplayName } from '@kortix/shared';
 import { useTranslations } from '../../i18n';
@@ -33,7 +36,7 @@ import { Skeleton } from '../../primitives/skeleton';
 import { errorToast, undoToast } from '../../primitives/toast';
 import type { PermissionRequest, QuestionRequest } from '../../internal/session-types';
 import { COMPOSER_DOCK_TRAY_CLASS } from '../../session/composer/composer';
-import { QuestionPrompt, type QuestionAction, type QuestionPromptHandle } from '../../session/prompts/question-prompt';
+import { QuestionPrompt } from '../../session/prompts/question-prompt';
 import { SessionPermissionPrompt } from '../../session/prompts/session-permission-prompt';
 import { SessionAccessNotice } from '../../session/prompts/session-access-prompt';
 
@@ -230,9 +233,11 @@ export function AskDeck({
     <section aria-label={t('label')} className="flex w-full flex-col gap-3">
       <div className="text-muted-foreground flex items-center justify-between text-xs">
         <span>{t('remaining', { count: deck.length })}</span>
-        <span className="hidden items-center gap-2 sm:flex">
-          <Kbd>←</Kbd> {t('no')} <Kbd>→</Kbd> {t('yes')} <Kbd>S</Kbd> {t('skip')}
-        </span>
+        {current.kind === 'question' ? null : (
+          <span className="hidden items-center gap-2 sm:flex">
+            <Kbd>←</Kbd> {t('no')} <Kbd>→</Kbd> {t('yes')} <Kbd>S</Kbd> {t('skip')}
+          </span>
+        )}
       </div>
       <AskCard
         key={current.id}
@@ -252,11 +257,11 @@ export function AskDeck({
 }
 
 /**
- * One ask, drawn exactly as the session draws it: the docked strip holds the
- * session's own `QuestionPrompt`, `SessionPermissionPrompt` or
- * `SessionAccessNotice`, and the card
- * under it is the composer's answer line (`composer.tsx` / `ComposerCard`).
- * Only the context row (where it was asked, Skip) is the deck's own.
+ * One ask, drawn exactly as the session draws it: the session's own
+ * `QuestionPrompt` (its answer row and Skip / Submit footer inside the card),
+ * `SessionPermissionPrompt` or `SessionAccessNotice`. Only the context row
+ * under it (where it was asked, Skip) is the deck's own. A question needs a
+ * chosen answer, so only a yes/no card takes the swipe and the yes/no keys.
  */
 function AskCard({
   ask,
@@ -271,15 +276,8 @@ function AskCard({
 }) {
   const t = useTranslations('hardcodedUi.askDeck');
   const tCommon = useTranslations('common');
-  const promptRef = useRef<QuestionPromptHandle>(null);
-  const [typed, setTyped] = useState('');
-  const [action, setAction] = useState<{ action: QuestionAction; canAct: boolean }>({ action: 'send', canAct: true });
   const [drag, setDrag] = useState(0);
   const dragStart = useRef<number | null>(null);
-  // Stable, and a no-op when nothing changed: `QuestionPrompt` reports from an effect keyed on it.
-  const onActionChange = useCallback((next: QuestionAction, canAct: boolean) => {
-    setAction((prev) => (prev.action === next && prev.canAct === canAct ? prev : { action: next, canAct }));
-  }, []);
 
   const question = useMemo<QuestionRequest | null>(
     () =>
@@ -304,26 +302,7 @@ function AskCard({
   );
 
   const access = ask.kind === 'access' && ask.access ? ask : null;
-
-  // The composer's send button, as the session wires it: typed text is an
-  // answer; with nothing typed it steps the question (Next) or submits it.
-  const canSend = question ? typed.trim().length > 0 || (action.action !== 'send' && action.canAct) : false;
-  const send = useCallback(() => {
-    const prompt = promptRef.current;
-    if (!prompt) return;
-    if (typed.trim()) {
-      if (!prompt.acceptsCustom) return;
-      prompt.submitCustomAnswer(typed);
-      setTyped('');
-      return;
-    }
-    if (prompt.canAct) prompt.performAction();
-  }, [typed]);
-
-  const yes = useCallback(() => {
-    if (permission || access) onDecide('yes');
-    else if (canSend) send();
-  }, [permission, access, onDecide, canSend, send]);
+  const yesNo = Boolean(permission || access);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -331,18 +310,19 @@ function AskCard({
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
       const key = event.key.toLowerCase();
-      if (key === 'arrowright' || key === 'y') yes();
+      if (key === 's') onSkip();
+      else if (!yesNo) return;
+      else if (key === 'arrowright' || key === 'y') onDecide('yes');
       else if (key === 'arrowleft' || key === 'n') onDecide('no');
-      else if (key === 's') onSkip();
       else return;
       event.preventDefault();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [yes, onDecide, onSkip]);
+  }, [yesNo, onDecide, onSkip]);
 
   const onPointerDown = (event: ReactPointerEvent) => {
-    if (event.pointerType === 'touch') dragStart.current = event.clientX;
+    if (yesNo && event.pointerType === 'touch') dragStart.current = event.clientX;
   };
   const onPointerMove = (event: ReactPointerEvent) => {
     if (dragStart.current !== null) setDrag(event.clientX - dragStart.current);
@@ -350,13 +330,12 @@ function AskCard({
   const onPointerUp = () => {
     if (dragStart.current === null) return;
     dragStart.current = null;
-    if (drag > SWIPE_PX) yes();
+    if (drag > SWIPE_PX) onDecide('yes');
     else if (drag < -SWIPE_PX) onDecide('no');
     setDrag(0);
   };
 
   const fromWorker = ask.session_id !== ask.surface_session_id;
-  const sendLabel = action.action === 'next' ? tCommon('next') : t('send');
 
   return (
     <article
@@ -370,16 +349,14 @@ function AskCard({
         setDrag(0);
       }}
     >
-      {/* The docked ask and the card under it share the session's muted tray. */}
+      {/* The docked ask and the context row under it share the session's muted tray. */}
       <div className="flex w-full flex-col">
         {question ? (
           <QuestionPrompt
             key={question.id}
-            ref={promptRef}
             request={question}
             onReply={(_id, answers) => onDecide('yes', answers)}
             onReject={() => onDecide('no')}
-            onActionChange={onActionChange}
           />
         ) : permission ? (
           <SessionPermissionPrompt
@@ -399,58 +376,30 @@ function AskCard({
           />
         ) : null}
       </div>
-      {/* The composer card under it: the answer line for a question, where it was asked for both. */}
-      <div className="bg-background border-border flex w-full flex-col rounded-xl border">
-        {question ? (
-          <div className="flex items-end gap-2 px-3 pt-3 pb-2">
-            <textarea
-              rows={1}
-              value={typed}
-              placeholder={t('typeAnswer')}
-              aria-label={t('typeAnswer')}
-              onChange={(event) => setTyped(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' && !event.shiftKey) {
-                  event.preventDefault();
-                  send();
-                }
-              }}
-              className="text-foreground placeholder:text-muted-foreground max-h-40 min-h-6 flex-1 resize-none bg-transparent text-sm leading-6 outline-none"
-            />
-            <Button
-              disabled={!canSend}
-              onClick={send}
-              aria-label={sendLabel}
-              className="shrink-0 rounded-full"
-            >
-              {action.action === 'next' && !typed.trim() ? sendLabel : <ArrowUpIcon weight="bold" className="size-3.5" />}
-            </Button>
-          </div>
+      <div className="bg-background border-border text-muted-foreground flex w-full items-center gap-2 rounded-xl border px-3 py-2 text-xs">
+        {ask.agent_name ? (
+          // The agent that asks: its pixel mark and name, before the task it asks from.
+          <span className="text-foreground flex shrink-0 items-center gap-1.5">
+            <AgentMark slug={ask.agent_name} size={14} />
+            {agentDisplayName(ask.agent_name)}
+          </span>
         ) : null}
-        <div className={cn('text-muted-foreground flex items-center gap-2 px-3 pb-2 text-xs', !question && 'pt-2')}>
-          {ask.agent_name ? (
-            // The agent that asks: its pixel mark and name, before the task it asks from.
-            <span className="text-foreground flex shrink-0 items-center gap-1.5">
-              <AgentMark slug={ask.agent_name} size={14} />
-              {agentDisplayName(ask.agent_name)}
-            </span>
-          ) : null}
-          {ask.session_title ? (
-            <button
-              type="button"
-              className="hover:text-foreground min-w-0 truncate underline-offset-2 hover:underline"
-              onClick={() => onOpenSession?.(ask.surface_session_id)}
-            >
-              {ask.session_title}
-            </button>
-          ) : null}
-          <span className="shrink-0">{t('askedAgo', { time: relativeTime(ask.asked_at) })}</span>
-          {fromWorker ? <span className="shrink-0">· {t('fromWorker')}</span> : null}
-          <Button variant="ghost" className="text-muted-foreground ml-auto" onClick={onSkip}>
-            {t('skip')}
-            <Kbd className="ml-1">S</Kbd>
-          </Button>
-        </div>
+        {ask.session_title ? (
+          <button
+            type="button"
+            className="hover:text-foreground min-w-0 truncate underline-offset-2 hover:underline"
+            onClick={() => onOpenSession?.(ask.surface_session_id)}
+          >
+            {ask.session_title}
+          </button>
+        ) : null}
+        <span className="shrink-0">{t('askedAgo', { time: relativeTime(ask.asked_at) })}</span>
+        {fromWorker ? <span className="shrink-0">· {t('fromWorker')}</span> : null}
+        {/* A question's own Skip lets the agent decide: this one only moves the card back. */}
+        <Button variant="ghost" className="text-muted-foreground ml-auto" onClick={onSkip}>
+          {question ? tCommon('next') : t('skip')}
+          <Kbd className="ml-1">S</Kbd>
+        </Button>
       </div>
     </article>
   );

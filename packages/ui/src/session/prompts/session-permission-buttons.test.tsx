@@ -36,3 +36,39 @@ describe('permission decision buttons', () => {
     }
   });
 });
+
+// A phone fits about 42 monospace characters on the card. A detail too short to
+// expand wraps, so a 43-64 character command is never cut off with no way to read it.
+describe('permission detail on a narrow screen', () => {
+  async function detailOf(command: string) {
+    let tree: ReturnType<typeof create> | undefined;
+    await act(async () => {
+      tree = create(
+        <QueryClientProvider client={new QueryClient()}>
+          <SessionPermissionPrompt sessionId="session-test" permissions={[{ ...request, patterns: [command] }]} onReply={async () => undefined} />
+        </QueryClientProvider>,
+      );
+    });
+    if (!tree) throw new Error('Renderer did not mount');
+    const renderer = tree;
+    const span = renderer.root.findAll((node) => node.type === 'span' && String(node.props.className).includes('font-mono'))[0];
+    if (!span) throw new Error('Missing detail');
+    const classes = String(span.props.className).split(/\s+/);
+    const expander = renderer.root.findAll((node) => node.type === 'button' && node.props['aria-expanded'] !== undefined);
+    await act(async () => { renderer.unmount(); });
+    return { classes, expandable: expander.length > 0 };
+  }
+
+  test('a detail too short to expand wraps instead of being cut off', async () => {
+    const { classes, expandable } = await detailOf('git push origin feature-branch-with-a-long-name-1');
+    expect(expandable).toBe(false);
+    expect(classes).not.toContain('truncate');
+    expect(classes).toContain('wrap-break-word');
+  });
+
+  test('a long detail stays one line until it is expanded', async () => {
+    const { classes, expandable } = await detailOf(`git push origin ${'x'.repeat(80)}`);
+    expect(expandable).toBe(true);
+    expect(classes).toContain('truncate');
+  });
+});

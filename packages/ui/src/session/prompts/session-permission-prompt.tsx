@@ -372,13 +372,15 @@ export function SessionPermissionPrompt({
                     onToggle={() => toggleExpanded(p.id)}
                   >
                     <span
-                      title={expandable ? undefined : detail}
                       className={cn(
                         'text-foreground min-w-0 flex-1 font-mono text-xs leading-5',
                         // Shiki's root `<code>` sets text-sm and whitespace-pre; the card keeps xs.
                         '[&>code]:text-xs [&>code]:leading-5 [&>code]:tracking-normal',
-                        expanded
-                          ? 'wrap-break-word [&>code]:whitespace-pre-wrap'
+                        // A detail too short to expand wraps: a phone fits fewer
+                        // characters than the threshold, and a cut line could not be read.
+                        // Highlighted code nests a `<pre>`, whose own `white-space: pre` wins over the `<code>`'s.
+                        expanded || !expandable
+                          ? 'wrap-break-word [&>code]:whitespace-pre-wrap [&_pre]:whitespace-pre-wrap'
                           : 'truncate [&>code]:whitespace-pre',
                       )}
                     >
