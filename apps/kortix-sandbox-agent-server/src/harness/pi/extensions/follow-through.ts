@@ -100,6 +100,8 @@ export function setWakeUp(run: readonly Message[]): boolean {
     blocks(message).some((block) => {
       if (block.type !== 'toolCall' || (block.id && failed.has(block.id))) return false
       if (block.name === 'kortix_schedules') return WAKE_ACTIONS.has(String(block.arguments?.action ?? ''))
+      // A Bot task's own reminder (`task-plan.ts`).
+      if (block.name === 'schedule') return true
       return WAKE_COMMAND.test(callText(block))
     }),
   )

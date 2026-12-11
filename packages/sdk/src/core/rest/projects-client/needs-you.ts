@@ -3,8 +3,9 @@
  * the caller in a workspace. The API reads it from the stores that hold each
  * item: parked session asks (questions, permission asks, connector approvals,
  * colleague access), review items, change requests, connector calls held for
- * approval, and goals waiting on a person. Each item keeps its own resolve
- * path (`href`); this feed never resolves anything.
+ * approval, goals waiting on a person, and the caller's Bot tasks that are
+ * ready for review. Each item keeps its own resolve path (`href`); this feed
+ * never resolves anything.
  *
  * Every item names the agent whose session asked (`agent_name`) and the Bot
  * it belongs to (`bot_id`). Only items the caller may decide are listed.
@@ -24,11 +25,13 @@ import { unwrap } from './shared';
  * - `review`: a review item (an output or a decision).
  * - `change_request`: a config change waits for review.
  * - `goal`: a goal waits on a person.
+ * - `task_ready`: one of the caller's Bot tasks is ready for review (`href` is `/tasks?task=<task_id>`).
+ *   A task with an open ask is listed through that ask instead.
  */
-export type NeedsYouKind = 'question' | 'permission' | 'approval' | 'access' | 'review' | 'change_request' | 'goal';
+export type NeedsYouKind = 'question' | 'permission' | 'approval' | 'access' | 'review' | 'change_request' | 'goal' | 'task_ready';
 
 export interface NeedsYouItem {
-  /** Stable across reads, prefixed by its store: `ask:`, `review:`, `cr:`, `call:`, `goal:`. */
+  /** Stable across reads, prefixed by its store: `ask:`, `review:`, `cr:`, `call:`, `goal:`, `task:`. */
   id: string;
   kind: NeedsYouKind;
   title: string;
@@ -52,7 +55,7 @@ export interface NeedsYouResponse {
   /** Open items per Bot slug. Items with no Bot are not counted here. */
   by_bot: Record<string, number>;
   /** Stores that failed to read: their items are missing, so the list is partial. Absent or empty: complete. */
-  failed_sources?: Array<'asks' | 'review' | 'goals'>;
+  failed_sources?: Array<'asks' | 'review' | 'goals' | 'tasks'>;
 }
 
 /** `bot`: keep one Bot's items (its slug). `tz`: the caller's IANA time zone, where "today" starts for `resolved_today`. */

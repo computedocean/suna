@@ -2,7 +2,7 @@ import type { BotRun } from '@kortix/sdk';
 import { describe, expect, test } from 'bun:test';
 
 import { withTasks } from './bot-conversation-items';
-import { shownSteps, stepProgress, workingSubagents } from './bot-task-steps';
+import { foldSteps, shownSteps, stepProgress, workingSubagents, type ShownStep } from './bot-task-steps';
 
 const run = (session: string, extra: Partial<BotRun> = {}): BotRun => ({
   run_id: `run-${session}`,
@@ -53,5 +53,27 @@ describe('task steps', () => {
     expect(workingSubagents(runs[0]!, runs)).toBe(1);
     const task = withTasks([], runs, 'chat').find((item) => item.kind === 'task' && item.run.session_id === 'a');
     expect(task && task.kind === 'task' ? task.subagents : undefined).toBe(1);
+  });
+});
+
+describe('earlier steps fold', () => {
+  const step = (title: string, state: ShownStep['state']): ShownStep => ({ title, state });
+
+  test('the finished steps before the one in progress fold', () => {
+    const { earlier, rest } = foldSteps([step('a', 'done'), step('b', 'done'), step('c', 'done'), step('d', 'now'), step('e', 'todo')]);
+    expect(earlier.map((s) => s.title)).toEqual(['a', 'b', 'c']);
+    expect(rest.map((s) => s.title)).toEqual(['d', 'e']);
+  });
+
+  test('a finished plan keeps its last step in view', () => {
+    const { earlier, rest } = foldSteps([step('a', 'done'), step('b', 'done'), step('c', 'done'), step('d', 'done')]);
+    expect(earlier.map((s) => s.title)).toEqual(['a', 'b', 'c']);
+    expect(rest.map((s) => s.title)).toEqual(['d']);
+  });
+
+  test('one finished step does not fold, and nothing folds before the first step', () => {
+    expect(foldSteps([step('a', 'done'), step('b', 'now')]).earlier).toEqual([]);
+    expect(foldSteps([step('a', 'now'), step('b', 'todo')]).earlier).toEqual([]);
+    expect(foldSteps([]).rest).toEqual([]);
   });
 });

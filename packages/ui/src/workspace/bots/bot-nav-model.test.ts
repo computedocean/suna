@@ -1,13 +1,15 @@
-import type { Bot, BotRun, NeedsYouItem } from '@kortix/sdk';
+import type { Bot, BotRun } from '@kortix/sdk';
 import { describe, expect, test } from 'bun:test';
 
 import {
-  botNeedsYouCount,
+  botIdForAgentChat,
+  botRowSignal,
+  chatSidebarLayout,
+  tasksNavCount,
   botRowPreview,
   botsInTab,
   botsTabOf,
   elapsedMinutes,
-  groupNeedsYou,
   groupRunsByBot,
   groupRunsOfBots,
   needsYouPath,
@@ -16,25 +18,10 @@ import {
   runsOfBot,
   sidebarBotRows,
   sidebarListsBots,
-  sortNeedsYou,
 } from './bot-nav-model';
 
 const bot = (bot_id: string, extra: Partial<Bot> = {}) =>
   ({ bot_id, name: bot_id, description: '', open_inbox_count: 0, ...extra }) as Bot;
-
-const item = (id: string, extra: Partial<NeedsYouItem> = {}): NeedsYouItem => ({
-  id,
-  kind: 'question',
-  title: `Item ${id}`,
-  detail: null,
-  agent_name: 'helper',
-  bot_id: 'helper',
-  session_id: 'ses_1',
-  created_at: '2026-12-09T10:00:00.000Z',
-  resolved_at: null,
-  href: '/sessions/ses_1',
-  ...extra,
-});
 
 const run = (session: string, extra: Partial<BotRun> = {}): BotRun => ({
   run_id: `run-${session}`,
@@ -87,52 +74,15 @@ describe('Bot row', () => {
     expect(botRowPreview(bot('a', { description: ' Writes notes ', last_message: null }), you)).toBe('Writes notes');
     expect(botRowPreview(bot('a'), you)).toBeNull();
   });
-
-  test('the v1 needs-you count wins over the v0 inbox count', () => {
-    expect(botNeedsYouCount(bot('a', { needs_you_count: 2, open_inbox_count: 5 }))).toBe(2);
-    expect(botNeedsYouCount(bot('a', { open_inbox_count: 5 }))).toBe(5);
-  });
-
-  test('the feed by_bot, once it has answered, wins over the Bot list count', () => {
-    expect(botNeedsYouCount(bot('a', { needs_you_count: 2 }), { a: 4 })).toBe(4);
-    expect(botNeedsYouCount(bot('a', { needs_you_count: 2 }), { b: 1 })).toBe(0);
-    expect(botNeedsYouCount(bot('a', { needs_you_count: 2 }), undefined)).toBe(2);
-  });
 });
 
 describe('Needs you', () => {
-  test('groups by kind in the fixed order and drops empty kinds', () => {
-    const groups = groupNeedsYou([
-      item('1', { kind: 'review' }),
-      item('2', { kind: 'question' }),
-      item('3', { kind: 'review' }),
-      item('4', { kind: 'goal' }),
-    ]);
-    expect(groups.map((g) => [g.kind, g.items.map((i) => i.id)])).toEqual([
-      ['question', ['2']],
-      ['review', ['1', '3']],
-      ['goal', ['4']],
-    ]);
-  });
-
   test('the path goes under the workspace base, and nothing leaves the app', () => {
     const base = '/workspaces/ws_1';
     expect(needsYouPath(base, '/review?item=r1')).toBe('/workspaces/ws_1/review?item=r1');
     expect(needsYouPath(base, '/workspaces/ws_1/sessions/s')).toBe('/workspaces/ws_1/sessions/s');
     expect(needsYouPath(base, 'https://example.com')).toBeNull();
     expect(needsYouPath(base, '//example.com/x')).toBeNull();
-  });
-});
-
-describe('Needs you list', () => {
-  test('one list in kind order, newest first inside a kind', () => {
-    const list = [
-      item('r1', { kind: 'review' }),
-      item('q1', { kind: 'question' }),
-      item('p1', { kind: 'permission' }),
-      item('q2', { kind: 'question' }),
-    ];
-    expect(sortNeedsYou(list).map((i) => i.id)).toEqual(['q1', 'q2', 'p1', 'r1']);
   });
 });
 
@@ -220,5 +170,52 @@ describe('ownBotCount', () => {
     expect(ownBotCount(bots, 'user-1')).toBe(1);
     expect(ownBotCount(bots, 'user-2')).toBe(1);
     expect(ownBotCount(bots, undefined)).toBe(0);
+  });
+});
+
+describe('sidebar layout by kortix_bot', () => {
+  test('chat layout: only with chat on and kortix_bot off', () => {
+    expect(chatSidebarLayout({ chat: true, kortixBot: false })).toBe(true);
+    expect(chatSidebarLayout({ chat: true, kortixBot: true })).toBe(false);
+    expect(chatSidebarLayout({ chat: false, kortixBot: false })).toBe(false);
+    expect(chatSidebarLayout({ chat: false, kortixBot: true })).toBe(false);
+  });
+});
+
+describe('tasksNavCount', () => {
+  test('needs you plus ready for review; working and scheduled do not count', () => {
+    expect(tasksNavCount({ needs_you: 2, ready: 3 })).toBe(5);
+    expect(tasksNavCount({ needs_you: 0, ready: 0, working: 4, scheduled: 1 } as never)).toBe(0);
+  });
+
+  test('no answer yet is 0', () => {
+    expect(tasksNavCount(undefined)).toBe(0);
+    expect(tasksNavCount(null)).toBe(0);
+  });
+});
+
+describe('botRowSignal', () => {
+  test('unread wins over working; a needs-you count is never a signal', () => {
+    expect(botRowSignal(bot('a', { unread: true, working_count: 2, needs_you_count: 4 } as Partial<Bot>))).toBe('unread');
+    expect(botRowSignal(bot('a', { working_count: 1, needs_you_count: 4 } as Partial<Bot>))).toBe('working');
+    expect(botRowSignal(bot('a', { status: 'working' } as Partial<Bot>))).toBe('working');
+    expect(botRowSignal(bot('a', { needs_you_count: 4, open_inbox_count: 3 } as Partial<Bot>))).toBeNull();
+  });
+
+  test('an archived Bot shows nothing', () => {
+    expect(botRowSignal(bot('a', { unread: true, archived_at: '2026-12-01T00:00:00.000Z' } as Partial<Bot>))).toBeNull();
+  });
+});
+
+describe('botIdForAgentChat', () => {
+  test('/chat opens My Kortix; the legacy name maps to the current one', () => {
+    expect(botIdForAgentChat()).toBe('mykortix');
+    expect(botIdForAgentChat(null)).toBe('mykortix');
+    expect(botIdForAgentChat('meta')).toBe('mykortix');
+  });
+
+  test('/dm/<agent> opens that agent\'s Bot; a blank name opens nothing', () => {
+    expect(botIdForAgentChat('ledger')).toBe('ledger');
+    expect(botIdForAgentChat('  ')).toBeNull();
   });
 });

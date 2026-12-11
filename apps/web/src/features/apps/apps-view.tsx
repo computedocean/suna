@@ -505,11 +505,6 @@ export function AppCard({
           >
             {captionText}
           </button>
-          {select.note ? (
-            <Badge variant="muted">
-              {select.note}
-            </Badge>
-          ) : null}
           <Switch
             checked={select.checked}
             disabled={select.disabled}
@@ -518,6 +513,8 @@ export function AppCard({
           />
         </div>
       ) : null}
+      {/* Its own line under the caption: beside it, the note squeezed the name out of a narrow card. */}
+      {select?.note ? <p className="text-muted-foreground mt-1 truncate text-xs">{select.note}</p> : null}
     </li>
   );
 }

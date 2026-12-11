@@ -153,7 +153,8 @@ export function SettingRow({
       )}
     >
       <SettingLabel label={label} help={help} />
-      <div className="w-full shrink-0 sm:w-52">{children}</div>
+      {/* The control sits at the row's right edge. */}
+      <div className="flex w-full shrink-0 sm:w-52 sm:justify-end">{children}</div>
     </div>
   );
 }

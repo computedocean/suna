@@ -108,6 +108,7 @@ import { botSessionCreateMarks, withoutBotContextKeys } from './bots/keys';
 import { botChildRuntimeContext, botSessionRuntimeContext } from './bots/context';
 import { recordBotChatRun, recordBotChildRun } from './bots/runs';
 import { AGENT_CHAT_NOTE_CONTEXT_KEY } from '@kortix/api-contract';
+import { SUBAGENT_NOTIFY_PARENT_KEY } from '@kortix/api-contract/runtime-relay';
 import { agentChatChildContext, agentChatSessionContext } from './agent-bots/session-hooks';
 import { recordAgentChatChildRun, recordAgentChatSessionRun } from './agent-bots/runs';
 import { resolveMyKortixSandbox } from './my-kortix-agent';
@@ -2080,6 +2081,8 @@ export async function createProjectSession(rawInput: {
   analyticsSource?: AnalyticsSource;
   /** `CreateSessionCommand.botChatId`: set only by `ensureBotChat`. Never read from a request body. */
   botChatId?: string | null;
+  /** `CreateSessionCommand.botTaskId`: set only by `createAgentChatTask`. Never read from a request body. */
+  botTaskId?: string | null;
 }): Promise<{
   row?: ProjectSessionRow;
   error?: SessionCreateError;
@@ -2473,7 +2476,14 @@ export async function createProjectSession(rawInput: {
   if (sessionRow.parentSessionId && input.callerSessionId && sessionRow.parentSessionId === input.callerSessionId) {
     await recordBotChildRun({ sessionId, parentSessionId: sessionRow.parentSessionId, title: titleSourceForCreate(body) ?? null });
     // v1: a child of a Bot chat session or of one of its child runs (agent-bots/runs.ts). Nothing while `kortix_bot` is off.
-    await recordAgentChatChildRun({ projectMetadata: project.metadata, sessionId, parentSessionId: sessionRow.parentSessionId, brief: titleSourceForCreate(body) ?? null });
+    await recordAgentChatChildRun({
+      projectMetadata: project.metadata,
+      sessionId,
+      parentSessionId: sessionRow.parentSessionId,
+      brief: titleSourceForCreate(body) ?? null,
+      notifyParent: (sessionRow.metadata as Record<string, unknown> | null)?.[SUBAGENT_NOTIFY_PARENT_KEY] === true,
+      botTaskId: input.botTaskId ?? null,
+    });
   }
   // A v1 Bot chat session (`ensureAgentChat` only): its `chat` run is recorded before the box boots.
   if (agentChatSession) {

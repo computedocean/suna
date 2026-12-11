@@ -2199,6 +2199,13 @@
       "when": 1797008126968,
       "tag": "20261211165526_tunnel_setup_token_last_used",
       "breakpoints": true
+    },
+    {
+      "idx": 314,
+      "version": "7",
+      "when": 1797010374851,
+      "tag": "20261211173255_agent_chat_messages",
+      "breakpoints": true
     }
   ]
 }

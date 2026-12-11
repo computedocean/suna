@@ -1,7 +1,7 @@
 'use client';
 
-import { useBots, useFeatureFlag, useNeedsYou } from '@kortix/sdk/react';
-import { CirclesThreePlusIcon, DotsThreeIcon, MagnifyingGlassIcon, PushPinSlashIcon, RobotIcon } from '@phosphor-icons/react';
+import { useBots, useFeatureFlag } from '@kortix/sdk/react';
+import { CirclesThreePlusIcon, DotsThreeIcon, ListChecksIcon, MagnifyingGlassIcon, PushPinSlashIcon, RobotIcon } from '@phosphor-icons/react';
 import { useState, type MouseEvent, type ReactNode } from 'react';
 
 import { useTranslations } from '../../i18n';
@@ -18,7 +18,10 @@ import { Popover, PopoverContent, PopoverTrigger } from '../../primitives/popove
 import { SidebarMenu, useSidebar } from '../../primitives/sidebar';
 import { UiLink as Link, useUiPathname } from '../../providers/ui-provider';
 import { botIdFromPath } from '../bots/bot-sidebar-list';
-import { BotMarkTile, BotNeedsYouBadge } from '../bots/bot-status';
+import { BotMarkTile } from '../bots/bot-status';
+import { chatSidebarLayout } from '../bots/bot-nav-model';
+import { CountBadge } from '../../primitives/count-badge';
+import { useTasksHref, useTasksNavCount } from './footer/project-tasks-nav';
 import { ProjectNavItems } from './project-nav-items';
 import { isRailPanelPage, type RailPanelPage } from './rail-page-panel';
 import { PinnedRailItem, useRailPins, type PinnablePage } from './rail-pins';
@@ -37,9 +40,10 @@ export const RAIL_HINT_OFFSET = 10;
  * window's left edge beside the sidebar panel, on screen whether the panel is
  * open or not.
  *
- * Top: Home (the panel's sessions), Bots (`kortix_bot`: an orange corner dot
- * while any Bot waits on the viewer, the count in its hint; on a Bot's page
- * that Bot's mark sits right under it), Search (the command palette), Spaces
+ * Top: Home (the panel's sessions), Tasks (`kortix_bot`: an orange corner dot
+ * while a task needs the viewer or is ready for review, the count in its
+ * hint), Bots (`kortix_bot`, no dot; on a Bot's page that Bot's mark sits
+ * right under it), Search (the command palette), Spaces
  * (`session_groups`), the pages pinned from More (each More row has a pin;
  * kept per workspace in this browser; right-click or double-click one to hide
  * it), then More (a menu of every other page: Review, Drive, Apps,
@@ -78,7 +82,6 @@ export function ProjectRail({
   const t = useTranslations('sidebar');
   const tRail = useTranslations('sidebar.iconRail');
   const tGroups = useTranslations('sidebar.sessionGroups');
-  const tBot = useTranslations('botPage');
   const { state, toggleSidebar, peekEnter, peekLeave } = useSidebar();
   const pathname = useUiPathname();
   const collapsed = state === 'collapsed';
@@ -107,14 +110,13 @@ export function ProjectRail({
       (!!botTemplatesHref && pathname === botTemplatesHref));
   // The Bots page's cache entry (archived included): the rail adds no request of its own.
   const bots = useBots(botHref ? projectId : null, { archived: true });
-  // The same number as the Needs you heading: every open item of the polled feed.
-  const needsYou = useNeedsYou(botHref ? projectId : null).data?.items.length ?? 0;
   // On `/bot/<botId>` the open Bot gets its own rail item under Bots, until the route leaves it.
   const openBotId = botIdFromPath(projectId, pathname);
   const openBot = openBotId ? (bots.data ?? []).find((bot) => bot.bot_id === openBotId) : undefined;
   const openBotHref = openBot ? (uiRoutes().bots?.(projectId, openBot.bot_id) ?? null) : null;
   // `chat` on: Review is the first row of the panel's Spaces list, so More leaves it out.
-  const chat = useFeatureFlag(projectId, 'chat').enabled;
+  // With Bots on, `chat` no longer changes the sidebar (`chatSidebarLayout`).
+  const chat = chatSidebarLayout({ chat: useFeatureFlag(projectId, 'chat').enabled === true, kortixBot: botOn === true });
 
   const access = useCapabilityAccess(projectId);
   const customizeHref =
@@ -176,29 +178,12 @@ export function ProjectRail({
       >
         <Home />
       </RailButton>
+      {/* Bots on: Tasks above Bots. Tasks carries the dot while a task waits on the person;
+          Bots carries none (a Bot row shows only unread or working, in the panel). */}
+      <RailTasksButton projectId={projectId} />
       {botHref ? (
-        <RailButton
-          label={
-            needsYou > 0 ? (
-              <span className="flex items-center gap-1.5">
-                {tRail('bot')}
-                <BotNeedsYouBadge count={needsYou} />
-              </span>
-            ) : (
-              tRail('bot')
-            )
-          }
-          ariaLabel={needsYou > 0 ? tBot('rail.needsYou', { count: needsYou }) : tRail('bot')}
-          href={botHref}
-          current={onBot}
-          {...hoverShows('bots')}
-        >
+        <RailButton label={tRail('bot')} href={botHref} current={onBot} {...hoverShows('bots')}>
           <RobotIcon />
-          {needsYou > 0 ? (
-            // A 6px dot on the button's top-right corner, cut out of the rail by a 2px ring
-            // in the rail's own background (`bg-background`), so it reads on hover and current fills too.
-            <span aria-hidden className="bg-kortix-orange ring-background absolute top-1 right-1 size-1.5 rounded-full ring-2" />
-          ) : null}
         </RailButton>
       ) : null}
       {openBot && openBotHref ? (
@@ -261,7 +246,14 @@ export function ProjectRail({
             No counts here. */}
         <PopoverContent side="right" align="start" className="w-56 p-1" onClick={() => setMoreOpen(false)}>
           <SidebarMenu>
-            <ProjectNavItems projectId={projectId} review={!chat} bots={false} customize={false} pin={railPins} counts={false} />
+            <ProjectNavItems
+              projectId={projectId}
+              review={!chat}
+              bots={false}
+              customize={false}
+              pin={railPins}
+              counts={false}
+            />
           </SidebarMenu>
         </PopoverContent>
       </Popover>
@@ -366,5 +358,45 @@ export function RailButton({
         </Button>
       )}
     </Hint>
+  );
+}
+
+/**
+ * The rail's Tasks button (`kortix_bot`): the caller's Bot tasks, with a 6px
+ * corner dot while any of them needs the person or is ready for review
+ * (`tasksNavCount`); the count is in its name. Shared by the icon rail and
+ * the agent rail. Nothing while the flag is off.
+ */
+export function RailTasksButton({ projectId }: { projectId: string }) {
+  const t = useTranslations('sidebar');
+  const pathname = useUiPathname();
+  const href = useTasksHref(projectId);
+  const count = useTasksNavCount(projectId, !!href);
+  if (!href) return null;
+  const path = href.split('?')[0]!;
+  const current = !!pathname && (pathname === path || pathname.startsWith(`${path}/`));
+  return (
+    <RailButton
+      label={
+        count > 0 ? (
+          <span className="flex items-center gap-1.5">
+            {t('tasks')}
+            <CountBadge count={count} tone="waiting" />
+          </span>
+        ) : (
+          t('tasks')
+        )
+      }
+      ariaLabel={count > 0 ? t('tasksCount', { count }) : t('tasks')}
+      href={href}
+      current={current}
+    >
+      <ListChecksIcon />
+      {count > 0 ? (
+        // A 6px dot on the button's top-right corner, cut out of the rail by a 2px ring
+        // in the rail's own background, so it reads on hover and current fills too.
+        <span aria-hidden className="bg-kortix-orange ring-background absolute top-1 right-1 size-1.5 rounded-full ring-2" />
+      ) : null}
+    </RailButton>
   );
 }

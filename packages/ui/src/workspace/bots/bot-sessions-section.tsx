@@ -1,23 +1,15 @@
 'use client';
 
-import type { Bot, BotRun } from '@kortix/sdk';
-import { useAllBotRuns } from '@kortix/sdk/react';
-import { useEffect, useId, useState } from 'react';
+import type { BotRun } from '@kortix/sdk';
+import { useEffect, useState } from 'react';
 
 import { useTranslations } from '../../i18n';
 import { uiRoutes } from '../../lib/routes';
 import { cn } from '../../lib/utils';
-import { Button } from '../../primitives/button';
-import { CountBadge } from '../../primitives/count-badge';
 import { StatusDot } from '../../primitives/status';
-import { useOptionalSidebar } from '../../primitives/sidebar';
 import { UiLink as Link } from '../../providers/ui-provider';
-import { elapsedMinutes, groupRunsOfBots, runProgress } from './bot-nav-model';
-import { BOT_NAV_LIST, BOT_NAV_ROW, BotColumnHeading, BotSectionPending } from './bot-needs-you-section';
-import { BotMarkTile } from './bot-status';
-
-/** A group shows this many sessions before "Show all". */
-const GROUP_ROWS = 5;
+import { elapsedMinutes, runProgress } from './bot-nav-model';
+import { BOT_NAV_ROW } from './bot-needs-you-section';
 
 /** The clock a running session's "Working · 3m" reads: ticks every 30 s, and only while `live`. */
 export function useMinuteClock(live: boolean): number {
@@ -89,98 +81,5 @@ export function BotRunRow({
         </span>
       </Link>
     </li>
-  );
-}
-
-/** One Bot's sessions under its mark, name and count; past five rows the rest fold behind "Show all". */
-function BotRunGroupBlock({
-  projectId,
-  bot,
-  runs,
-  now,
-  onNavigate,
-}: {
-  projectId: string;
-  bot: Bot;
-  runs: BotRun[];
-  now: number;
-  onNavigate: () => void;
-}) {
-  const t = useTranslations('bots.nav');
-  const [expanded, setExpanded] = useState(false);
-  const shown = expanded ? runs : runs.slice(0, GROUP_ROWS);
-  return (
-    <div className="flex flex-col">
-      <p className="text-muted-foreground flex h-7 min-w-0 items-center gap-1.5 px-2 text-xs">
-        <BotMarkTile bot={bot} tile={18} />
-        <span className="truncate">{bot.name}</span>
-        <CountBadge count={runs.length} />
-      </p>
-      <ul className={BOT_NAV_LIST}>
-        {shown.map((run) => (
-          <BotRunRow key={run.run_id} projectId={projectId} run={run} now={now} onNavigate={onNavigate} />
-        ))}
-      </ul>
-      {runs.length > GROUP_ROWS ? (
-        <Button
-          variant="ghost"
-          aria-expanded={expanded}
-          onClick={() => setExpanded((open) => !open)}
-          className="text-muted-foreground hover:text-foreground w-fit"
-        >
-          {expanded ? t('showLess') : t('showAll', { count: runs.length })}
-        </Button>
-      ) : null}
-    </div>
-  );
-}
-
-/**
- * The Bots column's "Sessions": the working sessions of the caller's Bot
- * chats, grouped by Bot (the Bot that moved last on top). Each row opens the
- * normal session page. While the read loads, or after a failed first read,
- * the heading stays over the spinner or a retry. Hidden while there is none.
- */
-export function BotSessionsSection({ projectId, bots }: { projectId: string; bots: readonly Bot[] }) {
-  const t = useTranslations('bots.nav');
-  const headingId = useId();
-  const sidebar = useOptionalSidebar();
-  const runs = useAllBotRuns(projectId);
-  const list = runs.data ?? [];
-  const now = useMinuteClock(list.some((run) => run.status === 'running'));
-  if (!runs.data && (runs.isLoading || runs.isError)) {
-    return (
-      <section aria-labelledby={headingId} className="flex flex-col">
-        <BotColumnHeading id={headingId} label={t('sessions')} />
-        <BotSectionPending failed={runs.isError} onRetry={() => void runs.refetch()} />
-      </section>
-    );
-  }
-  // Only the Bots the list holds: a disabled agent's sessions never show under a raw slug.
-  const groups = groupRunsOfBots(list, bots);
-  if (groups.length === 0) return null;
-  const botsById = new Map(bots.map((bot) => [bot.bot_id, bot]));
-  const close = () => {
-    if (sidebar?.isMobile) sidebar.setOpenMobile(false);
-  };
-  return (
-    <section aria-labelledby={headingId} className="flex flex-col">
-      <BotColumnHeading id={headingId} label={t('sessions')} />
-      <div className="flex flex-col gap-1">
-        {groups.map((group) => {
-          const bot = botsById.get(group.botId);
-          return bot ? (
-            <BotRunGroupBlock
-              key={group.botId}
-              projectId={projectId}
-              bot={bot}
-              runs={group.runs}
-              now={now}
-              onNavigate={close}
-            />
-          ) : null;
-        })}
-      </div>
-    </section>
   );
 }

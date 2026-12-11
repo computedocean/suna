@@ -64,6 +64,11 @@ export interface SessionPushEvent {
   triggerWatcherIds?: readonly string[];
   /** Tell exactly these users instead of the computed set. Muted users are still removed. */
   recipients?: readonly string[];
+  /**
+   * A `completion` body in place of the generic line: the first line of a report a person
+   * asked for (a Bot task ready for review, a Bot chat turn a reminder fired).
+   */
+  body?: string | null;
 }
 
 export type SessionPushOutcome = {
@@ -74,7 +79,7 @@ export type SessionPushOutcome = {
 /** Who the event is for beyond the session itself (projects/lib/notification-recipients.ts). */
 export type SessionEventContext = Pick<
   SessionPushEvent,
-  'prompterUserId' | 'originClass' | 'isChild' | 'triggerWatcherIds'
+  'prompterUserId' | 'originClass' | 'isChild' | 'triggerWatcherIds' | 'body'
 >;
 
 export interface NotifySessionEventOptions {
@@ -170,6 +175,11 @@ function bodyOf(event: SessionPushEvent): string {
   return '';
 }
 
+/** A completion's report line, for the inbox row and the push body; `''` for every other event. */
+export function pushBodyOf(event: Pick<SessionPushEvent, 'type' | 'body'>): string {
+  return event.type === 'completion' && event.body?.trim() ? clip(event.body, INBOX_BODY_MAX_CHARS) : '';
+}
+
 /**
  * The Yes/No buttons of a question push: one single-choice question with
  * exactly two options, one that reads as yes and one as no (the rule a Slack
@@ -224,18 +234,20 @@ export function createSessionNotifier(deps: SessionNotifierDeps) {
       const prompter = event.prompterUserId;
       const [actorUserId = null] = prompter ? await deps.personsAmong(session.accountId, [prompter]) : [];
       const answerButtons = answerButtonsOf(event);
+      const reportLine = pushBodyOf(event);
       await deps.deliver({
         kind: KIND[event.type],
         accountId: session.accountId,
         projectId: session.projectId,
         sessionId: session.sessionId,
         title: sessionTitleOf(session.metadata) ?? '',
-        body: bodyOf(event),
+        body: reportLine || bodyOf(event),
         actorUserId,
         dedupeKey: dedupeKeyOf(event),
         recipients,
         pushAllowed: audience.pushAllowed,
         ...(answerButtons ? { answerButtons } : {}),
+        ...(reportLine ? { pushBody: reportLine } : {}),
       });
       return { reason: 'delivered', recipients };
     } catch (err) {

@@ -10,7 +10,8 @@
  *
  * Stores (stores.ts): open and resolved session asks, Review items (native
  * items, change requests, connector calls held for approval), and goals that
- * wait on their creator.
+ * wait on their creator. tasks-store.ts: the caller's Bot tasks that are ready
+ * for review (`task_ready`), and the ones they marked done today.
  */
 import type { NeedsYouResponse, NeedsYouSource } from '@kortix/api-contract';
 import { type Actor, actorForUser } from '../../../iam/actor';
@@ -29,6 +30,7 @@ import {
   readResolvedGoals,
   readResolvedReview,
 } from './stores';
+import { readOpenTasks, readResolvedTasks } from './tasks-store';
 
 export type { NeedsYouCaller } from './stores';
 
@@ -95,17 +97,19 @@ export async function listNeedsYou(input: {
   const id = project.projectId;
   const none = async (): Promise<SourceItem[]> => [];
   const failed: NeedsYouSource[] = [];
-  const [{ roster, usable }, openAsks, openReview, openGoals, doneAsks, doneReview, doneGoals] = await Promise.all([
+  const [{ roster, usable }, openAsks, openReview, openGoals, openTasks, doneAsks, doneReview, doneGoals, doneTasks] = await Promise.all([
     rosterAndUsable(project, caller.userId, caller.actor),
     isolated('asks', 'asks', failed, id, () => readOpenAsks(caller)),
     isolated('review', 'review', failed, id, () => readOpenReview(caller)),
     isolated('goals', 'goals', failed, id, () => readOpenGoals(caller)),
+    isolated('tasks', 'tasks', failed, id, () => readOpenTasks(project, caller)),
     input.openOnly ? none() : isolated('asks_resolved', 'asks', failed, id, () => readResolvedAsks(caller, dayStart)),
     input.openOnly ? none() : isolated('review_resolved', 'review', failed, id, () => readResolvedReview(caller, dayStart)),
     input.openOnly ? none() : isolated('goals_resolved', 'goals', failed, id, () => readResolvedGoals(caller, dayStart)),
+    input.openOnly ? none() : isolated('tasks_resolved', 'tasks', failed, id, () => readResolvedTasks(project, caller, dayStart)),
   ]);
-  const open = [...openAsks, ...openReview, ...openGoals];
-  const resolved = [...doneAsks, ...doneReview, ...doneGoals];
+  const open = [...openAsks, ...openReview, ...openGoals, ...openTasks];
+  const resolved = [...doneAsks, ...doneReview, ...doneGoals, ...doneTasks];
   let chains: Awaited<ReturnType<typeof loadSessionChains>> = [];
   try {
     chains = await loadSessionChains(id, sessionIdsOf(open, resolved), caller.userId);

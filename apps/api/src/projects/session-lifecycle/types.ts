@@ -173,6 +173,12 @@ export interface CreateSessionCommand {
    * caller's `bot_id` and `source: bot` without it (`botSessionCreateMarks`).
    */
   botChatId?: string | null;
+  /**
+   * The Bot task (`agent_chat_tasks.task_id`) this create starts the session of. Set only by
+   * `createAgentChatTask`, never from a request body: the child run it records is linked to that
+   * task instead of making a Bot-started task.
+   */
+  botTaskId?: string | null;
 }
 
 export interface QueuedCreateSessionPayload {
@@ -195,6 +201,8 @@ export interface QueuedCreateSessionPayload {
   analyticsSource?: AnalyticsSource;
   /** `CreateSessionCommand.botChatId`, so a reclaimed Bot chat create stays a Bot chat. */
   botChatId?: string | null;
+  /** `CreateSessionCommand.botTaskId`, so a queued task create still links its task. */
+  botTaskId?: string | null;
 }
 
 export interface ContinueSessionCommand {

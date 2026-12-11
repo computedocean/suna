@@ -111,3 +111,12 @@ describe('a channel health alert', () => {
     expect(pushBodyFor('channel_recovered', '')).toBe('This channel works again.');
   });
 });
+
+describe('a completion with a report line', () => {
+  test('the push says the line; without one it keeps the generic line', () => {
+    const base = { notificationId: 'n2', kind: 'turn_done' as const, title: 'Total the invoices', body: '', projectId: PROJECT, sessionId: SESSION, triggerSlug: null };
+    expect(buildPushContent({ ...base, pushBody: 'The total is 1,200.' }).body).toBe('The total is 1,200.');
+    expect(buildPushContent({ ...base, pushBody: '  ' }).body).toBe('Session complete. Tap to see the result.');
+    expect(buildPushContent(base).body).toBe('Session complete. Tap to see the result.');
+  });
+});

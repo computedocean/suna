@@ -1,7 +1,6 @@
 'use client';
 
 import type { Bot } from '@kortix/sdk';
-import { useNeedsYou } from '@kortix/sdk/react';
 import type { CSSProperties } from 'react';
 
 import { useTranslations } from '../../i18n';
@@ -12,10 +11,9 @@ import {
   type AgentMarkSize,
 } from '../../internal/components/agent-mark';
 import { cn } from '../../lib/utils';
-import { CountBadge } from '../../primitives/count-badge';
 import { KortixLogo } from '../../primitives/kortix-logo';
-import { STATUS_BG, STATUS_DOT, StatusDot } from '../../primitives/status';
-import { botNeedsYouCount, botRowPreview, isMyKortixBot } from './bot-nav-model';
+import { STATUS_DOT, StatusDot } from '../../primitives/status';
+import { botRowPreview, botRowSignal, isMyKortixBot } from './bot-nav-model';
 
 /**
  * A Bot's face: the pixel mark seeded by its `bot_id`, so a rename keeps the
@@ -135,23 +133,6 @@ export function useBotRowPreview(bot: Pick<Bot, 'description'> & { last_message?
 }
 
 /**
- * How many items wait on the viewer: a `CountBadge` in the waiting hue. The
- * waiting hue is orange everywhere on the Bot surface (the status dot's
- * `STATUS_DOT.warning`), so the badge takes the matching orange tint.
- */
-export function BotNeedsYouBadge({ count, className }: { count: number; className?: string }) {
-  const t = useTranslations('botPage');
-  return (
-    <CountBadge
-      count={count}
-      tone="waiting"
-      aria-label={t('needsYouCount', { count })}
-      className={cn(STATUS_BG.warning, className)}
-    />
-  );
-}
-
-/**
  * A Bot's live state as a dot: green while a run works, orange while an item
  * waits for a person. Idle and archived draw nothing: a resting state is not
  * news, and the archived group already says so.
@@ -176,27 +157,23 @@ export function BotStatusDot({ status, className }: { status: Bot['status']; cla
 }
 
 /**
- * The trailing lane of a Bot row: the count of items that wait on the viewer,
- * else an unread dot (filled) when the Bot wrote since the viewer last read
- * the chat, else the working ring (hollow) while one of its sessions works,
- * else nothing. Dot and ring differ in shape, not only in hue. The count is
- * the Needs-you feed's `by_bot`, the source of every Needs-you number; the
- * Bot list's count stands in only until the feed answers.
+ * The trailing lane of a Bot row: an unread dot (filled) when the Bot wrote
+ * since the viewer last read the chat, else the working ring (hollow) while
+ * one of its tasks works, else nothing (`botRowSignal`). Dot and ring differ
+ * in shape, not only in hue. Never a count: the sidebar's Tasks row counts
+ * task work, and Review counts the workspace inbox.
  */
-export function BotRowState({ projectId, bot }: { projectId: string; bot: Bot }) {
+export function BotRowState({ bot }: { projectId?: string; bot: Bot }) {
   const t = useTranslations('bots.nav');
-  const byBot = useNeedsYou(projectId).data?.by_bot;
-  if (bot.archived_at) return null;
-  const needsYou = botNeedsYouCount(bot, byBot);
-  if (needsYou > 0) return <BotNeedsYouBadge count={needsYou} />;
-  if (bot.unread) {
+  const signal = botRowSignal(bot);
+  if (signal === 'unread') {
     return (
       <span role="img" aria-label={t('unread')} className="flex items-center">
         <span className={cn('size-1.5 rounded-full', STATUS_DOT.info)} />
       </span>
     );
   }
-  if ((bot.working_count ?? 0) > 0 || bot.status === 'working') {
+  if (signal === 'working') {
     return (
       <span role="img" aria-label={t('working')} className="flex items-center">
         <StatusDot tone="success" hollow />

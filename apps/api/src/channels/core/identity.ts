@@ -253,7 +253,7 @@ export type ChatAccessRequestOutcome =
 const ACCESS_REQUEST_MESSAGE: Record<ChatPlatform, string> = {
   slack: 'Requested from Slack. Approve so they can run Kortix from Slack.',
   teams: 'Requested from Microsoft Teams. Approve so they can run Kortix from Teams.',
-  imessage: 'Requested from iMessage. Approve so they can text a Bot from iMessage.',
+  imessage: 'Requested from iMessage. Approve so they can text an agent from iMessage.',
 };
 
 /**

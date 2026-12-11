@@ -383,6 +383,11 @@ test('sidebar_rail off: every page is a row of the one sidebar', async () => {
   otherFlagsOn = true;
   await mountSidebar(1280);
   expect(document.querySelector('nav[aria-label="navigation"]')).toBeNull();
+  // With kortix_bot on, the pages below the agents fold under their More row: open it first.
+  const fold = [...document.querySelectorAll<HTMLButtonElement>('[data-slot="sidebar-inner"] button[aria-expanded="false"]')].find((button) =>
+    /more/i.test(button.textContent ?? ''),
+  );
+  if (fold) await act(async () => fold.click());
   const rows = linkedHrefs(document.querySelector('[data-slot="sidebar-inner"]'));
   for (const href of PAGE_HREFS) expect(rows).toContain(href);
   expect(rows).not.toContain(ARTIFACTS_HREF);

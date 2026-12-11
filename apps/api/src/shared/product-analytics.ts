@@ -66,7 +66,10 @@ export type ProductEvent =
   | 'session_restarted'
   /** A session's sandbox stopped. `reason`, `active_ms`. */
   | 'session_stopped'
-  /** A person sent a prompt, in the prompt POST or inside the session create (`at_create`). `model`, `attachment_count`, `source`. */
+  /**
+   * A person sent a prompt, in the prompt POST or inside the session create (`at_create`). `model`, `attachment_count`, `source`.
+   * The prompt POST and a Bot task create add `target`: session | bot_chat | bot_task.
+   */
   | 'prompt_sent'
   /** An agent turn ended. `status`: ok | error | aborted, `end_reason`, `duration_ms`. */
   | 'turn_completed'
@@ -114,6 +117,27 @@ export type ProductEvent =
   | 'artifact_usage_daily'
   /** A project feature flag was toggled. `key`, `enabled`. */
   | 'feature_flag_toggled'
+  // Bot tasks (flag `kortix_bot`, projects/lib/agent-bots/tasks.ts). Ids and kinds only: never a title, a step,
+  // reply text or a Bot slug. Every one carries `task_id` and `bot_kind`: my_kortix | custom.
+  /** A task was created. `origin`: person (quick add) | bot (a background child the Bot started from its chat). */
+  | 'bot_task_created'
+  /** A task's session was created and its first turn queued. `path`: new, `wait_ms` (task created → session created). */
+  | 'bot_task_started'
+  /** A task's run settled done: ready for review. `duration_ms` (started → ready), `steps_total`, `steps_completed`. */
+  | 'bot_task_ready'
+  /** A task's run settled failed. `duration_ms`. */
+  | 'bot_task_failed'
+  /** A person marked a task done. `from_status`, `created_to_done_ms`. */
+  | 'bot_task_done'
+  /** A person archived a task. `from_status`. */
+  | 'bot_task_archived'
+  /**
+   * A message joined a Bot chat's DM (projects/lib/agent-bots/messages.ts). Counts only: never its text or a file name.
+   * `author`: person | agent. `via`: person (a prompt) | cli (`kortix board post`) | auto (the turn-end post). `bot_kind`.
+   * A person's message goes through the person path; a post with a session token through the actor path (`actor`);
+   * the turn-end post counts for the person whose chat it is, as `bot_task_ready` does.
+   */
+  | 'bot_message_posted'
   /** A person joined a workspace someone else created. `via`: invite | auto_claim | direct_add | project_invite | access_request, `role`. */
   | 'member_joined'
   // Revenue

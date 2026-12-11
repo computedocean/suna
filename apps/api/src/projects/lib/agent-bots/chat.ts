@@ -35,12 +35,13 @@ import { sessionLogRestoreKeepsModelView } from '../../session-log-restore';
 import { BOT_SESSION_SOURCE } from '../bots/keys';
 import { decideBotChatRotation, type BotChatRotation } from '../bots/rotation';
 import type { ProjectRow } from '../serializers';
+import { moveActiveSessionReminders } from '../session-reminders';
 import { loadSessionRuntimeContext } from '../session-runtime-context';
 import { sessionIsTombstoned } from '../session-visibility';
 import { agentChatCreateKey } from './chat-key';
 import { agentChatPointerNote } from './chat-note';
 import { AGENT_CHAT_VERSION_CONTEXT_KEY } from './session-hooks';
-import { AgentBotPassthroughError } from './types';
+import { AgentBotPassthroughError, loggedError } from './types';
 
 type ChatRow = typeof agentChats.$inferSelect;
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -79,7 +80,7 @@ export function pointerRepairAction(statuses: readonly string[], marked: boolean
 }
 
 const warn = (what: string, chatId: string, sessionId: string | null) => (error: unknown) => {
-  logger.warn(`[agent-bots] ${what}`, { chat_id: chatId, session_id: sessionId, error: error instanceof Error ? error.message : String(error) });
+  logger.warn(`[agent-bots] ${what}`, { chat_id: chatId, session_id: sessionId, error: loggedError(error) });
 };
 
 /** The caller's chat row with agent `agentName`, created on first use. */
@@ -217,7 +218,7 @@ async function stampAgentChatVersion(sessionId: string, version: string): Promis
         WHERE ctx.context ->> ${AGENT_CHAT_VERSION_CONTEXT_KEY} IS NULL
     `);
   } catch (error) {
-    logger.warn('[agent-bots] chat version stamp not written', { session_id: sessionId, error: error instanceof Error ? error.message : String(error) });
+    logger.warn('[agent-bots] chat version stamp not written', { session_id: sessionId, error: loggedError(error) });
   }
 }
 
@@ -250,7 +251,7 @@ async function rotateAgentChat(
   });
   const sessionId = result.row?.sessionId ?? result.sessionId ?? null;
   if (result.error || !sessionId) {
-    throw new AgentBotPassthroughError(result.error?.status ?? 503, result.error?.body ?? { error: 'The Bot chat session was not created.' });
+    throw new AgentBotPassthroughError(result.error?.status ?? 503, result.error?.body ?? { error: 'The agent chat session was not created.' });
   }
   const now = new Date();
   const switched = db.transaction(async (tx) => {
@@ -265,6 +266,11 @@ async function rotateAgentChat(
         .update(agentChatRuns)
         .set({ status: decision.rotate && decision.reason === 'failed' ? 'failed' : 'done', finishedAt: now })
         .where(and(eq(agentChatRuns.sessionId, current), eq(agentChatRuns.status, 'running')));
+      // The chat's reminders follow it to the new session, with their schedule (`moveActiveSessionReminders`).
+      // In a savepoint: a failed move never rolls back the switch; the reminders then stay on the old session.
+      await tx
+        .transaction((savepoint) => moveActiveSessionReminders(project.projectId, current, sessionId, now, savepoint))
+        .catch(warn('reminders not moved at rotation', chat.chatId, sessionId));
     }
     // Session create recorded the run; written again in case that best-effort insert failed.
     await tx

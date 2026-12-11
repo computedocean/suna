@@ -941,8 +941,8 @@ const catalog = {
           "description": "Agents get phone numbers on Telnyx: they send texts, make calls and talk live, and people reach them by text or call. Work in progress."
         },
         "kortix_bot": {
-          "name": "Kortix Bot",
-          "description": "A Bot page under Home in the sidebar rail. Each person chats with a bot in private. The bot works in the background, asks when it needs you and brings back the result."
+          "name": "Agents",
+          "description": "An Agents page under Home in the sidebar rail. Each person chats with an agent in private. The agent works in the background, asks when it needs you and brings back the result."
         },
         "library": {
           "name": "Library",
@@ -1262,7 +1262,7 @@ const catalog = {
       "loadError": "Could not load this list",
       "searchGoals": "Search goals",
       "noMatches": "No matches",
-      "bot": "Bots"
+      "bot": "Agents"
     },
     "customize": "Customize",
     "sessions": "Sessions",
@@ -1559,8 +1559,12 @@ const catalog = {
         "apps": "Apps",
         "subagents": "Subagents",
         "people": "People"
-      }
-    }
+      },
+      "newSessionWith": "New session with {agent}"
+    },
+    "tasks": "Tasks",
+    "tasksCount": "Tasks, {count} waiting",
+    "botTemplates": "Agent templates"
   },
   "thread": {
     "connectors": "Connectors",
@@ -4085,7 +4089,7 @@ const catalog = {
       "text4f370db531ba": "Nucleus sampling. Leave it alone unless you are tuning the model.",
       "text4f50bda41e87": "Tree view",
       "text4f9f0dabcd26": "Safe",
-      "text4fb37eec9d1d": "Assigning this also grants",
+      "text4fb37eec9d1d": "Also gets:",
       "text4fb8319405f3": "Readable inside the sandbox",
       "text4fc52a3c4c55": "Duration",
       "text4fce550efde4": "Slack connected",
@@ -4949,7 +4953,7 @@ const catalog = {
       "text96ef9c0ac0c9": "Agents, skills, commands",
       "text96f0c06bbcb7": "Developer tools",
       "text96f2482de866": "Load more events",
-      "text96feb5be077d": "Members and groups granted this agent. They inherit its connectors and secrets as their own.",
+      "text96feb5be077d": "People and teams who can chat with this agent.",
       "text971b61f8cb4d": "No agents yet",
       "text9720774edbde": "Upload a file or create one — you can also drop files anywhere on this page.",
       "text972edfcb5202": "This file is {value0} in this version",
@@ -5238,7 +5242,7 @@ const catalog = {
       "textaffaf0c2671a": "usage credits ledger transactions history purchases receipts spend consumption",
       "textb009c6c5299f": "sk-… (saved as a workspace secret)",
       "textb03a0041ce33": "Couldn't load older messages.",
-      "textb080141d6840": "Only these…",
+      "textb080141d6840": "Only these",
       "textb091005190d7": "What this workspace has left to spend, and what it spent this period.",
       "textb0b9fe24ffa9": "Manual",
       "textb0cdf63b8387": "Granted {value0} of {value1} — some failed.",
@@ -5505,7 +5509,7 @@ const catalog = {
       "textc5752aabf604": "Waits for your approval",
       "textc58e371231b7": "DynamoDB",
       "textc5a9e0731890": "These are the redacted values the connector will receive.",
-      "textc5bb9fda9711": "Every agent in this workspace today ({value0}). Agents added later need a new grant — agents are closed until someone is granted them.",
+      "textc5bb9fda9711": "All agents ({value0})",
       "textc6092ea6beec": "Sample request copied",
       "textc614ae8886f0": "Path to folder",
       "textc616e8ff6ba3": "Session · {value0}",
@@ -7382,8 +7386,8 @@ const catalog = {
       },
       "channels": {
         "name": "Channels",
-        "depends": "Slack, Microsoft Teams, Telegram, Discord, email, phone and iMessage still work. Messages pass through the service you connect: where it keeps them depends on that service and your plan with it. Kortix email inboxes and phone numbers run in the United States. Kortix Bot iMessage also runs in the United States.",
-        "open": "Messages pass through the service you connect: where it keeps them depends on that service and your plan with it. Kortix email inboxes and phone numbers run in the United States. Kortix Bot iMessage also runs in the United States."
+        "depends": "Slack, Microsoft Teams, Telegram, Discord, email, phone and iMessage still work. Messages pass through the service you connect: where it keeps them depends on that service and your plan with it. Kortix email inboxes and phone numbers run in the United States. iMessage with Kortix agents also runs in the United States.",
+        "open": "Messages pass through the service you connect: where it keeps them depends on that service and your plan with it. Kortix email inboxes and phone numbers run in the United States. iMessage with Kortix agents also runs in the United States."
       },
       "web_search": {
         "name": "Web search",
@@ -9211,6 +9215,140 @@ const catalog = {
       "steps": "steps",
       "jsonNotSet": "JSON · not set",
       "jsonSet": "JSON · set"
+    }
+  },
+  "agentSettings": {
+    "nav": {
+      "label": "Agent settings",
+      "groups": {
+        "agent": "Agent",
+        "reach": "Reach",
+        "work": "Work",
+        "boundary": "Boundary",
+        "build": "Build"
+      },
+      "rows": {
+        "general": "General",
+        "instructions": "Instructions",
+        "model": "Model",
+        "people": "People",
+        "channels": "Channels",
+        "triggers": "Triggers",
+        "connections": "Connections",
+        "apps": "Apps",
+        "files": "Files",
+        "secrets": "Secrets",
+        "identity": "Identity",
+        "kortix": "In Kortix",
+        "rules": "Rules",
+        "skills": "Skills",
+        "tools": "Tools",
+        "extensions": "Extensions",
+        "commands": "Commands",
+        "workspace": "Workspace",
+        "advanced": "Advanced"
+      }
+    },
+    "meta": {
+      "default": "Default",
+      "all": "All",
+      "none": "None",
+      "on": "On",
+      "off": "Off",
+      "drives": "Drives",
+      "ofTotal": "{count} of {total}"
+    },
+    "general": {
+      "edit": "Edit",
+      "done": "Done",
+      "name": "Name",
+      "namePlaceholder": "Agent name",
+      "nameRequired": "Name is required",
+      "description": "Description",
+      "descriptionPlaceholder": "What this agent does, in one line",
+      "addDescription": "Add a description",
+      "noDescription": "No description",
+      "personal": "Personal agent",
+      "team": "Team agent",
+      "ownedByYou": "You own it",
+      "inSidebar": "In sidebar",
+      "inSidebarFor": "In sidebar for {count, plural, one {# person} other {# people}}",
+      "defaultAgent": "Default agent",
+      "off": "Off",
+      "builtinNote": "Kortix manages the instructions and model of {name}.",
+      "whereTitle": "Where it answers",
+      "kortixChat": "Kortix chat",
+      "kortixChatSidebar": "Sidebar and composer",
+      "kortixChatComposer": "Composer",
+      "noChannels": "No channels yet",
+      "instructionsTitle": "Instructions",
+      "noInstructions": "No instructions yet",
+      "instructionsUnavailable": "The instructions file could not be read. Try again later.",
+      "usesTitle": "What it can use"
+    },
+    "people": {
+      "manage": "Manage access",
+      "personalTitle": "Personal",
+      "personalHint": "{name} is not shared with the workspace. Only people granted it can use it, each in their own chat.",
+      "shareWithWorkspace": "Share with workspace",
+      "shareTitle": "Share {name} with the workspace?",
+      "shareDescription": "Everyone in the workspace can use {name}, each in their own chat. It becomes a Team agent.",
+      "share": "Share",
+      "shared": "{name} is now a Team agent",
+      "shareFailed": "Could not share the agent",
+      "teamTitle": "Team agent",
+      "teamHint": "Everyone granted {name} can use it, each in their own chat.",
+      "ownedHint": "You own {name}. Everyone granted it can use it, each in their own chat.",
+      "grantsTitle": "Who can use it",
+      "grantsHint": "People granted {name} can use it, each in their own chat.",
+      "grantsCount": "Granted to {count, plural, =0 {no one yet} one {# person or group} other {# people or groups}}. Each gets their own chat with {name}."
+    },
+    "identity": {
+      "failed": "Could not change the setting",
+      "followsWorkspace": "Follows the workspace settings until you change one here.",
+      "vault": {
+        "title": "Vault",
+        "hint": "Keeps and uses its own passwords and keys."
+      },
+      "payments": {
+        "title": "Payment card",
+        "hint": "Pays with a card someone shared with it."
+      },
+      "browser": {
+        "title": "Browser accounts",
+        "hint": "Signs in and works in a cloud browser."
+      },
+      "drive": {
+        "title": "Drive folder",
+        "hint": "Its own folder in Drive, at /drives/agent in its sessions."
+      }
+    },
+    "folder": {
+      "title": "Own folder",
+      "hint": "Its files and notes. Its sessions see it at /drives/agent.",
+      "pathHint": "Where the folder lives in Drive",
+      "open": "Open",
+      "failed": "Could not change the folder setting"
+    },
+    "linkOut": {
+      "triggers": "The triggers that start {name} open on its full settings page.",
+      "apps": "Which Kortix apps {name} may open is set on its full settings page.",
+      "open": "Open"
+    },
+    "advanced": {
+      "sharedDefaults": "Settings every agent starts from are in <link>Shared defaults</link>."
+    },
+    "dialog": {
+      "title": "{name} settings",
+      "close": "Close",
+      "openFullPage": "Open full page",
+      "saved": "Saved {name}",
+      "saveFailed": "Could not save {name}",
+      "discardTitle": "Discard your changes?",
+      "discardDescription": "Your edits to {name} are not saved.",
+      "discard": "Discard",
+      "loadError": "Could not load the settings of {name}",
+      "retry": "Try again"
     }
   },
   "artifacts": {
@@ -11256,8 +11394,8 @@ const catalog = {
     "scopeAll": "All"
   },
   "agentMounts": {
-    "lead": "Folders from Files this agent's sessions mount. A change applies at once and reaches every new session.",
-    "mount": "Mount folder",
+    "lead": "Folders from Files its sessions can open.",
+    "mount": "Add folder",
     "viaAgent": "shared with this agent",
     "viaProject": "shared with everyone in this workspace",
     "from": "{path} · {who}",
@@ -11270,7 +11408,7 @@ const catalog = {
     "unmountDescription": "New sessions of {agent} stop mounting this folder, and running ones lose it now. The files stay in Files.",
     "skipped": "Not mounted, past the {slots} mount slots: {list}",
     "emptyTitle": "No folders mounted",
-    "emptyDescription": "Mount a folder from Files to give this agent's sessions its files.",
+    "emptyDescription": "No shared folders yet.",
     "projectEmptyDescription": "Mount a folder from Files to give every new session its files.",
     "pickerTitle": "Mount a folder",
     "pickerDescription": "Pick a folder in Files. Sessions of {agent} see it under /drives.",
@@ -12646,55 +12784,49 @@ const catalog = {
     "trigger": "Trigger"
   },
   "botPage": {
-    "title": "Bots",
-    "description": "A bot works in the background and brings you the result.",
-    "newBot": "New Bot",
-    "emptyTitle": "No bots yet",
-    "emptyDescription": "Bots you create will show up here.",
-    "pickTitle": "Pick a bot",
+    "title": "Agents",
+    "description": "An agent works in the background and brings you the result.",
+    "newBot": "New agent",
     "pickDescription": "Your private chat with it opens here.",
-    "loadFailed": "Could not load bots",
-    "loadFailedDescription": "Bots keep working in the background.",
-    "botLoadFailed": "Could not load this bot",
-    "botLoadFailedDescription": "The bot keeps working in the background.",
-    "notFoundTitle": "This bot is gone",
+    "loadFailed": "Could not load agents",
+    "botLoadFailed": "Could not load this agent",
+    "botLoadFailedDescription": "The agent keeps working in the background.",
+    "notFoundTitle": "This agent is gone",
     "notFoundDescription": "It was removed, or you cannot use it.",
-    "backToBots": "Back to bots",
+    "backToBots": "Back to agents",
     "tryAgain": "Try again",
     "archivedGroup": "Archived",
-    "needsYouCount": "{count, plural, one {# item needs you} other {# items need you}}",
     "status": {
       "working": "Working",
       "waiting": "Needs you",
       "archived": "Archived"
     },
     "create": {
-      "title": "New Bot",
-      "description": "A bot works in the background and brings you the result.",
+      "title": "New agent",
+      "description": "An agent works in the background and brings you the result.",
       "nameLabel": "Name",
       "namePlaceholder": "Release notes",
       "nameRequired": "Name is required",
       "instructionsLabel": "Instructions",
-      "instructionsPlaceholder": "Leave empty and the bot works out its job from its name",
+      "instructionsPlaceholder": "Leave empty and the agent works out its job from its name",
       "visibilityLabel": "Who can use it",
       "visibilityPrivate": "Only me",
       "visibilityWorkspace": "Everyone in the workspace",
-      "submit": "Create Bot",
+      "submit": "Create agent",
       "cancel": "Cancel",
-      "created": "Bot created",
-      "failed": "Could not create the bot. Try again.",
+      "created": "Agent created",
+      "failed": "Could not create the agent. Try again.",
       "descriptionLabel": "Description",
       "descriptionPlaceholder": "One line on what it does",
-      "pickTitle": "What should your bot do?",
+      "pickTitle": "What should your agent do?",
       "pickDescription": "Start from a template or from scratch. You can edit everything on the next step.",
       "searchPlaceholder": "Search templates",
       "clearSearch": "Clear search",
       "templatesLabel": "Templates",
       "scratchName": "Start from scratch",
       "scratchTagline": "A name is enough to start",
-      "scratchDescription": "An empty bot. Give it a name and add instructions now or later.",
+      "scratchDescription": "An empty agent. Give it a name and add instructions now or later.",
       "previewInstructions": "Instructions",
-      "previewScratch": "None. The bot works out its job from its name. Add instructions now or any time in its settings.",
       "noMatch": "No template matches your search",
       "continue": "Continue",
       "back": "Back",
@@ -12705,15 +12837,14 @@ const catalog = {
         "operations": "Operations"
       },
       "showAll": "Show all templates",
-      "customTitle": "A bot of your own"
+      "customTitle": "An agent of your own"
     },
     "chat": {
       "privateHint": "Private chat. Only you see it.",
       "placeholder": "Message {name}",
       "openFailed": "Could not open the chat",
-      "openFailedDescription": "The bot keeps its work and memory.",
-      "startFailed": "Could not start the bot",
-      "viewWork": "View tasks",
+      "openFailedDescription": "The agent keeps its work and memory.",
+      "startFailed": "Could not start the agent",
       "newMessages": "New messages",
       "earlier": "Show earlier messages",
       "today": "Today {time}",
@@ -12742,7 +12873,7 @@ const catalog = {
       "notSent": "Not sent",
       "retry": "Retry",
       "reattachToRetry": "Attach the file again to retry",
-      "noAccessLine": "You can no longer chat with this bot.",
+      "noAccessLine": "You can no longer chat with this agent.",
       "sendFailed": "Could not send the message",
       "reply": "Reply",
       "replyingTo": "Replying to {name}",
@@ -12752,7 +12883,18 @@ const catalog = {
       "dismissFailed": "Could not dismiss the question. Try again.",
       "waitsElsewhere": "{count, plural, one {# ask waits outside this chat} other {# asks wait outside this chat}}",
       "openAsk": "Open",
-      "votedWaiting": "{count, plural, one {Voted on # question · waiting for others} other {Voted on # questions · waiting for others}}"
+      "votedWaiting": "{count, plural, one {Voted on # question · waiting for others} other {Voted on # questions · waiting for others}}",
+      "reminder": "Reminder · {time}",
+      "reminderRecurring": "Recurring reminder · {time}",
+      "remindMe": "Remind me",
+      "remindIn1Hour": "In 1 hour",
+      "remindLaterToday": "Later today",
+      "remindTomorrow": "Tomorrow",
+      "remindPrompt": "Remind me about: {text}",
+      "reminderSet": "Reminder set for {time}",
+      "reminderFailed": "The reminder was not set",
+      "postedCaption": "{name} · posted {age}",
+      "postWriting": "{name} · writing"
     },
     "panel": {
       "label": "{name} details",
@@ -12761,13 +12903,11 @@ const catalog = {
       "unsaved": "Unsaved changes",
       "discard": "Discard",
       "save": "Save",
-      "saveFailed": "Could not save the bot",
       "browser": "Browser",
       "files": "Files",
       "terminal": "Terminal"
     },
     "tabs": {
-      "needsYou": "Needs you",
       "work": "Tasks",
       "settings": "Settings",
       "media": "Media",
@@ -12798,7 +12938,6 @@ const catalog = {
       "showLess": "Show less"
     },
     "settings": {
-      "instructionsPlaceholder": "How this bot should work. It follows these in every chat and run.",
       "agentDefault": "Workspace default",
       "memory": "Memory",
       "memoryMine": "Only you",
@@ -12810,20 +12949,11 @@ const catalog = {
       "removeLabel": "Remove from #{channel}",
       "channelAdded": "Added to #{channel}",
       "channelRemoved": "Removed from #{channel}",
-      "channelAddFailed": "Could not add the bot to #{channel}",
-      "channelRemoveFailed": "Could not remove the bot from #{channel}",
       "undo": "Undo",
-      "archiveLabel": "Archive bot",
       "archiveButton": "Archive…",
       "archive": "Archive",
       "archiveTitle": "Archive {name}?",
-      "archiveDescription": "{name} stops working and leaves the Bots list. Anyone who can configure it can unarchive it.",
-      "archived": "Bot archived",
-      "archiveFailed": "Could not archive the bot",
-      "unarchiveLabel": "Unarchive bot",
       "unarchive": "Unarchive",
-      "unarchived": "Bot unarchived",
-      "unarchiveFailed": "Could not unarchive the bot",
       "instructions": "Instructions",
       "memoryShared": "Shared",
       "memorySharedHint": "Everyone who uses {name} reads this. People who manage it can change it.",
@@ -12836,15 +12966,11 @@ const catalog = {
       "memoryRemember": "Remember",
       "memoryFailure": {
         "secret": "That looks like a secret. Remove it, then save.",
-        "readOnly": "This bot is archived. Its memory is read-only.",
-        "forbidden": "Only people who manage this bot can change its shared memory.",
         "failed": "Not saved. Try again."
       },
       "agent": "Agent",
       "agentFailed": "Could not change the agent",
       "accessLocked": "Only the owner and people who manage this workspace can change this.",
-      "accessFailed": "Could not change who uses the bot",
-      "bot": "Bot",
       "people": "People",
       "invitePeople": "Invite people",
       "editPeople": "Edit people",
@@ -12896,61 +13022,34 @@ const catalog = {
       "imessageDisconnectDescription": "{name} stops answering texts from this number."
     },
     "startFromTemplate": "Or start from a template",
-    "rail": {
-      "needsYou": "{count, plural, one {Bots, # needs you} other {Bots, # need you}}"
-    },
     "sidebar": {
-      "search": "Search bots",
-      "noMatch": "No bots match",
-      "empty": "No bots yet",
-      "loadFailed": "Could not load bots",
+      "search": "Search agents",
+      "noMatch": "No agents match",
+      "empty": "No agents yet",
+      "loadFailed": "Could not load agents",
       "archived": "Archived",
-      "allBots": "All bots",
-      "showBots": "Show bots",
-      "hideBots": "Hide bots",
+      "allBots": "All agents",
+      "showBots": "Show agents",
+      "hideBots": "Hide agents",
       "showArchived": "Show archived"
     },
     "home": {
-      "emptyTitle": "Your first bot",
-      "emptyDescription": "A bot works in the background and brings back the result.",
       "templates": "Start from a template",
-      "loadFailed": "Could not load bots",
-      "loadFailedDescription": "Bots keep working in the background.",
+      "loadFailed": "Could not load agents",
+      "loadFailedDescription": "Agents keep working in the background.",
       "groups": {
         "needsYou": "Needs you",
         "working": "Working",
         "idle": "Idle",
         "archived": "Archived"
       },
-      "search": "Search bots"
+      "search": "Search agents"
     },
     "header": {
       "settings": "Settings",
-      "needsYou": "Needs you",
       "archived": "Archived",
-      "textFromPhone": "Text from your phone"
-    },
-    "work": {
-      "emptyTitle": "No tasks yet",
-      "emptyDescription": "Tasks show here when {name} starts one.",
-      "loadFailed": "Tasks did not load",
-      "untitled": "Untitled task",
-      "group": {
-        "running": "Running",
-        "needs": "Needs you",
-        "done": "Done"
-      },
-      "status": {
-        "running": "Running",
-        "done": "Done",
-        "failed": "Failed"
-      },
-      "trigger": {
-        "chat": "Chat",
-        "channel": "Channel",
-        "child": "Sub-task",
-        "schedule": "Schedule"
-      }
+      "textFromPhone": "Text from your phone",
+      "workingOn": "Working on {count, plural, one {# thing} other {# things}}"
     },
     "apps": {
       "search": "Search apps",
@@ -12958,24 +13057,19 @@ const catalog = {
       "empty": "No apps connected in this workspace",
       "connect": "Connect apps",
       "loadFailed": "Apps did not load",
-      "failed": "Could not change the bot’s apps",
       "lockedNote": "Apps the agent {agent} cannot use stay off.",
-      "applyNote": "Changes apply to this bot’s chats and the work it starts next.",
       "editAgent": "Edit agent"
     },
     "details": {
       "nameLabel": "Name",
       "descriptionLabel": "Description",
-      "descriptionPlaceholder": "What this bot does, in one line",
-      "nameRequired": "Name is required",
-      "failed": "Could not save the bot"
+      "nameRequired": "Name is required"
     },
     "media": {
       "empty": "{name} has not shared anything yet",
       "openLink": "Open {name} in a new tab"
     },
     "modal": {
-      "title": "Bot settings",
       "close": "Close",
       "navGeneral": "General",
       "groupAccess": "Access",
@@ -12995,7 +13089,6 @@ const catalog = {
       "appsSubtitle": "Turn an app off to keep {name} from using it.",
       "channelsEmptyDescription": "Add {name} to a channel to work there with its members.",
       "everyoneHint": "Everyone in this workspace can use {name} and post in its chat.",
-      "agentRowHint": "Its settings decide which apps this bot can use.",
       "memoryEmptyShared": "{name} saves what it learns here as it works.",
       "memoryEmptyMine": "What {name} keeps about you shows here.",
       "memoryPages": "Memory pages",
@@ -13022,14 +13115,14 @@ const catalog = {
     },
     "viewTemplates": "View templates",
     "templates": {
-      "title": "Bot templates",
-      "fact": "{count, plural, one {# template} other {# templates}}. Each one fills in a new bot's name, description and instructions.",
+      "title": "Agent templates",
+      "fact": "{count, plural, one {# template} other {# templates}}. Each one fills in a new agent's name, description and instructions.",
       "categories": "Categories",
       "all": "All",
       "featured": "Featured",
       "allTemplates": "All templates",
       "create": "Use template",
-      "createFrom": "Create a bot from {name}"
+      "createFrom": "Create an agent from {name}"
     },
     "tasks": {
       "app": "Live app",
@@ -13041,7 +13134,119 @@ const catalog = {
         "now": "In progress",
         "todo": "To do",
         "stopped": "Stopped here"
-      }
+      },
+      "open": "Open task {title}, {status}",
+      "planning": "Planning the steps…",
+      "earlierSteps": "{count, plural, one {# earlier step} other {# earlier steps}}",
+      "stepOf": "Step {current} of {total}",
+      "openWorkingSession": "Open working session"
+    }
+  },
+  "botTasks": {
+    "title": "Tasks",
+    "planning": "Planning the steps…",
+    "tabsLabel": "Task views",
+    "tabs": {
+      "all": "All",
+      "scheduled": "Scheduled"
+    },
+    "groups": {
+      "needs_you": "Needs you",
+      "failed": "Failed",
+      "ready": "Ready for review",
+      "working": "Working",
+      "scheduled": "Scheduled",
+      "done": "Done"
+    },
+    "status": {
+      "suggested": "Suggested",
+      "needs_you": "Needs you",
+      "working": "Working",
+      "scheduled": "Scheduled",
+      "failed": "Failed",
+      "ready_for_review": "Ready for review",
+      "done": "Done",
+      "archived": "Archived"
+    },
+    "when": {
+      "today": "{time}",
+      "tomorrow": "Tomorrow {time}",
+      "weekday": "{day} {time}"
+    },
+    "row": {
+      "markDone": "Mark “{title}” as done",
+      "more": "More actions for “{title}”",
+      "open": "Open",
+      "waiting": "Waiting for your answer"
+    },
+    "add": {
+      "label": "Add a task",
+      "placeholder": "Add a task and {bot} starts on it",
+      "yourBot": "your agent",
+      "botPicker": "Choose the agent",
+      "botPicked": "Agent: {bot}. Choose another",
+      "botSearch": "Search agents"
+    },
+    "filter": {
+      "label": "Show the tasks of one agent",
+      "all": "All agents"
+    },
+    "empty": {
+      "title": "No tasks yet",
+      "description": "Tasks your agents take on show up here.",
+      "action": "Add a task"
+    },
+    "emptyScheduled": {
+      "title": "Nothing scheduled",
+      "description": "Timed tasks and reminders show up here."
+    },
+    "loadFailed": "Tasks did not load",
+    "loadFailedDescription": "Check the connection, then try again.",
+    "tryAgain": "Try again",
+    "detail": {
+      "back": "Back to tasks",
+      "pager": "{index} of {total}",
+      "prev": "Previous task",
+      "next": "Next task",
+      "more": "Task actions",
+      "markDone": "Mark as done",
+      "rename": "Rename",
+      "renameLabel": "Task title",
+      "openSession": "Open session",
+      "reopen": "Re-open",
+      "archive": "Archive",
+      "remindMe": "Remind me",
+      "remind": {
+        "hour": "In 1 hour",
+        "later": "Later today",
+        "tomorrow": "Tomorrow"
+      },
+      "remindPrompt": "Remind me about: {title}",
+      "updated": "Updated {time}",
+      "openInChat": "Open in chat",
+      "outputs": "Files from this task",
+      "reply": "Reply to task",
+      "starting": "The task is starting…",
+      "send": "Send",
+      "select": "Select a task to see its work.",
+      "notFound": "This task is not here",
+      "notFoundDescription": "It was archived, or it belongs to someone else.",
+      "loadFailed": "This task did not load"
+    },
+    "toast": {
+      "done": "Marked as done",
+      "undo": "Undo",
+      "retry": "Retry",
+      "doneFailed": "The task was not marked as done",
+      "archived": "Task archived",
+      "archiveFailed": "The task was not archived",
+      "addFailed": "The task was not added",
+      "limit": "Too many tasks started. Try again at {time}.",
+      "renameFailed": "The task was not renamed",
+      "reopenFailed": "The task was not re-opened",
+      "replyFailed": "The reply was not sent",
+      "reminderSet": "Reminder set for {time}",
+      "reminderFailed": "The reminder was not set"
     }
   },
   "gitHosting": {
@@ -13239,9 +13444,9 @@ const catalog = {
   },
   "agentRole": {
     "title": "Kortix",
-    "description": "What {agent} may do in Kortix. Its role is the most it can reach; its rules decide what runs, what asks you first, and what is blocked.",
+    "description": "Whether {agent} can use Kortix, and how far it reaches.",
     "role": "Role",
-    "roleHelp": "The most it can reach, as for a person. Default for agents: every action an agent may hold. Actions outside its role are locked in the rules below.",
+    "roleHelp": "The most it can reach, as for a person.",
     "roleHidden": "Visible to admins",
     "noIdentity": "Kortix creates this agent's identity on its first session.",
     "defaultRole": "Default for agents",
@@ -13251,7 +13456,7 @@ const catalog = {
     "legacyDescription": "{count, plural, one {kortix.yaml lets this agent use # Kortix action.} other {kortix.yaml lets this agent use # Kortix actions.}} Listed actions run. Every other one is blocked.",
     "legacyListLabel": "Listed actions",
     "legacyListHelp": "Kortix enforces this list on every call and every git push: an action off the list is refused, whatever the role and the rules allow. Change it in kortix.yaml.",
-    "kortixOff": "Kortix is off for {agent}. Turn it on above to set what it may do.",
+    "kortixOff": "Kortix is off for {agent}.",
     "limitedNote": "Limited by kortix.yaml",
     "dialogTitle": "Role of {agent}",
     "dialogDescription": "The most this agent can reach. Its rules on each connector decide what runs, what asks first, and what is blocked.",
@@ -13268,7 +13473,7 @@ const catalog = {
     "kortixApi": "Kortix API",
     "kortixApiHelp": "Off: {agent} cannot use Kortix at all, through the CLI, MCP or the API.",
     "rulesTitle": "Rules",
-    "rulesDescription": "Per topic or per action: Allow, Ask, or Block. A tool marked Default follows the workspace's Kortix rules: reads run, and writes that administer the workspace ask. People-only actions, such as creating keys, always ask.",
+    "rulesDescription": "What runs, what asks you first, and what is blocked.",
     "configureSelf": "Configure itself",
     "configureOthers": "Configure other agents",
     "configureAgent": "Configure {agent}",
@@ -13331,7 +13536,7 @@ const catalog = {
   },
   "agentConnections": {
     "title": "Connectors",
-    "description": "The accounts {agent} works through. Each follows its rules: the connector's default rules, Read access, Full access, or its own. A workspace rule always wins.",
+    "description": "Accounts {agent} works through.",
     "addConnection": "Add account",
     "addTitle": "Give {agent} an account",
     "addDescription": "Give an account the workspace has, or connect a new one.",
@@ -13394,7 +13599,7 @@ const catalog = {
   },
   "agentChannels": {
     "title": "Channels",
-    "description": "Where people reach {agent}: its phone numbers, email inboxes and chat threads. Only a person, or an agent allowed to configure {agent}, changes them.",
+    "description": "Numbers, inboxes and threads that answer as {agent}.",
     "manage": "Manage channels",
     "empty": "No channel answers as {agent} yet.",
     "phoneNumbers": "Phone numbers",
@@ -13403,145 +13608,47 @@ const catalog = {
   },
   "bots": {
     "nav": {
-      "title": "Bots",
       "you": "You: {text}",
       "unread": "Unread",
       "working": "Working",
-      "needsYou": "Needs you",
-      "resolvedToday": "Resolved today",
-      "sessions": "Tasks",
       "workingFor": "Working · {duration}",
       "minutes": "{minutes}m",
       "hours": "{hours}h {minutes}m",
       "done": "Done",
       "failed": "Failed",
       "progress": "{done} of {total}",
-      "showAll": "Show all {count}",
-      "showLess": "Show less",
-      "untitledTask": "Untitled task",
-      "loadFailed": "Could not load",
-      "partial": "Some items did not load"
+      "untitledTask": "Untitled task"
     },
     "home": {
-      "title": "All bots",
-      "tabs": "Bot groups",
+      "title": "All agents",
+      "tabs": "Agent groups",
       "personal": "Personal",
       "team": "Team",
-      "createBot": "New Bot",
+      "createBot": "New agent",
       "needsYou": "Needs you",
       "sessions": "Tasks",
-      "emptyPersonalTitle": "No personal bots yet",
-      "emptyPersonalDescription": "Create a bot that only you can use.",
-      "emptyTeamTitle": "No team bots yet",
-      "emptyTeamDescription": "Bots shared with the workspace show here.",
-      "activityLoadFailed": "Could not load Needs you and Tasks"
+      "emptyPersonalTitle": "No personal agents yet",
+      "emptyPersonalDescription": "Create an agent that only you can use.",
+      "emptyTeamTitle": "No team agents yet",
+      "emptyTeamDescription": "Agents shared with the workspace show here.",
+      "activityLoadFailed": "Agent activity did not load",
+      "tasksNeedYou": "{count, plural, one {# task needs you} other {# tasks need you}}",
+      "openTasks": "Open Tasks"
     },
     "create": {
-      "nameTaken": "Another bot or agent already has this name. Pick another.",
+      "nameTaken": "Another agent already has this name. Pick another.",
       "personal": "Only you",
       "team": "Everyone in the workspace"
     },
     "page": {
-      "needsYou": {
-        "label": "Needs you",
-        "loadFailed": "Needs you did not load",
-        "empty": "Nothing needs you",
-        "kind": {
-          "question": "Question",
-          "permission": "Permission",
-          "approval": "Approval",
-          "access": "Access",
-          "review": "Review",
-          "change_request": "Change request",
-          "goal": "Goal"
-        }
-      },
       "files": {
         "tab": "Folder",
-        "label": "Bot files",
+        "label": "Agent files",
         "off": "{name}'s folder is off. Turn it on in its settings.",
         "loadFailed": "Files did not load",
         "empty": "{name} has not saved a file yet.",
         "open": "Open in Files",
         "openAll": "Open all {count} in Files"
-      }
-    },
-    "modal": {
-      "saveFailed": "Could not save the bot",
-      "color": "Color",
-      "colorHint": "Its color in pickers and lists.",
-      "colorNone": "No color",
-      "colorCustom": "Custom color",
-      "colors": {
-        "blue": "Blue",
-        "green": "Green",
-        "yellow": "Yellow",
-        "orange": "Orange",
-        "red": "Red",
-        "purple": "Purple"
-      },
-      "model": "Model",
-      "modelDefault": "Workspace default",
-      "modelDefaultHint": "Follows the workspace default",
-      "modelPinned": "Pinned for this bot",
-      "modelUseDefault": "Use default",
-      "builtinNote": "Kortix manages the instructions and model of {name}.",
-      "nav": {
-        "access": "Access",
-        "capabilities": "Capabilities"
-      },
-      "subtitle": {
-        "access": "Who can use {name}. Each person gets their own chat.",
-        "apps": "The apps {name} may use in every session.",
-        "capabilities": "What {name} may use beyond apps. Each also needs its workspace setting."
-      },
-      "advanced": {
-        "title": "Full agent settings",
-        "hint": "Skills, tools, secrets and triggers of {name}.",
-        "open": "Open"
-      },
-      "access": {
-        "personalTitle": "Personal",
-        "personalHint": "{name} is not shared with the workspace. Only people granted it can use it, each in their own chat.",
-        "shareWithWorkspace": "Share with workspace",
-        "shareTitle": "Share {name} with the workspace?",
-        "shareDescription": "Everyone in the workspace can use {name}, each in their own chat. It becomes a Team bot.",
-        "share": "Share",
-        "shared": "{name} is now a Team bot",
-        "shareFailed": "Could not share the bot",
-        "teamTitle": "Team bot",
-        "teamHint": "Everyone granted {name} can use it, each in their own chat.",
-        "ownedHint": "You own {name}. Everyone granted it can use it, each in their own chat.",
-        "manage": "Manage access"
-      },
-      "drive": {
-        "folder": "Own folder",
-        "folderHint": "Its files and notes. Its sessions see it at /drives/agent.",
-        "pathHint": "Where the folder lives in Drive",
-        "open": "Open folder",
-        "failed": "Could not change the folder setting"
-      },
-      "capabilities": {
-        "noneAvailable": "No capability is on in this workspace. Turn them on in workspace settings.",
-        "failed": "Could not change the capabilities",
-        "followsWorkspace": "Follows workspace settings until you change a switch here.",
-        "vault": {
-          "title": "Vault",
-          "hint": "Keeps and uses its own passwords and keys."
-        },
-        "payments": {
-          "title": "Payments",
-          "hint": "Pays with a card someone shared with it."
-        },
-        "browser": {
-          "title": "Browser",
-          "hint": "Signs in and works in a cloud browser."
-        }
-      },
-      "apps": {
-        "readOnly": "Only people who can edit agents change the apps of a bot.",
-        "allNote": "Apps connected later are on for {name} too.",
-        "listNote": "Apps connected later stay off for {name} until you turn them on."
       }
     }
   }

@@ -415,7 +415,7 @@ interface LocatedSession {
  * agent could not queue a prompt into its own session from that clone.
  * `--project`, `--host` and an in-sandbox `hosts use` keep their meaning.
  */
-function ownSessionContext(sessionId: string, opts: ProjectContextOpts): ProjectContextOpts {
+export function ownSessionContext(sessionId: string, opts: ProjectContextOpts): ProjectContextOpts {
   if (opts.projectArg || opts.hostArg || !hasEnvTokenHost() || markerActive()) return opts;
   const ownSession = process.env.KORTIX_SESSION_ID?.trim();
   const ownProject = sandboxEnvValue('KORTIX_PROJECT_ID');

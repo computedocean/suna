@@ -406,6 +406,7 @@ export async function executeQueuedCreate(
     callerSessionId: payload.callerSessionId,
     parentActor: payload.parentActor,
     botChatId: payload.botChatId,
+    botTaskId: payload.botTaskId,
   });
 }
 
@@ -465,6 +466,7 @@ async function executeCreateSession(
     mayManageSystemConnections: command.mayManageSystemConnections,
     analyticsSource: command.analyticsSource,
     botChatId: command.botChatId,
+    botTaskId: command.botTaskId,
   });
 
   if (result.error) {

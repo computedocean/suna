@@ -1,7 +1,7 @@
 'use client';
 
 import type { Bot } from '@kortix/sdk';
-import { useAllBotRuns, useBots, useFeatureFlag, useNeedsYou } from '@kortix/sdk/react';
+import { useAllBotRuns, useBots, useFeatureFlag } from '@kortix/sdk/react';
 import { PlusIcon } from '@phosphor-icons/react';
 import { useState, type ReactNode } from 'react';
 
@@ -25,7 +25,7 @@ import { useOptionalSidebar } from '../../primitives/sidebar';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../primitives/tabs';
 import { UiLink as Link, useUiRouter, useUiViewerId } from '../../providers/ui-provider';
 import { BotHomeCard } from './bot-home-card';
-import { BotNeedsYouSection } from './bot-needs-you-section';
+import { useTasksHref, useTasksNavCount } from '../sidebar/footer/project-tasks-nav';
 import {
   botMatches,
   botsInTab,
@@ -43,9 +43,8 @@ import { CreateBotDialog } from './create-bot-dialog';
 
 /** The template library, from the same entry point (`@kortix/ui/workspace/bots/bots-page`). */
 export { BotTemplatesPage } from './bot-templates-page';
-
-/** Bots home lists this many Needs-you rows before "Show all". */
-const HOME_NEEDS_YOU_ROWS = 5;
+/** The Tasks page (`/workspaces/<id>/tasks`), from the same entry point. */
+export { TasksPage } from './tasks/tasks-page';
 
 /** The one leading slot of every row and group header: all names start on one x. */
 const LEAD = 'flex w-5 shrink-0 justify-center';
@@ -192,10 +191,9 @@ function BotsColumnHeader({ projectId, onCreate }: { projectId: string; onCreate
 
 /**
  * `/bot` with no Bot open: All bots. The header holds search, View templates
- * and New Bot (the one filled button). Under it, while anything waits on the
- * caller, the workspace's one Needs-you list (`BotNeedsYouSection`, every
- * item, a Bot's or not), so the plain sidebar's default layout reaches it
- * too. Then the Personal and Team tabs
+ * and New Bot (the one filled button). Under it, while any of the caller's
+ * tasks needs them or is ready for review, one line: "N tasks need you ·
+ * Open Tasks" (the Tasks page groups them). Then the Personal and Team tabs
  * with their counts (`botsTabOf`): Personal is My Kortix (each person has
  * their own chat with it) plus the caller's Personal Bots not shared with the
  * workspace; Team is every Bot shared with the workspace and every other Bot
@@ -225,8 +223,9 @@ function BotsHome({
   const t = useTranslations('botPage');
   const tHome = useTranslations('bots.home');
   const ready = live && !loading && !error;
-  // The same cache entries as the Bots column: one read each for the column and the page.
-  const needsYou = useNeedsYou(ready ? projectId : null);
+  // What waits on the caller is task work: one line to the Tasks page, the sidebar Tasks row's count.
+  const tasksHref = useTasksHref(projectId);
+  const tasksWaiting = useTasksNavCount(projectId, ready && !!tasksHref);
   const runs = useAllBotRuns(ready ? projectId : null);
   const now = useMinuteClock((runs.data ?? []).some((run) => run.status === 'running'));
   const templatesHref = uiRoutes().botTemplates?.(projectId) ?? null;
@@ -241,14 +240,7 @@ function BotsHome({
   const needle = query.trim().toLowerCase();
   // Cards never read an unanswered Tasks read as "nothing here".
   const activityPending = !runs.data && runs.isLoading;
-  const activityFailed = (!needsYou.data && needsYou.isError) || (!runs.data && runs.isError);
-  // The workspace's one Needs-you list heads the page once the feed has something to say:
-  // open items, items resolved today, or a store that did not read. The cards then show only each Bot's count.
-  const needsYouShown =
-    ready &&
-    ((needsYou.data?.items.length ?? 0) > 0 ||
-      (needsYou.data?.resolved_today ?? []).length > 0 ||
-      (needsYou.data?.failed_sources ?? []).length > 0);
+  const activityFailed = !runs.data && runs.isError;
 
   const grid = (list: Bot[]) => (
     // Cards stretch to their row's height (the grid's default), so a row of cards is one height.
@@ -351,9 +343,15 @@ function BotsHome({
           spans the page with the sidebar open or closed. */}
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex min-h-full w-full max-w-7xl flex-col gap-4 px-4 py-6 pb-20 md:px-8">
-          {needsYouShown ? (
-            // The grid's width: each row's Bot mark ends on the cards' right edge.
-            <BotNeedsYouSection projectId={projectId} bots={bots} limit={HOME_NEEDS_YOU_ROWS} className="w-full" />
+          {ready && tasksHref && tasksWaiting > 0 ? (
+            // One line, not a list: the Tasks page groups what needs the caller and what is ready.
+            <p className="text-muted-foreground text-sm">
+              <span className="text-foreground tabular-nums">{tHome('tasksNeedYou', { count: tasksWaiting })}</span>
+              <span aria-hidden> · </span>
+              <Link href={tasksHref} prefetch className="text-foreground underline-offset-4 hover:underline">
+                {tHome('openTasks')}
+              </Link>
+            </p>
           ) : null}
           <Tabs value={tab} onValueChange={(value) => setTab(value as BotsTab)} className="gap-4">
             <TabsList type="secondary" size="sm" aria-label={tHome('tabs')} className="justify-start">
@@ -371,10 +369,7 @@ function BotsHome({
                 <span>{tHome('activityLoadFailed')}</span>
                 <Button
                   variant="ghost"
-                  onClick={() => {
-                    if (needsYou.isError) void needsYou.refetch();
-                    if (runs.isError) void runs.refetch();
-                  }}
+                  onClick={() => void runs.refetch()}
                 >
                   {t('tryAgain')}
                 </Button>

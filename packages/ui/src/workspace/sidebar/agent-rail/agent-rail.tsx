@@ -3,7 +3,7 @@
 import { isMyKortixAgentName, MY_KORTIX_DISPLAY_NAME } from '@kortix/shared';
 import { getProject, primaryAgents, type ProjectConfigSummary } from '@kortix/sdk';
 import { contract, qk, useProjectConfig } from '@kortix/sdk/react';
-import { ChatsCircleIcon, MagnifyingGlassIcon, PlusIcon } from '@phosphor-icons/react';
+import { ChatsCircleIcon, ListChecksIcon, MagnifyingGlassIcon, NavigationArrowIcon, PlusIcon } from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, type ReactNode } from 'react';
 
@@ -18,13 +18,14 @@ import { useProjectCan } from '../../../internal/lib/use-project-can';
 import { adminPath, uiRoutes } from '../../../lib/routes';
 import { cn } from '../../../lib/utils';
 import { Button } from '../../../primitives/button';
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '../../../primitives/context-menu';
 import Hint from '../../../primitives/hint';
 import { Kbd, KbdGroup } from '../../../primitives/kbd';
 import { TooltipProvider } from '../../../primitives/tooltip';
 import { KortixLogo } from '../../../primitives/kortix-logo';
 import { useSidebar } from '../../../primitives/sidebar';
 import { useUiPathname } from '../../../providers/ui-provider';
-import { RAIL_HINT_OFFSET, RailButton } from '../project-rail';
+import { RAIL_HINT_OFFSET, RailButton, RailTasksButton } from '../project-rail';
 import { PinnedRailItem, type PinnablePage } from '../rail-pins';
 import { PROJECT_PLACE, samePlace, type RailPlace } from './place';
 
@@ -48,8 +49,10 @@ export function railAgents(config: Pick<ProjectConfigSummary, 'agents' | 'defaul
 /**
  * The agent rail (`agent_rail`, desktop), always on screen. Top: the
  * workspace (its switcher menu), then My Kortix and
- * the primary agents, then New agent. A click on an agent opens its new-session
- * composer and shows its sidebar (its settings and its sessions). Middle: the
+ * the primary agents, then New agent. A click on an agent shows its sidebar
+ * (its settings and its sessions) and opens its new-session composer; with
+ * Bots on (`kortix_bot`) it opens the agent's Bot instead, and the composer
+ * moves to the tile's context menu. Middle: Tasks (Bots on), then the
  * shared pages, each a button of its own (Review with a dot when something
  * waits, All sessions, Drive, Apps, Goals), each behind its own flag
  * and permission. Bottom: Search, Help, Customize (workspace settings) and the
@@ -59,6 +62,7 @@ export function AgentRail({
   projectId,
   place,
   onPick,
+  onNewSession,
   onOpenSearch,
   help,
   workspace,
@@ -66,8 +70,13 @@ export function AgentRail({
 }: {
   projectId: string;
   place: RailPlace;
-  /** A click on an agent: the panel shows it and its composer opens. */
+  /** A click on an agent: the panel shows it and its Bot opens (`kortix_bot`), else its composer. */
   onPick: (next: RailPlace) => void;
+  /**
+   * Bots on (`kortix_bot`): the tile's context menu "New session with <agent>"
+   * opens the agent's new-session composer, the click's old job. Absent: no menu.
+   */
+  onNewSession?: (agentName: string) => void;
   /** Collapsed panel: a hover shows the panel on this place. */
   onPeek: (next: RailPlace) => void;
   onOpenSearch?: () => void;
@@ -163,6 +172,14 @@ export function AgentRail({
             label={label}
             current={samePlace(place, next)}
             onClick={() => onPick(next)}
+            menu={
+              onNewSession ? (
+                <ContextMenuItem onClick={() => onNewSession(agent.name)}>
+                  <NavigationArrowIcon className="rotate-90" />
+                  {tRail('newSessionWith', { agent: label })}
+                </ContextMenuItem>
+              ) : null
+            }
             {...hover(next)}
           >
             {mine ? (
@@ -182,6 +199,8 @@ export function AgentRail({
       ) : null}
 
       <div aria-hidden className="bg-sidebar-border my-1 h-px w-6 shrink-0" />
+      {/* Bots on: Tasks leads the shared pages, a dot while a task waits on the person. */}
+      <RailTasksButton projectId={projectId} />
       {shared('review')}
       {sessionsHref ? (
         <RailButton label={tRail('allSessions')} href={sessionsHref} current={pathname === sessionsHref}>
@@ -252,6 +271,7 @@ function PlaceButton({
   label,
   current,
   onClick,
+  menu,
   onPointerEnter,
   onPointerLeave,
   children,
@@ -259,11 +279,13 @@ function PlaceButton({
   label: string;
   current: boolean;
   onClick: () => void;
+  /** The tile's context menu items (right-click). None: no menu. */
+  menu?: ReactNode;
   onPointerEnter?: () => void;
   onPointerLeave?: () => void;
   children: ReactNode;
 }) {
-  return (
+  const button = (
     <Hint side="right" align="center" alignOffset={0} sideOffset={RAIL_HINT_OFFSET} avoidCollisions={false} label={label}>
       <Button
         type="button"
@@ -281,5 +303,14 @@ function PlaceButton({
         {children}
       </Button>
     </Hint>
+  );
+  if (!menu) return button;
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger asChild>
+        <span className="flex">{button}</span>
+      </ContextMenuTrigger>
+      <ContextMenuContent>{menu}</ContextMenuContent>
+    </ContextMenu>
   );
 }

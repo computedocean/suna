@@ -174,7 +174,7 @@ function cleanMime(raw: string): string {
  */
 export async function promptBotChatFromImessage(input: ImessagePromptInput): Promise<ImessagePromptResult> {
   const { gate, project } = await gateWithProject(input.botId, input.userId);
-  if (!gate.ok || !project) return { ok: false, reason: 'forbidden', message: 'This Bot is not available to you.' };
+  if (!gate.ok || !project) return { ok: false, reason: 'forbidden', message: 'This agent is not available to you.' };
   const actor = await phoneActor(input.userId, project.accountId);
 
   let sessionId: string;
@@ -190,7 +190,7 @@ export async function promptBotChatFromImessage(input: ImessagePromptInput): Pro
     .from(projectSessions)
     .where(eq(projectSessions.sessionId, sessionId))
     .limit(1);
-  if (!session) return { ok: false, reason: 'start_failed', message: 'The Bot chat session was not found.' };
+  if (!session) return { ok: false, reason: 'start_failed', message: 'The agent chat session was not found.' };
 
   const rawParts: Array<Record<string, unknown>> = [];
   if (input.text.trim()) rawParts.push({ type: 'text', text: input.text });
@@ -268,7 +268,7 @@ export async function promptBotChatFromImessage(input: ImessagePromptInput): Pro
 
 // ─── Routes: pairing codes and paired numbers ───────────────────────────────
 
-const notFound = () => new BotError(404, 'bot_not_found', 'Bot not found.');
+const notFound = () => new BotError(404, 'bot_not_found', 'Agent not found.');
 
 /** No iMessage provider on this server (`imessageConfigured()` false): pairing and unpair are `404 imessage_unavailable`. */
 function requireImessage(): void {
@@ -385,7 +385,7 @@ export async function removeImessageHandle(project: ProjectRow, actor: BotActor,
   const [row] = await db.select().from(botHandles).where(where).limit(1);
   if (!row) throw notFound();
   if (row.userId !== actor.userId && !botAccess(bot, actor, bot.members).configure) {
-    throw new BotError(403, 'bot_forbidden', 'Only the person who paired this number, the owner of this Bot and workspace admins can remove it.');
+    throw new BotError(403, 'bot_forbidden', 'Only the person who paired this number, the owner of this agent and workspace admins can remove it.');
   }
   await db.delete(botHandles).where(where);
   await revokeChatIdentity(chatUser(PLATFORM, lineId, normalized));

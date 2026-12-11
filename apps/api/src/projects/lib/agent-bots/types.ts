@@ -4,6 +4,7 @@
  * the routes answer. Pure: no I/O.
  */
 import type { Actor } from '../../../iam/actor';
+import { databaseErrorSummary } from '../../../shared/database-errors';
 
 /** Who calls a Bot route. Built by `routes/bots.ts` from the credential. */
 export interface BotActor {
@@ -27,6 +28,11 @@ export interface BotActor {
    */
   needsYouByBot?: () => Promise<Readonly<Record<string, number>>>;
   /**
+   * The caller holds `project.session.stop`: closing a task stops its idle box only then, the same
+   * leaf the stop route asks. Absent: the box is left running.
+   */
+  mayStopSessions?: () => Promise<boolean>;
+  /**
    * The sessions of `ids` this request's credential may open (`visibleAskSessionIds`, the session
    * list rule). Chat previews, task counts and task lists show only these sessions.
    * Absent only in tests that build an actor by hand: every session is shown.
@@ -34,7 +40,15 @@ export interface BotActor {
   visibleSessions?: (ids: readonly string[]) => Promise<ReadonlySet<string>>;
 }
 
-export type AgentBotErrorCode = 'bot_not_found' | 'bot_forbidden' | 'bot_invalid' | 'bot_exists' | 'bot_route_retired' | 'bot_prompt_unreadable';
+export type AgentBotErrorCode =
+  | 'bot_not_found'
+  | 'bot_forbidden'
+  | 'bot_invalid'
+  | 'bot_exists'
+  | 'bot_route_retired'
+  | 'bot_prompt_unreadable'
+  | 'bot_task_not_found'
+  | 'bot_task_exists';
 
 /** A refusal the routes answer as `{ error, code }` with `status`. */
 export class AgentBotError extends Error {
@@ -62,6 +76,18 @@ export class AgentBotPassthroughError extends Error {
   }
 }
 
-export const botNotFound = () => new AgentBotError(404, 'bot_not_found', 'Bot not found.');
+export const botNotFound = () => new AgentBotError(404, 'bot_not_found', 'Agent not found.');
 export const botForbidden = (message: string) => new AgentBotError(403, 'bot_forbidden', message);
 export const botInvalid = (message: string) => new AgentBotError(400, 'bot_invalid', message);
+export const botTaskNotFound = () => new AgentBotError(404, 'bot_task_not_found', 'Task not found.');
+
+/**
+ * An error as a log line may carry it: a database error as its SQLSTATE only (no statement,
+ * values or driver text, which can quote a prompt or a task note), else the error's own message.
+ */
+export function loggedError(error: unknown): string {
+  // A database error keeps its SQLSTATE only: the driver's own message can quote a stored value.
+  const summary = databaseErrorSummary(error);
+  if (summary !== null) return summary.slice(0, summary.indexOf(':'));
+  return error instanceof Error ? error.message : String(error);
+}

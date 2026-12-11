@@ -9,6 +9,7 @@ import { uiRoutes } from '../../lib/routes';
 import { Button } from '../../primitives/button';
 import Loading from '../../primitives/loading';
 import { useUiViewerId } from '../../providers/ui-provider';
+import { beforeDm } from './bot-conversation-dm';
 import { conversationItems, conversationRows, taskReports, withTasks, type ConversationItem } from './bot-conversation-items';
 import { NO_UNREAD, RowView } from './bot-conversation-rows';
 
@@ -57,9 +58,12 @@ export function BotEarlierSessions({
   onReply,
   runs,
   shared = false,
+  before = null,
 }: {
   projectId: string;
   sessionIds: readonly string[];
+  /** The chat's stored DM starts here (`dmConversation`'s `cutoff`): only what came before it draws. Null: everything. */
+  before?: string | null;
   /** The sender's name over a run from someone else (`showSender`). Absent: no names. */
   senderName?: (item: ConversationItem) => string | null;
   /**
@@ -179,6 +183,7 @@ export function BotEarlierSessions({
           sessionId={sessionId}
           messages={messages}
           runs={runsBySession.get(sessionId) ?? NO_RUNS}
+          before={before}
           viewerId={viewerId}
           shared={shared}
           senderName={senderName}
@@ -195,6 +200,8 @@ interface EarlierSessionProps {
   messages: SessionLogMessage[];
   /** Only the tasks this session started. */
   runs: readonly BotRun[];
+  /** Draw only what came before the DM (`beforeDm`). Null: everything. */
+  before: string | null;
   viewerId: string | null | undefined;
   shared: boolean;
   senderName?: (item: ConversationItem) => string | null;
@@ -203,11 +210,13 @@ interface EarlierSessionProps {
 
 /** One older session's rows. Its runs compare by entry, so a re-read that changed none of them draws nothing. */
 const EarlierSession = memo(
-  function EarlierSession({ projectId, sessionId, messages, runs, viewerId, shared, senderName, onReply }: EarlierSessionProps) {
-    const rows = useMemo(
-      () => conversationRows(withTasks(conversationItems(messages), runs, sessionId, taskReports(messages)), viewerId, shared),
-      [messages, runs, sessionId, viewerId, shared],
-    );
+  function EarlierSession({ projectId, sessionId, messages, runs, before, viewerId, shared, senderName, onReply }: EarlierSessionProps) {
+    const rows = useMemo(() => {
+      // Since the DM began, its stored rows draw this session's messages and tasks.
+      const items = conversationItems(messages).filter((item) => beforeDm(item.at, before));
+      const tasks = before ? runs.filter((run) => beforeDm(run.created_at, before)) : runs;
+      return conversationRows(withTasks(items, tasks, sessionId, taskReports(messages)), viewerId, shared);
+    }, [messages, runs, before, sessionId, viewerId, shared]);
     const workHref = uiRoutes().session(projectId, sessionId);
     return (
       <>

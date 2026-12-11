@@ -362,7 +362,7 @@ describe('inbound: only an iMessage is acted on', () => {
     expect(await throttleCount('+15550100041')).toBeNull();
 
     await handleImessageInbound(inbound('+15550100042', 'hello'));
-    expect(await sentTo('+15550100042')).toEqual(["This number isn't connected. Open a Bot's settings in Kortix to connect."]);
+    expect(await sentTo('+15550100042')).toEqual(["This number isn't connected. Open an agent's settings in Kortix to connect."]);
   });
 });
 

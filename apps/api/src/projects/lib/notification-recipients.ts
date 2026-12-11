@@ -23,6 +23,9 @@ import { triggerSlugOf } from './trigger-run-outcome';
 import { resolveTriggerWatchers } from './trigger-watchers';
 import { resolveUserIdentities } from './user-identity';
 import { errorMessage } from '../../shared/error-message';
+import { reportHeadline } from '@kortix/shared';
+import { isAgentChatSession, RUN_REPORT_MAX } from './agent-bots/runs';
+import { readLastTurnAnswer } from './session-last-answer';
 
 export interface SessionClass {
   originClass: SessionOriginClass;
@@ -154,13 +157,27 @@ export async function turnEndNotificationContext(
   turnMessageId: string | null,
 ): Promise<SessionEventContext> {
   const { originClass, isChild } = classifySession(session.metadata, session.origin);
-  const prompterUserId = await orFallback(
-    () => personPrompterOf(session.sessionId, session.accountId, turnMessageId),
-    null,
-    'turn_prompter',
-    session.sessionId,
-  );
-  return { prompterUserId, originClass, isChild };
+  const [prompterUserId, body] = await Promise.all([
+    orFallback(() => personPrompterOf(session.sessionId, session.accountId, turnMessageId), null, 'turn_prompter', session.sessionId),
+    isChild ? Promise.resolve(null) : orFallback(() => reminderReportLine(session.sessionId, turnMessageId), null, 'reminder_report_line', session.sessionId),
+  ]);
+  return { prompterUserId, originClass, isChild, ...(body ? { body } : {}) };
+}
+
+/** Messages read back from a session to find the answer of its last turn. */
+const REPORT_READ_BACK = 20;
+
+/**
+ * The push body of a Bot chat turn a reminder fired: the first line of the turn's answer, so the
+ * person reads what they asked to be reminded of. Null for every other turn (a person's prompt,
+ * another trigger) and every other session. Reads the chat run only for a reminder's turn.
+ */
+export async function reminderReportLine(sessionId: string, turnMessageId: string | null): Promise<string | null> {
+  // The Bot chat check first: one point read on a unique index, empty in a project without Bots.
+  if (!(await isAgentChatSession(sessionId))) return null;
+  if ((await turnPromptSource(sessionId, turnMessageId)) !== 'trigger:reminder') return null;
+  const answer = await readLastTurnAnswer(sessionId, { limit: REPORT_READ_BACK, maxChars: RUN_REPORT_MAX, full: true });
+  return reportHeadline(answer?.text) || null;
 }
 
 /** The recipients' context of a question or permission ask of the running turn. Read only with the flag on. */

@@ -68,6 +68,10 @@ import { SessionPromptDeliverySchema } from '@kortix/api-contract';
 import { WIRE_MESSAGE_ID, isWireIdAheadOf, mintWireMessageId } from '../wire-message-id';
 import { analyticsSource } from '../../middleware/analytics-source';
 import { capturePersonEvent } from './product-events';
+import { captureProductEvent } from '../../shared/product-analytics';
+import { agentChatPromptTarget, reopenAgentChatRun } from '../lib/agent-bots/runs';
+import { deletePersonMessage, editPersonMessage, insertPersonMessage } from '../lib/agent-bots/messages';
+import { botKindOf } from '../lib/agent-bots/task-events';
 import { produce, sessionAudience, sessionMessageEvent } from '../events/producers';
 import { workspaceIdParam } from '../../shared/route-params';
 
@@ -473,6 +477,35 @@ export function registerSessionPromptsRoutes(): void {
         });
       }
 
+      // A reply into a Bot task's session re-opens its run, and a done task (`kortix_bot`). Never throws.
+      if (!enqueued.deduped) await reopenAgentChatRun(loaded.row.metadata, sessionId);
+
+      // A person's prompt into a Bot chat's own session joins the chat's DM (`kortix_bot`): web, mobile and the CLI
+      // all send here, and so do an OAuth app (the Kortix MCP `send_message`) and an API key acting for the person.
+      // Keyed on the prompt's own id, so a retry (deduped) stores it once; awaited, so the person's row takes its
+      // place before any post of the turn it starts. A session-bound credential (an agent's task report, a pointer
+      // note), a service account and a legacy sandbox key are no person message. Never throws.
+      const dmCredential = loaded.actor?.credential.kind;
+      const dmPerson =
+        authorSessionId || isProjectSessionPrincipal(c) || (dmCredential !== 'jwt' && dmCredential !== 'pat') ? null : loaded.userId;
+      // A retry (deduped) writes what the queue holds, never the retry's own body, and only for the person who sent it.
+      const queued = (enqueued.row.payload ?? {}) as { text?: unknown; parts?: unknown };
+      const dmFromQueue = enqueued.deduped;
+      if (dmPerson && (!dmFromQueue || enqueued.row.actorUserId === dmPerson)) {
+        const dm = await insertPersonMessage({
+          projectId,
+          projectMetadata: loaded.row.metadata,
+          sessionId,
+          userId: dmPerson,
+          promptId: enqueued.row.commandId,
+          text: dmFromQueue ? (typeof queued.text === 'string' ? queued.text : '') : text,
+          parts: (dmFromQueue ? (Array.isArray(queued.parts) ? queued.parts : []) : parts) as unknown as ReadonlyArray<Record<string, unknown>>,
+        });
+        if (dm?.created) {
+          capturePersonEvent(c, loaded, projectId, 'bot_message_posted', { author: 'person', via: 'person', bot_kind: botKindOf(dm.agentName) }, dm.message.message_id);
+        }
+      }
+
       const stored = (enqueued.row.payload ?? {}) as Record<string, unknown>;
       const response = {
         prompt_id: enqueued.row.commandId,
@@ -505,22 +538,27 @@ export function registerSessionPromptsRoutes(): void {
       });
 
       // A person's prompt; an agent's session token or an API key is not a person.
-      capturePersonEvent(
-        c,
-        loaded,
-        projectId,
-        'prompt_sent',
-        {
-          session_id: sessionId,
-          model:
-            promptModelRef(overrides.model) ??
-            (typeof (visible.row.metadata as Record<string, unknown> | null)?.model === 'string'
-              ? ((visible.row.metadata as Record<string, unknown>).model as string)
-              : 'default'),
-          attachment_count: parts.filter((part) => (part as { type?: unknown }).type === 'file').length,
-        },
-        idempotencyKey,
-      );
+      // `target`: a Bot chat, a Bot task or any other session (one read, only while `kortix_bot` is on). Not awaited.
+      const promptModel =
+        promptModelRef(overrides.model) ??
+        (typeof (visible.row.metadata as Record<string, unknown> | null)?.model === 'string'
+          ? ((visible.row.metadata as Record<string, unknown>).model as string)
+          : 'default');
+      const attachmentCount = parts.filter((part) => (part as { type?: unknown }).type === 'file').length;
+      // The person and the client are read now: the request context is not ours once the handler returns.
+      const promptPerson = personUserId(c, loaded);
+      const promptSource = analyticsSource(c);
+      if (promptPerson) {
+        void agentChatPromptTarget(loaded.row.metadata, sessionId).then((target) =>
+          captureProductEvent({
+            userId: promptPerson,
+            accountId: loaded.row.accountId,
+            event: 'prompt_sent',
+            dedupeKey: idempotencyKey,
+            properties: { project_id: projectId, session_id: sessionId, model: promptModel, attachment_count: attachmentCount, target, source: promptSource },
+          }),
+        );
+      }
 
       // Fire the targeted drain WITHOUT waiting on it: the response is "your
       // prompt is durable", not "your prompt has been delivered". The drain
@@ -646,6 +684,8 @@ export function registerSessionPromptsRoutes(): void {
       const actor = { userId: loaded.userId, managesSession: visible.canManageLifecycle };
       // The audit row names whose prompt was removed, not only who removed it.
       const removed = async (row: Parameters<typeof serializeRemovedPrompt>[0]) => {
+        // A Bot chat's DM drops the person's message with its prompt (`kortix_bot`). Never throws.
+        await deletePersonMessage(loaded.row.metadata, row.commandId);
         annotateAuditEvent({
           resourceType: 'session_prompt',
           resourceId: effectivePromptId,
@@ -750,6 +790,9 @@ export function registerSessionPromptsRoutes(): void {
         // No drain kick and no hold release: an edit changes a waiting message,
         // it does not send one. `POST /prompts` would do both.
         outcome = await editInboxPrompt(sessionId, promptId, text, { userId: loaded.userId });
+        // A Bot chat's DM shows the person's message as edited (`kortix_bot`), also when the interrupt below
+        // finds the row already with the agent: the text changed. Never throws.
+        if (outcome.outcome === 'edited') await editPersonMessage(loaded.row.metadata, outcome.row.commandId, text);
       }
       if (body.delivery === 'interrupt' && (!outcome || outcome.outcome === 'edited')) {
         outcome = await interruptInboxPrompt(sessionId, promptId, { userId: loaded.userId });

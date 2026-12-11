@@ -23,8 +23,9 @@
  */
 
 import { connectorCalls, projectSessions, sessionColleagueAccess, sessionPendingPermissions, sessionPendingQuestions } from '@kortix/db';
-import { and, desc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, or, sql, type AnyColumn, type SQL } from 'drizzle-orm';
 import { isUnattendedSessionMetadata } from '../../channels/question-release';
+import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { db } from '../../shared/db';
 import { isUnattendedSession } from '../session-lifecycle/unattended-runtime-recovery';
 import { describeColleagueAccess, listOpenColleagueAccessAsks } from './colleague-access';
@@ -147,9 +148,15 @@ export async function listOpenAsks(input: {
   surfaceSessionId?: string;
   sessionIds?: readonly string[];
   limit?: number;
+  /** The project's metadata. With `kortix_bot` off, the closed Bot task read is skipped. Absent: it runs. */
+  projectMetadata?: unknown;
 }): Promise<SessionAsk[]> {
   const limit = Math.min(Math.max(input.limit ?? 200, 1), 500);
   if (input.sessionIds && input.sessionIds.length === 0) return [];
+  // A Bot task the person marked done or archived waits on no one: its asks leave every list but its own session's.
+  // Dropped in each read, before its limit, so closed tasks never crowd out open asks. Re-opening the task brings them back.
+  const botTasks = !input.surfaceSessionId && (input.projectMetadata === undefined || resolveFeatureFlag(input.projectMetadata, 'kortix_bot'));
+  const open = (...columns: AnyColumn[]) => (botTasks ? and(...columns.map(notInClosedBotTask)) : undefined);
   const qSurface = input.surfaceSessionId
     ? or(eq(sessionPendingQuestions.surfaceSessionId, input.surfaceSessionId), and(isNull(sessionPendingQuestions.surfaceSessionId), eq(sessionPendingQuestions.sessionId, input.surfaceSessionId)))
     : undefined;
@@ -175,6 +182,7 @@ export async function listOpenAsks(input: {
           pendingAskNotExpired(sessionPendingQuestions.expiresAt),
           qSurface,
           input.sessionIds ? inArray(sessionPendingQuestions.sessionId, [...input.sessionIds]) : undefined,
+          open(sessionPendingQuestions.sessionId, sessionPendingQuestions.surfaceSessionId),
         ),
       )
       .orderBy(desc(sessionPendingQuestions.askedAt))
@@ -200,6 +208,7 @@ export async function listOpenAsks(input: {
           pendingAskNotExpired(sessionPendingPermissions.expiresAt),
           pSurface,
           input.sessionIds ? inArray(sessionPendingPermissions.sessionId, [...input.sessionIds]) : undefined,
+          open(sessionPendingPermissions.sessionId, sessionPendingPermissions.surfaceSessionId),
         ),
       )
       .orderBy(desc(sessionPendingPermissions.askedAt))
@@ -219,11 +228,12 @@ export async function listOpenAsks(input: {
           eq(connectorCalls.status, 'pending_approval'),
           pendingAskNotExpired(connectorCalls.expiresAt),
           input.sessionIds ? inArray(connectorCalls.sessionId, [...input.sessionIds]) : undefined,
+          open(connectorCalls.sessionId),
         ),
       )
       .orderBy(desc(connectorCalls.createdAt))
       .limit(limit),
-    listOpenColleagueAccessAsks({ projectId: input.projectId, sessionIds: input.sessionIds, limit }),
+    listOpenColleagueAccessAsks({ projectId: input.projectId, sessionIds: input.sessionIds, limit, sessionFilter: (column) => open(column) }),
   ]);
 
   // A connector call records only its own session: resolve the surface here.
@@ -297,6 +307,15 @@ export async function listOpenAsks(input: {
     for (const ask of shown) ask.agent_name = agents.get(ask.surface_session_id) ?? null;
   }
   return shown;
+}
+
+/** `column` (a session id, or null) is no session of a closed Bot task, nor a child session such a task started. */
+function notInClosedBotTask(column: AnyColumn): SQL {
+  return sql`(${column} is null or (
+    not exists (select 1 from kortix.agent_chat_tasks t where t.session_id = ${column}::text and t.state in ('done', 'archived'))
+    and not exists (
+      select 1 from kortix.agent_chat_runs r join kortix.agent_chat_tasks t on t.session_id = r.parent_session_id
+       where r.session_id = ${column}::text and t.state in ('done', 'archived'))))`;
 }
 
 function toIso(value: unknown): string {

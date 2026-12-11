@@ -1,5 +1,5 @@
-import type { Bot, BotRun, NeedsYouItem, NeedsYouKind } from '@kortix/sdk';
-import { isMyKortixAgentName } from '@kortix/shared';
+import type { Bot, BotRun, BotTaskCounts } from '@kortix/sdk';
+import { isMyKortixAgentName, MY_KORTIX_AGENT_NAME } from '@kortix/shared';
 
 /**
  * The pure rules behind the Bots column and the All bots page: which Bot sits
@@ -53,32 +53,46 @@ export function ownBotCount(
   ).length;
 }
 
-/** The Needs-you groups, in the order the column lists them: what blocks an agent first. */
-export const NEEDS_YOU_KIND_ORDER: readonly NeedsYouKind[] = [
-  'question',
-  'permission',
-  'approval',
-  'access',
-  'review',
-  'change_request',
-  'goal',
-];
-
-export interface NeedsYouGroup {
-  kind: NeedsYouKind;
-  items: NeedsYouItem[];
+/**
+ * Whether the sidebar draws the `chat` layout (the Spaces list). With
+ * `kortix_bot` on the sidebar has one layout, and `/chat` and `/dm/<agent>`
+ * open the Bot instead, so `chat` no longer changes the sidebar.
+ */
+export function chatSidebarLayout(flags: { chat: boolean; kortixBot: boolean }): boolean {
+  return flags.chat && !flags.kortixBot;
 }
 
-/** Items grouped by kind in `NEEDS_YOU_KIND_ORDER`; each group keeps the feed's order (newest first). Empty kinds are left out. */
-export function groupNeedsYou(items: readonly NeedsYouItem[]): NeedsYouGroup[] {
-  return NEEDS_YOU_KIND_ORDER.map((kind) => ({ kind, items: items.filter((item) => item.kind === kind) })).filter(
-    (group) => group.items.length > 0,
-  );
+/** The Tasks row's count: the caller's open tasks that need them, plus the ones ready for their review. */
+export function tasksNavCount(counts: Pick<BotTaskCounts, 'needs_you' | 'ready'> | null | undefined): number {
+  if (!counts) return 0;
+  return Math.max(0, counts.needs_you) + Math.max(0, counts.ready);
 }
 
-/** One list in `NEEDS_YOU_KIND_ORDER`, newest first inside a kind: the row's kind glyph tells the kinds apart. */
-export function sortNeedsYou(items: readonly NeedsYouItem[]): NeedsYouItem[] {
-  return groupNeedsYou(items).flatMap((group) => group.items);
+/**
+ * A Bot row's one signal in its trailing lane: `unread` (the Bot wrote since
+ * the caller last read the chat), else `working` (one of its tasks works),
+ * else none. Never a count: the Tasks row counts task work. Pure.
+ */
+export function botRowSignal(
+  bot: Pick<Bot, 'status'> & { archived_at?: string | null; unread?: boolean; working_count?: number },
+): 'unread' | 'working' | null {
+  if (bot.archived_at) return null;
+  if (bot.unread) return 'unread';
+  if ((bot.working_count ?? 0) > 0 || bot.status === 'working') return 'working';
+  return null;
+}
+
+/**
+ * The Bot an agent's chat route opens with `kortix_bot` on: `/chat` (no name:
+ * My Kortix) and `/dm/<agent>` go to that agent's Bot. Every primary agent is
+ * a Bot, and a Bot's id is its agent name; My Kortix's legacy name maps to its
+ * current one. Null for a blank name. Pure.
+ */
+export function botIdForAgentChat(agentName?: string | null): string | null {
+  if (agentName === undefined || agentName === null) return MY_KORTIX_AGENT_NAME;
+  const name = agentName.trim();
+  if (!name) return null;
+  return isMyKortixAgentName(name) ? MY_KORTIX_AGENT_NAME : name;
 }
 
 /**
@@ -186,20 +200,6 @@ export function botRowPreview(
   if (text) return bot.last_message?.from === 'person' ? youPrefix(text) : text;
   const description = bot.description?.trim();
   return description ? description : null;
-}
-
-/**
- * Open items that wait on the caller for one Bot. `byBot` is the Needs-you
- * feed's `by_bot`: once the feed has answered, it is the one count every
- * surface shows (a Bot it leaves out has 0). Before that, the Bot list's v1
- * count, else the v0 inbox count.
- */
-export function botNeedsYouCount(
-  bot: Pick<Bot, 'bot_id' | 'open_inbox_count'> & { needs_you_count?: number },
-  byBot?: Readonly<Record<string, number>>,
-): number {
-  if (byBot) return byBot[bot.bot_id] ?? 0;
-  return bot.needs_you_count ?? bot.open_inbox_count ?? 0;
 }
 
 /** Whether a text matches a search needle (already lowercased and trimmed). */

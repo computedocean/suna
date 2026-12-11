@@ -3,16 +3,21 @@
  * except that the note reads whether the server has Drive storage.
  *
  * - The chat note (`AGENT_CHAT_NOTE_CONTEXT_KEY`): how the agent talks in a
- *   one-to-one chat. kortixd adds it to the system prompt after the agent's
- *   own prompt, which it never replaces. At most `AGENT_CHAT_NOTE_MAX` chars.
+ *   one-to-one chat, and that the chat is a stored DM: the last message of a
+ *   turn is posted for it (`messages.ts`, `autoPostTurnReply`), anything
+ *   earlier is posted with `kortix board post`, and `kortix board history` reads
+ *   it back. kortixd adds it to the system prompt after the agent's own
+ *   prompt, which it never replaces. At most `AGENT_CHAT_NOTE_MAX` chars.
  * - The chat version (`agentChatVersion`): a stamp of what the chat session
  *   was booted with (the note, and the agent's name, prompt and model pin).
  *   A session whose stamp differs runs on an old identity and is replaced.
  *   The description is not in it: the chat session never sees it.
  * - The pointer note (`agentChatPointerNote`): the one hidden message a new
- *   chat session gets when it replaces an earlier one. It names the earlier
- *   sessions and the command that reads them. No copy of the conversation and
- *   no model-written summary: the agent reads what it needs itself.
+ *   chat session gets when it replaces an earlier one. It names the command
+ *   that reads the conversation (`kortix board history`), the earlier sessions
+ *   and the command that reads the work done in them (`kortix sessions log`).
+ *   No copy of the conversation and no model-written summary: the agent reads
+ *   what it needs itself.
  *
  * The style rules are adapted from the v0 Bot prompt (`lib/bots/prompt.ts`).
  */
@@ -26,7 +31,7 @@ import { driveStorageAvailable } from '../../../drives/volumes';
  * {@link agentChatVersion}, so an open chat on an older note is replaced the
  * next time its person opens it.
  */
-const AGENT_CHAT_NOTE_REVISION = 3;
+const AGENT_CHAT_NOTE_REVISION = 4;
 
 /** Where the Bot's own Drive folder (`/Agents/<slug>`) mounts in its sessions. */
 export const AGENT_DRIVE_MOUNT = '/drives/agent' as const;
@@ -53,13 +58,14 @@ function oneLine(text: string, max: number): string {
  * it, so the note tells the agent to check the folder exists.
  */
 export function agentChatNote(input: AgentChatNoteInput): string {
-  const name = oneLine(input.name, 120) || 'Bot';
+  const name = oneLine(input.name, 120) || 'Agent';
   const mounted = input.driveEnabled && (input.driveAvailable ?? driveStorageAvailable());
   const files = mounted ? `${AGENT_DRIVE_MOUNT}/Files` : '/workspace';
   const memory = `${AGENT_DRIVE_MOUNT}/Memory`;
   const lines = [
     '## This chat',
     `You are ${name}. One person messages you here, in a direct chat, as they would a colleague.`,
+    'Only what is posted to this chat reaches them. The last message of each of your turns is posted for you, so end every turn with your answer.',
     '',
     '## How you talk',
     '- Each message is 1-3 short sentences in plain words. No headings, no preamble, no restating the request, no "Let me know if…".',
@@ -80,15 +86,18 @@ export function agentChatNote(input: AgentChatNoteInput): string {
         ]
       : input.driveEnabled
         ? ['- This workspace has no Drive storage: files stay in this session\'s `/workspace` only. Say so when you hand one over.']
-        : ['- Your own Drive folder is turned off for this Bot: files stay in this session\'s `/workspace` only. Say so when you hand one over.']),
+        : ['- Your own Drive folder is turned off: files stay in this session\'s `/workspace` only. Say so when you hand one over.']),
     '- When you need a decision, ask it with the `question` tool, with the options as short answers. One question at a time.',
     '- Your question shows in this chat and in the person\'s Needs you list. Never point them to a Review inbox.',
     ...(mounted
       ? [`- Memory: one fact per Markdown file in \`${memory}/\`. Read it before work that needs it.`]
       : []),
     '',
-    '## Earlier conversation',
-    'This chat may have started in earlier sessions. When you need something said there, read it: `kortix sessions log <session_id> -n 50 --json`, piped to `rg` or `jq`. Never guess what was said.',
+    '## Posting and reading the chat',
+    '- Post before your turn ends when it helps: a question while you work, a file, the result of long work. Run `kortix board post "<text>"`, with `--file <path>` for each file. A task session you start can post here the same way.',
+    '- Keep your final answer as the last message of your turn; do not post it again with `kortix board post`.',
+    '- Read the conversation with `kortix board history` (`--search <words>`, `--before <seq>`, `--limit <n>`). Never guess what was said.',
+    '- Read the work of an earlier session of this chat: `kortix sessions log <session_id> -n 50 --json`, piped to `rg` or `jq`.',
   ];
   return lines.join('\n').slice(0, AGENT_CHAT_NOTE_MAX);
 }
@@ -125,11 +134,12 @@ export function agentChatPointerNote(previousSessionIds: readonly string[]): str
   const ids = previousSessionIds.slice(0, BOT_LIMITS.previous_sessions_max);
   const newest = ids[0] ?? '<session_id>';
   const body = [
-    'This chat continues from earlier sessions. Earlier sessions of this chat, newest first:',
+    'This chat continues from earlier sessions. Read what was said in it with `kortix board history` (`--search <words>` finds a message).',
+    'Earlier sessions of this chat, newest first:',
     ...ids.map((id) => `- ${id}`),
     '',
-    `Read one when you need what was said there: \`kortix sessions log ${newest} -n 50 --json\` (pipe it to \`rg\` or \`jq\`; use another id for an older session).`,
-    'Continue as the same Bot. Do not reply to this note.',
+    `Read the work done in one: \`kortix sessions log ${newest} -n 50 --json\` (pipe it to \`rg\` or \`jq\`; use another id for an older session).`,
+    'Continue as the same agent. Do not reply to this note.',
   ];
   return `${BOT_HANDOFF_OPEN}\n${body.join('\n')}\n${BOT_HANDOFF_CLOSE}`;
 }

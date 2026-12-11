@@ -11,8 +11,12 @@ import { shownResultDetail, shownResultGlyph, type BotMediaItem } from './bot-me
 
 type FileResult = Extract<BotMediaItem, { kind: 'file' }>;
 
-/** The kinds whose first page reads at card size. Others show their type glyph. */
-const PAGED: ReadonlySet<FileCategory> = new Set(['code', 'text', 'pdf', 'docx', 'pptx', 'xlsx', 'csv', 'html', 'image']);
+/**
+ * The kinds whose first page reads at card size. Others show their type glyph.
+ * Never `html`: its page is a live document that runs its own scripts, so it
+ * runs only when the person opens the file.
+ */
+const PAGED: ReadonlySet<FileCategory> = new Set(['code', 'text', 'pdf', 'docx', 'pptx', 'xlsx', 'csv', 'image']);
 
 /** The page is the document at this zoom: a 220px page lays it out at ~490px, like a narrow window. */
 const PAGE_SCALE = 0.45;
@@ -27,10 +31,19 @@ const noAnnotations = () => [];
 export function BotFileCard({ result, shape, onOpen }: { result: FileResult; shape?: string; onOpen: (path: string) => void }) {
   const t = useTranslations('hardcodedUi.i18nComplete');
   const paged = PAGED.has(getFileCategory(result.path));
+  const open = () => onOpen(result.path);
+  // A div, not a <button>: the page preview inside renders the file's own
+  // controls (a checklist's checkboxes are buttons), and a button may not hold one.
   return (
-    <button
-      type="button"
-      onClick={() => onOpen(result.path)}
+    <div
+      role="button"
+      tabIndex={0}
+      onClick={open}
+      onKeyDown={(event) => {
+        if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
+        event.preventDefault();
+        open();
+      }}
       aria-label={`${t.raw('text324b134f57c7')} ${result.name}`}
       className={cn(
         'group/file bg-background focus-visible:ring-ring flex w-full min-w-0 cursor-pointer flex-col overflow-hidden rounded-2xl border text-left outline-none focus-visible:ring-2',
@@ -52,7 +65,7 @@ export function BotFileCard({ result, shape, onOpen }: { result: FileResult; sha
           <span className="text-muted-foreground truncate text-xs">{shownResultDetail(result)}</span>
         </span>
       </div>
-    </button>
+    </div>
   );
 }
 

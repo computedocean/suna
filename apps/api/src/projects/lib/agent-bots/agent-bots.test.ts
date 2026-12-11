@@ -69,6 +69,16 @@ describe('agentChatNote', () => {
     expect(note).toContain('Never guess');
   });
 
+  test('a DM: the last message of a turn is posted; earlier posts and the history go through kortix chat', () => {
+    const note = agentChatNote({ name: 'Ledger', driveEnabled: true, driveAvailable: true });
+    expect(note).toContain('in a direct chat');
+    expect(note).toContain('The last message of each of your turns is posted for you');
+    expect(note).toContain('`kortix board post "<text>"`, with `--file <path>` for each file');
+    expect(note).toContain('A task session you start can post here the same way.');
+    expect(note).toContain('do not post it again with `kortix board post`');
+    expect(note).toContain('`kortix board history` (`--search <words>`, `--before <seq>`, `--limit <n>`)');
+  });
+
   test('a question shows in this chat and in Needs you, never in a Review inbox', () => {
     const note = agentChatNote({ name: 'Ledger', driveEnabled: false });
     expect(note).toContain('Your question shows in this chat and in the person\'s Needs you list.');
@@ -173,8 +183,9 @@ describe('agentChatPointerNote', () => {
     expect(note).toContain('- ses_0');
     expect(note).toContain(`- ses_${BOT_LIMITS.previous_sessions_max - 1}`);
     expect(note).not.toContain(`- ses_${BOT_LIMITS.previous_sessions_max}\n`);
+    expect(note).toContain('`kortix board history`');
     expect(note).toContain('kortix sessions log ses_0 -n 50 --json');
-    expect(note).toContain('Continue as the same Bot. Do not reply to this note.');
+    expect(note).toContain('Continue as the same agent. Do not reply to this note.');
   });
 });
 
@@ -296,7 +307,7 @@ describe('runs', () => {
   test('a run on the wire: bot_id is the slug, no channel', () => {
     const now = new Date('2026-01-01T00:00:00Z');
     const run = serializeAgentChatRun(
-      { runId: 'r', chatId: 'c', sessionId: 's', parentSessionId: 'p', trigger: 'child', requestedByUserId: 'u', title: 't', status: 'running', steps: [], createdAt: now, finishedAt: null },
+      { runId: 'r', chatId: 'c', sessionId: 's', parentSessionId: 'p', trigger: 'child', requestedByUserId: 'u', title: 't', status: 'running', steps: [], createdAt: now, finishedAt: null, report: null, outputs: [], updatedAt: now },
       'ledger',
     );
     expect(run).toEqual({

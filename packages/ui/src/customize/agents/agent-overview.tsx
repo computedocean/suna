@@ -20,7 +20,7 @@
 import { isPrimaryAgent, type AgentCapabilityGrant, type AgentConfigBlock, type ProjectConfigSummary } from '@kortix/sdk';
 import { EyedropperIcon, PencilSimpleIcon } from '@phosphor-icons/react';
 import { useAgentFeedback, useFeatureFlag } from '@kortix/sdk/react';
-import { useState } from 'react';
+import { type KeyboardEvent, useState } from 'react';
 
 import { useTranslations as useI18nTranslations } from '../../i18n';
 import { agentDisplayName } from '../../internal/components/agent-mark';
@@ -45,6 +45,7 @@ import {
   useLocalizedAgentConfigCatalog,
 } from '../sections/view/agent-editor';
 import { AgentInstructions } from './agent-instructions';
+import { radioStep } from './radio-step';
 
 type Agent = ProjectConfigSummary['agents'][number];
 
@@ -269,7 +270,7 @@ function colorFace(value: string | undefined, t: ReturnType<typeof useI18nTransl
 }
 
 /** Swatches, then a hex field whose eyedropper opens the system picker. */
-function AgentColorField({ value, onChange }: { value: string | undefined; onChange: (next: string | undefined) => void }) {
+export function AgentColorField({ value, onChange }: { value: string | undefined; onChange: (next: string | undefined) => void }) {
   const t = useI18nTranslations('agentEditor.tabs');
   const current = value?.toLowerCase();
   const [typed, setTyped] = useState<string | null>(null);
@@ -279,12 +280,25 @@ function AgentColorField({ value, onChange }: { value: string | undefined; onCha
     else if (HEX.test(hex)) onChange(hex);
     setTyped(null);
   };
+  // Arrow keys move the choice across the swatches, as a radio group does (`radioStep`).
+  const swatches: Array<string | undefined> = [undefined, ...AGENT_COLORS.map((c) => c.hex)];
+  const checkedIndex = Math.max(0, swatches.indexOf(current));
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const rtl = getComputedStyle(event.currentTarget).direction === 'rtl';
+    const index = swatches.indexOf(current);
+    const next = radioStep(event.key, index < 0 ? 0 : index, swatches.length, rtl);
+    if (next === null) return;
+    event.preventDefault();
+    onChange(swatches[next]);
+    event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]?.focus();
+  };
   return (
     <div className="space-y-2">
-      <div role="radiogroup" aria-label={t('color')} className="flex items-center gap-1.5">
+      <div role="radiogroup" aria-label={t('color')} className="flex items-center gap-1.5" onKeyDown={onKeyDown}>
         <button
           type="button"
           role="radio"
+          tabIndex={checkedIndex === 0 ? 0 : -1}
           aria-checked={!current}
           aria-label={t('colorNone')}
           onClick={() => onChange(undefined)}
@@ -295,6 +309,7 @@ function AgentColorField({ value, onChange }: { value: string | undefined; onCha
             key={c.hex}
             type="button"
             role="radio"
+            tabIndex={checkedIndex === swatches.indexOf(c.hex) ? 0 : -1}
             aria-checked={current === c.hex}
             aria-label={t(c.name)}
             onClick={() => onChange(c.hex)}
@@ -348,7 +363,7 @@ function SourceValue({ value }: { value: string }) {
  * is saved. A title per group, rows in one
  * bordered group, no sentence under a title.
  */
-function OverviewSettings({
+export function OverviewSettings({
   agent,
   config,
   block,
@@ -356,6 +371,7 @@ function OverviewSettings({
   showSpace,
   sourcePath,
   projectId,
+  identityElsewhere = false,
 }: {
   agent: Agent;
   config: ProjectConfigSummary;
@@ -366,9 +382,16 @@ function OverviewSettings({
   sourcePath: string;
   /** The Reactions row (`channels`): 👍/👎 people left on this agent's replies. */
   projectId?: string;
+  /**
+   * The one agent editor's General row: its identity card edits the color,
+   * so no Color row here, and the sidebar switch reads "In sidebar".
+   */
+  identityElsewhere?: boolean;
 }) {
   const t = useI18nTranslations('agentEditor.tabs');
   const tPrimary = useI18nTranslations('agentPrimary');
+  const tSettings = useI18nTranslations('agentSettings.general');
+  const primaryLabel = identityElsewhere ? tSettings('inSidebar') : tPrimary('showInSidebar');
   const behavior = block.behavior ?? {};
   const enabled = block.enabled !== false;
   const primary = isPrimaryAgent(behavior);
@@ -396,11 +419,11 @@ function OverviewSettings({
             )}
           </div>
         </SettingRow>
-        <SettingRow label={tPrimary('showInSidebar')} help={tPrimary('showInSidebarHelp')}>
+        <SettingRow label={primaryLabel} help={tPrimary('showInSidebarHelp')}>
           <div className="flex sm:justify-end">
             {editor ? (
               <Switch
-                aria-label={tPrimary('showInSidebar')}
+                aria-label={primaryLabel}
                 checked={primary}
                 onCheckedChange={(v) => {
                   editor.setOc('primary', v);
@@ -453,16 +476,18 @@ function OverviewSettings({
             )}
           </SettingRow>
         ) : null}
-        <SettingRow label={t('color')} help={t('colorHelp')}>
-          {editor ? (
-            <AgentColorField value={behavior.color} onChange={(next) => editor.setOc('color', next)} />
-          ) : (
-            <span className="text-foreground flex items-center gap-2 text-sm sm:justify-end">
-              <span className={cn('size-3.5 shrink-0 rounded-md', face.swatch)} style={face.style} />
-              {face.label}
-            </span>
-          )}
-        </SettingRow>
+        {identityElsewhere ? null : (
+          <SettingRow label={t('color')} help={t('colorHelp')}>
+            {editor ? (
+              <AgentColorField value={behavior.color} onChange={(next) => editor.setOc('color', next)} />
+            ) : (
+              <span className="text-foreground flex items-center gap-2 text-sm sm:justify-end">
+                <span className={cn('size-3.5 shrink-0 rounded-md', face.swatch)} style={face.style} />
+                {face.label}
+              </span>
+            )}
+          </SettingRow>
+        )}
         {projectId ? <AgentFeedbackRow projectId={projectId} agentName={agent.name} /> : null}
       </EditorSection>
 

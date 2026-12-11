@@ -26,6 +26,7 @@ import { readAccessManifest } from '../config-volume-head';
 import { MY_KORTIX_DESCRIPTION, projectBuiltinAgents } from '../my-kortix-agent';
 import { resourceDenierAtRef, type ResourceDenier } from '../project-resources';
 import type { ProjectRow } from '../serializers';
+import { loggedError } from './types';
 
 /** One Bot as the roster knows it: a primary agent, or My Kortix. */
 export interface BotAgent {
@@ -114,7 +115,7 @@ export async function loadBotRoster(project: ConfigStoreProject & { name?: strin
   try {
     manifest = await readAccessManifest(project);
   } catch (error) {
-    logger.warn('[agent-bots] manifest not read; no Bot listed', { project_id: project.projectId, error: error instanceof Error ? error.message : String(error) });
+    logger.warn('[agent-bots] manifest not read; no Bot listed', { project_id: project.projectId, error: loggedError(error) });
     return { bots: [], agentKeys: new Set(), manifest: null, readFailed: true };
   }
   return botRosterOf(manifest, project);
@@ -156,7 +157,7 @@ export async function botPrompts(
   if (scope) {
     // A scope that cannot be read hides every file: each prompt stays unknown.
     const denier = await scope().catch((error: unknown) => {
-      logger.warn('[agent-bots] prompt file scope not read', { project_id: project.projectId, error: error instanceof Error ? error.message : String(error) });
+      logger.warn('[agent-bots] prompt file scope not read', { project_id: project.projectId, error: loggedError(error) });
       return 'unread' as const;
     });
     if (denier === 'unread') return prompts;
@@ -174,7 +175,7 @@ export async function botPrompts(
       else logger.warn('[agent-bots] prompt file not read', { project_id: project.projectId, agent: slug, error: String(result.reason) });
     });
   } catch (error) {
-    logger.warn('[agent-bots] prompt files not read', { project_id: project.projectId, error: error instanceof Error ? error.message : String(error) });
+    logger.warn('[agent-bots] prompt files not read', { project_id: project.projectId, error: loggedError(error) });
   }
   return prompts;
 }

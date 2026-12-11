@@ -1,7 +1,6 @@
 'use client';
 
 import { ApiError, type Bot, type DriveEntry } from '@kortix/sdk';
-import { useNeedsYou } from '@kortix/sdk/react';
 import { FileTextIcon, FolderSimpleIcon, GlobeSimpleIcon, TerminalIcon } from '@phosphor-icons/react';
 
 import { useDriveAvailability, useDriveFolder, useProjectDrive } from '../../files/drives/use-drives';
@@ -12,20 +11,18 @@ import { cn } from '../../lib/utils';
 import { Close } from '../../icons/close';
 import { uiRoutes } from '../../lib/routes';
 import { Button } from '../../primitives/button';
-import { CountBadge } from '../../primitives/count-badge';
 import { ErrorState } from '../../primitives/error-state';
 import Hint from '../../primitives/hint';
 import Loading from '../../primitives/loading';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../primitives/tabs';
 import { UiLink as Link } from '../../providers/ui-provider';
 import { useOptionalSessionPanel } from '../../session/panel/session-panel-provider';
-import { BotNeedsYou } from './bot-inbox';
-import { botNeedsYouCount } from './bot-nav-model';
-import { BotRuns } from './bot-runs';
+import { TasksView } from './tasks/tasks-view';
 
-export type BotPanelTab = 'work' | 'files' | 'needs';
+/** `tasks`: the viewer's tasks with this Bot (list ↔ detail). `folder`: the Bot's own Drive folder. */
+export type BotPanelTab = 'tasks' | 'folder';
 
-export const BOT_PANEL_TABS: ReadonlySet<BotPanelTab> = new Set(['work', 'files', 'needs']);
+export const BOT_PANEL_TABS: ReadonlySet<BotPanelTab> = new Set(['tasks', 'folder']);
 
 /** Most entries the Files tab lists; the rest are one click away in Files. */
 const FILES_MAX = 20;
@@ -49,10 +46,12 @@ function parentPath(path: string): string {
 
 /**
  * The Bot's details, on the right of its DM: what the Bot is for, then Tasks
- * (its working sessions), Folder (its own Drive folder) and Needs you (what
- * its sessions wait on the viewer for). The header opens the chat's Browser,
- * Files and Terminal here. The Bot's configuration lives in the Bot modal the
- * header's gear opens, not here.
+ * (the viewer's tasks with this Bot, the Tasks page's view in its stack
+ * layout: the list, and a task's detail in its place) and Folder (its own
+ * Drive folder, where the workspace has Drive and the Bot keeps one). With
+ * no Folder there is no tab bar: the panel is the tasks. The header opens the
+ * chat's Browser, Files and Terminal here. The Bot's configuration lives in
+ * the agent editor dialog the header's gear opens, not here.
  */
 export function BotPanel({
   projectId,
@@ -73,10 +72,8 @@ export function BotPanel({
   // Files only where the workspace has Drive and the Bot keeps its own folder (My Kortix keeps none).
   const drive = useDriveAvailability(projectId);
   const filesShown = drive.enabled && !bot.builtin && !!bot.drive_path;
-  const fallback: BotPanelTab = 'work';
-  const current: BotPanelTab = BOT_PANEL_TABS.has(tab) && (tab !== 'files' || filesShown) ? tab : fallback;
-  // The feed's own count, as the header and the sidebar row show it.
-  const waiting = botNeedsYouCount(bot, useNeedsYou(projectId).data?.by_bot);
+  const current: BotPanelTab = tab === 'folder' && filesShown ? 'folder' : 'tasks';
+  const tasks = <TasksView projectId={projectId} layout="stack" scope={{ botId: bot.bot_id }} />;
   // The chat's computer, as on a session page: its browser, its files (the Bot's folder is
   // /drives/agent), its terminal. Each opens in this panel's place.
   const computer = useOptionalSessionPanel();
@@ -108,41 +105,26 @@ export function BotPanel({
           </Button>
         </Hint>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        {/* The header already shows the Bot's mark and name: only what it is for. */}
-        {bot.description ? <p className="text-muted-foreground line-clamp-2 px-5 pt-4 pb-1 text-sm text-pretty">{bot.description}</p> : null}
-        <Tabs value={current} onValueChange={(next) => onTabChange(next as BotPanelTab)} className="gap-0">
-          {/* Small button tabs (the sidebar's secondary tabs) in a bordered row; `px-2.5` on the
-              row puts the first label on the panel's content edge, as the header's. */}
-          <div className="border-border flex shrink-0 items-center border-b px-2.5 py-2">
-            <TabsList type="secondary" size="sm" className="w-full justify-start gap-0.5 overflow-x-auto">
-              <TabsTrigger value="work" className="w-fit flex-none px-2.5">
-                {tTabs('tabs.work')}
-              </TabsTrigger>
-              {filesShown ? (
-                <TabsTrigger value="files" className="w-fit flex-none px-2.5">
-                  {tPage('files.tab')}
-                </TabsTrigger>
-              ) : null}
-              <TabsTrigger value="needs" className="w-fit flex-none gap-1.5 px-2.5">
-                {tTabs('tabs.needsYou')}
-                {waiting > 0 ? <CountBadge count={waiting} tone="waiting" /> : null}
-              </TabsTrigger>
-            </TabsList>
-          </div>
-          <TabsContent value="work">
-            <BotRuns projectId={projectId} bot={bot} />
+      {/* The header already shows the Bot's mark and name: only what it is for. */}
+      {bot.description ? <p className="text-muted-foreground line-clamp-2 shrink-0 px-5 pt-4 pb-1 text-sm text-pretty">{bot.description}</p> : null}
+      {filesShown && bot.drive_path ? (
+        <Tabs value={current} onValueChange={(next) => onTabChange(next as BotPanelTab)} className="min-h-0 flex-1 gap-0">
+          {/* Section tabs on a hairline; `px-5` puts the first label on the panel's content edge. */}
+          <TabsList type="underline" className="border-border shrink-0 justify-start border-b px-5">
+            <TabsTrigger value="tasks">{tTabs('tabs.work')}</TabsTrigger>
+            <TabsTrigger value="folder">{tPage('files.tab')}</TabsTrigger>
+          </TabsList>
+          {/* Tasks fills the pane: the list scrolls, a task's detail keeps its composer at the bottom. */}
+          <TabsContent value="tasks" className="flex min-h-0 flex-1 flex-col">
+            {tasks}
           </TabsContent>
-          {filesShown && bot.drive_path ? (
-            <TabsContent value="files">
-              <BotFiles projectId={projectId} bot={bot} path={bot.drive_path} />
-            </TabsContent>
-          ) : null}
-          <TabsContent value="needs">
-            <BotNeedsYou projectId={projectId} botId={bot.bot_id} />
+          <TabsContent value="folder" className="min-h-0 flex-1 overflow-y-auto">
+            <BotFiles projectId={projectId} bot={bot} path={bot.drive_path} />
           </TabsContent>
         </Tabs>
-      </div>
+      ) : (
+        <div className="flex min-h-0 flex-1 flex-col">{tasks}</div>
+      )}
     </aside>
   );
 }

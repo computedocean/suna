@@ -1,7 +1,19 @@
 'use client';
 
-import type { Bot, SessionLogBlock } from '@kortix/sdk';
-import { classifySendError, mintSessionWireMessageId, useBotRuns, useMarkBotRead, useNeedsYou, useSessionLogThread, useSessionPrompts, type KortixSendError, type UseSessionResult } from '@kortix/sdk/react';
+import { botLiveReply, type Bot, type SessionLogBlock } from '@kortix/sdk';
+import {
+  classifySendError,
+  mintSessionWireMessageId,
+  useBotMessages,
+  useBotRuns,
+  useFeatureFlag,
+  useMarkBotRead,
+  useNeedsYou,
+  useSessionLogThread,
+  useSessionPrompts,
+  type KortixSendError,
+  type UseSessionResult,
+} from '@kortix/sdk/react';
 import { CaretDownIcon } from '@phosphor-icons/react';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
@@ -36,6 +48,7 @@ import {
   type ConversationItem,
   type RetryFile,
 } from './bot-conversation-items';
+import { dmConversation, dmKey } from './bot-conversation-dm';
 import { BotConversationEmpty } from './bot-conversation-empty';
 import { BotGroup, RowView, UnreadLine } from './bot-conversation-rows';
 import { BotEarlierSessions } from './bot-earlier-sessions';
@@ -115,7 +128,7 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
   // The viewer's own message before its echo: the same sender as the echo, so the run does not split.
   const self = useMemo<BotSender | null>(() => (viewerId ? { id: viewerId, name: '' } : null), [viewerId]);
   const senderName = useCallback(
-    (item: ConversationItem) => (item.kind === 'person' && showSender(item, viewerId, memberCount) ? (item.sender?.name ?? null) : null),
+    (item: ConversationItem) => (item.kind === 'person' && showSender(item, viewerId, memberCount) ? item.sender?.name || null : null),
     [viewerId, memberCount],
   );
   // The session's inbox joins the thread, as on the session page. The server
@@ -151,12 +164,28 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
     seenMark.current = threadMark;
     void refetchRuns();
   }, [threadMark, refetchRuns]);
+  // The stored DM (`kortix_bot`): every prompt and every post of the chat, across its sessions.
+  // With no stored message yet (a chat from before the DM, or the flag off), the chat draws the
+  // session log exactly as before. The DM re-reads when the chat session's log says it may hold
+  // something new, and every 5 s while the chat or one of its tasks works.
+  const dmFlag = useFeatureFlag(session.projectId, 'kortix_bot').enabled === true;
+  const taskRunning = useMemo(() => (runList ?? []).some((run) => run.trigger === 'child' && run.status === 'running'), [runList]);
+  const dm = useBotMessages(session.projectId, bot.bot_id, { enabled: dmFlag, sessionId: session.sessionId, live: busy || taskRunning });
+  // A failed re-read keeps the last good pages (react-query holds `data` on error): the stored chat stays on screen.
+  const dmMode = dmFlag && dm.messages.length > 0;
+  // The reply the chat session writes now, until a post carries it (`botLiveReply`).
+  const liveReply = useMemo(
+    () => (dmMode ? botLiveReply(dm.messages, thread?.messages ?? [], { sessionId: session.sessionId, busy }) : null),
+    [dmMode, dm.messages, thread, session.sessionId, busy],
+  );
+  // The chat drawn from the session log: without stored messages, or with the flag off.
   const items = useMemo(() => {
+    if (dmMode) return [];
     const all = conversationItems(thread?.messages ?? []);
     // A failed model call the turn is still retrying is not a failed reply yet.
     const settled = busy && all[all.length - 1]?.kind === 'failed' ? all.slice(0, -1) : all;
     return withTasks(settled, runList ?? [], session.sessionId, taskReports(thread?.messages ?? []));
-  }, [thread, busy, runList, session.sessionId]);
+  }, [dmMode, thread, busy, runList, session.sessionId]);
   const workHref = uiRoutes().session(session.projectId, session.sessionId);
   const canChat = bot.access.use;
   const { sendParts } = session;
@@ -180,13 +209,19 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
   const learned = learnSendIds(sendIds, ownInbox.prompts, ownInbox.sent, [...outgoing, ...failures], inbox.paired);
   if (learned !== sendIds) setSendIds(learned);
   const held = useMemo(() => new Set(thread?.messages.map((m) => m.message_id) ?? []), [thread]);
+  // The DM stores a prompt under its prompt id: the inbox row pairs it with the send (`learnSendIds`).
+  const stored = useMemo(() => new Set(dm.messages.map((m) => m.message_id)), [dm.messages]);
   // A send is in the chat once the inbox lists it or the thread holds a message under one of its
   // ids: its own wire id from the start, so a send first seen as delivered, or already in the log,
   // still matches. A failed post can still reach the server (the response was lost): the same match
   // finds it, so its "Not sent" bubble goes. No count and no text: another message never hides it.
+  // In DM mode the log does not draw a prompt: a send is in the chat once the DM holds it.
   const drawn = useCallback(
-    (send: LocalSend) => listed.has(send.id) || held.has(send.wire) || [...(sendIds.get(send.id) ?? [])].some((id) => held.has(id)),
-    [listed, sendIds, held],
+    (send: LocalSend) =>
+      dmMode
+        ? [...(sendIds.get(send.id) ?? [])].some((id) => stored.has(id))
+        : listed.has(send.id) || held.has(send.wire) || [...(sendIds.get(send.id) ?? [])].some((id) => held.has(id)),
+    [dmMode, listed, sendIds, held, stored],
   );
   // A send drawn once is done: its bubble never comes back. A failure stays: the inbox can
   // still list its optimistic row for a moment after the post failed.
@@ -200,8 +235,9 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
     return prompt ? { id: prompt.prompt_id, text: prompt.full_text ?? prompt.text, at: prompt.created_at } : null;
   }, [ownInbox.prompts]);
 
-  const shown = useMemo<ConversationItem[]>(() => {
-    const out: ConversationItem[] = [...items];
+  // The viewer's sends the chat does not hold yet: drawn after what it holds.
+  const pending = useMemo<ConversationItem[]>(() => {
+    const out: ConversationItem[] = [];
     // Until its echo is in the log: one bubble, never two. A send that failed leaves `outgoing` for `failures`.
     for (const send of outgoing)
       if ((send.text || send.blocks.length > 0) && !drawn(send))
@@ -217,11 +253,37 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
           unsent: failure.error,
           ...(failure.blocks.length > 0 ? { blocks: failure.blocks } : {}),
         });
-    // A dead-lettered prompt has no typed error: its bubble says "Not sent" only.
-    if (failedPrompt && lastPersonText(out, viewerId, shared) !== failedPrompt.text)
+    // A dead-lettered prompt has no typed error: its bubble says "Not sent" only. The DM stores it
+    // under its prompt id: there, its own row says so (`dmConversation`'s `unsent`).
+    if (failedPrompt && !(dmMode && stored.has(failedPrompt.id)) && lastPersonText([...items, ...out], viewerId, shared) !== failedPrompt.text)
       out.push({ kind: 'person', key: FAILED_PROMPT_KEY, text: failedPrompt.text, at: failedPrompt.at, sender: self, unsent: null });
     return out;
-  }, [items, outgoing, failures, drawn, failedPrompt, self, viewerId, shared]);
+  }, [items, dmMode, stored, outgoing, failures, drawn, failedPrompt, self, viewerId, shared]);
+
+  // A post that took the live reply's row keeps its key while the chat is open: the row never remounts.
+  const [adopted, setAdopted] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const dmView = useMemo(
+    () =>
+      dmMode
+        ? dmConversation({
+            messages: dm.messages,
+            complete: !dm.hasOlder,
+            thread: thread?.messages ?? [],
+            busy,
+            live: liveReply,
+            runs: runList ?? [],
+            sessionId: session.sessionId,
+            previousSessionIds,
+            adopted,
+            pending,
+            unsent: failedPrompt?.id ?? null,
+          })
+        : null,
+    [dmMode, dm.messages, dm.hasOlder, thread, busy, liveReply, runList, session.sessionId, previousSessionIds, adopted, pending, failedPrompt],
+  );
+  const adopt = dmView?.adopt;
+  if (adopt && adopted.get(adopt.messageId) !== adopt.key) setAdopted(new Map(adopted).set(adopt.messageId, adopt.key));
+  const shown = useMemo<ConversationItem[]>(() => dmView?.items ?? [...items, ...pending], [dmView, items, pending]);
   // Typing dots while the Bot itself writes. Work it handed to background sessions shows
   // as task cards in the chat: each one its plan, live while the task runs.
   // The sends still drawn before their echo.
@@ -239,13 +301,16 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
   useEffect(() => {
     if (askKey) jump();
   }, [askKey, jump]);
-  const enter = useEnteringKeys(shown, thread !== null);
-  const unread = useUnreadMarker(shown, thread !== null, atEnd);
+  // The chat is on screen once its log is read, and its DM too when the flag is on: what is there
+  // then is history (no fade, no "New" line), not messages that just arrived.
+  const chatLoaded = thread !== null && !(dmFlag && dm.isLoading);
+  const enter = useEnteringKeys(shown, chatLoaded);
+  const unread = useUnreadMarker(shown, chatLoaded, atEnd);
   const lastReplyKey = useMemo(() => {
     for (let i = shown.length - 1; i >= 0; i -= 1) if (shown[i]?.kind !== 'person') return shown[i]?.key ?? null;
     return null;
   }, [shown]);
-  const markSeen = useMarkReadWhenSeen(session.projectId, bot, lastReplyKey, thread !== null, atEnd);
+  const markSeen = useMarkReadWhenSeen(session.projectId, bot, lastReplyKey, chatLoaded, atEnd);
   const onScrollAndSee = useCallback(() => {
     onScroll();
     markSeen();
@@ -257,6 +322,11 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
   // with its own typed error. A resend passes the failed send's `id`, so the server keeps one prompt.
   // `label` and `blocks` are what the bubble draws: a Retry's original text and files.
   const { runtimeSessionId: wireSessionId } = session;
+  // The API stores a prompt in the DM when it accepts it: read the DM once the post resolves.
+  const { refetch: refetchDm } = dm;
+  const readDm = useCallback(() => {
+    if (dmFlag) void refetchDm();
+  }, [dmFlag, refetchDm]);
   const mintIds = useCallback(() => {
     const id = randomUUID();
     return { id, wire: mintSessionWireMessageId(wireSessionId ?? '', id) };
@@ -270,18 +340,18 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
       const send: LocalSend = { id, wire, key, text: shownAs?.label ?? post.text, blocks: [...(shownAs?.blocks ?? [])], at };
       setOutgoing((list) => [...list, send]);
       const parts = [...(post.text ? [{ type: 'text' as const, text: post.text }] : []), ...post.files];
-      sendParts(parts, { clientMessageId: id, messageId: wire }).catch((error: unknown) => {
+      sendParts(parts, { clientMessageId: id, messageId: wire }).then(readDm, (error: unknown) => {
         setOutgoing((list) => list.filter((item) => item.key !== key));
         setFailures((list) => [...list, { ...send, key: `unsent:${id}`, post, error: classifySendError(error) }]);
       });
     },
-    [sendParts, follow, mintIds],
+    [sendParts, follow, mintIds, readDm],
   );
   const { retry: retryPrompt } = inbox;
   const resendUnsent = useCallback(
     (item: ConversationItem) => {
       if (item.kind !== 'person') return;
-      if (item.key === FAILED_PROMPT_KEY && failedPrompt) {
+      if (failedPrompt && (item.key === FAILED_PROMPT_KEY || item.key === dmKey(failedPrompt.id))) {
         follow();
         void retryPrompt(failedPrompt.id).catch(() => {});
         return;
@@ -312,12 +382,13 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
       setOutgoing((list) => [...list, { id, wire, key, text, blocks, at }]);
       try {
         await deliver({ clientMessageId: id, messageId: wire });
+        readDm();
       } catch (error) {
         setOutgoing((list) => list.filter((item) => item.key !== key));
         throw error;
       }
     },
-    [submit, follow, mintIds],
+    [submit, follow, mintIds, readDm],
   );
 
   // The message the next send replies to: Reply on a bubble sets it, the composer clears it.
@@ -357,14 +428,19 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
   }, [canChat, confirmed, working, shown, projectId, sessionId, viewerId, shared, submit]);
   const runtimeSessionId = session.runtimeSessionId ?? undefined;
   const onReply = canChat ? startReply : undefined;
+  // What the busy turn does now ("Reading files..."), under the live reply. Empty: the rotating working labels.
+  const statusText = liveReply?.activity || undefined;
+  // The Bot's name captions its posts in the DM only: a chat drawn from the session log stays as it was.
+  const agentName = dmMode ? bot.name : undefined;
   const groupProps = useMemo(
-    () => ({ enter, workHref, runtimeSessionId, sessionId: session.sessionId, onReply, senderName }),
-    [enter, workHref, runtimeSessionId, session.sessionId, onReply, senderName],
+    () => ({ enter, workHref, runtimeSessionId, sessionId: session.sessionId, onReply, senderName, agentName }),
+    [enter, workHref, runtimeSessionId, session.sessionId, onReply, senderName, agentName],
   );
 
   // A chat with older sessions draws them at once: a session just switched has no log yet
   // (its box is booting), and a blank page there read as a brand-new Bot.
-  const loading = shown.length === 0 && !thread && !session.conversationEmpty && !session.isError && previousSessionIds.length === 0;
+  // The DM's first page holds the chat too: the session log alone would draw, then jump to the DM.
+  const loading = (dmFlag && dm.isLoading) || (shown.length === 0 && !thread && !session.conversationEmpty && !session.isError && previousSessionIds.length === 0);
   if (loading) {
     return (
       <div aria-busy className="flex min-h-0 flex-1 items-center justify-center">
@@ -391,7 +467,8 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
   const lastItem = shown[shown.length - 1];
   // Three dots in the Bot's lane while it works and no reply streams in. A turn held on
   // the person (a question, an approval) shows the ask's own "needs you" line instead.
-  const typing = working && !ask.waiting && !(lastItem?.kind === 'bot' && lastItem.streaming);
+  // In the DM, a step the turn runs after its text (a tool call) shows under the live reply.
+  const typing = working && !ask.waiting && (!(lastItem?.kind === 'bot' && lastItem.streaming) || !!statusText);
   const lastRow = rows[rows.length - 1];
   const typingAlone = typing && !(lastRow?.type === 'group' && lastRow.side === 'bot');
   const history = previousSessionIds.length > 0;
@@ -407,13 +484,30 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
             </div>
           ) : (
             <div ref={contentRef} className={cn(COLUMN, 'flex flex-col gap-4 pt-6 pb-40')}>
-              {/* The older sessions sit above this one's own older pages: they load once those are all in. */}
-              {history && !session.hasOlder ? <BotEarlierSessions projectId={session.projectId} sessionIds={previousSessionIds} senderName={senderName} onReply={onReply} runs={runList} shared={memberCount > 1} /> : null}
-              {session.hasOlder ? <EarlierButton session={session} keepPlace={keepPlace} /> : null}
-              {/* The Bot's hello stays as the thread's first message once the chat starts;
+              {/* The DM's older pages first; once all are in, the history from before the DM: the older
+                  sessions sit above this one's own older pages, and load once those are all in. */}
+              {dmMode && dm.hasOlder ? (
+                <EarlierButton loading={dm.isLoadingOlder} load={dm.loadOlder} keepPlace={keepPlace} />
+              ) : (
+                <>
+                  {history && !session.hasOlder ? (
+                    <BotEarlierSessions
+                      projectId={session.projectId}
+                      sessionIds={previousSessionIds}
+                      senderName={senderName}
+                      onReply={onReply}
+                      runs={runList}
+                      shared={memberCount > 1}
+                      before={dmView?.cutoff ?? null}
+                    />
+                  ) : null}
+                  {session.hasOlder ? <EarlierButton loading={session.isLoadingOlder} load={session.loadOlder} keepPlace={keepPlace} /> : null}
+                </>
+              )}
+              {/* The agent's hello stays as the thread's first message once the chat starts;
                   only the first-task picks go (no `onPick`). It is the start, so it draws
                   once nothing older is left to load. */}
-              {!history && !session.hasOlder ? <BotConversationEmpty bot={bot} /> : null}
+              {!history && !session.hasOlder && !(dmMode && dm.hasOlder) ? <BotConversationEmpty bot={bot} /> : null}
               {rows.map((row, index) => (
                 <Fragment key={row.key}>
                   {row.type === 'group' && row.items[0]?.key === unread.key ? <UnreadLine lineRef={unread.lineRef} /> : null}
@@ -421,13 +515,14 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
                     row={row}
                     {...groupProps}
                     typing={typing && index === rows.length - 1}
+                    statusText={index === rows.length - 1 ? statusText : undefined}
                     retry={retry}
                     resend={canChat && confirmed ? resendUnsent : undefined}
                     unread={unread}
                   />
                 </Fragment>
               ))}
-              {typingAlone ? <BotGroup {...groupProps} items={[]} typing retry={undefined} unread={unread} /> : null}
+              {typingAlone ? <BotGroup {...groupProps} items={[]} typing statusText={statusText} retry={undefined} unread={unread} /> : null}
               {/* What the Bot waits on: the last item, where the reply it waits for would land. */}
               {canChat ? <BotAsks session={session} ask={ask} /> : null}
               <ElsewhereAsks projectId={session.projectId} sessionId={canChat ? session.sessionId : null} botId={bot.bot_id} />
@@ -524,7 +619,9 @@ function ElsewhereAsks({ projectId, sessionId, botId }: { projectId: string; ses
   const elsewhere = useMemo(
     () =>
       (items ?? []).filter(
-        (item) => item.bot_id === botId && !item.href.startsWith('/bot/') && !drawnHere.has(item.id) && needsYouHref(projectId, item) !== null,
+        // A ready task is no ask: its task card header in this chat says it.
+        (item) =>
+          item.bot_id === botId && item.kind !== 'task_ready' && !item.href.startsWith('/bot/') && !drawnHere.has(item.id) && needsYouHref(projectId, item) !== null,
       ),
     [items, botId, projectId, drawnHere],
   );
@@ -573,17 +670,12 @@ function ScrollButton({ unseen, far, onClick }: { unseen: boolean; far: boolean;
   );
 }
 
-function EarlierButton({ session, keepPlace }: { session: UseSessionResult; keepPlace: ConversationScroll['keepPlace'] }) {
+/** "Earlier": the next older page (the session log's, or the DM's), with the messages on screen kept in place. */
+function EarlierButton({ loading, load, keepPlace }: { loading: boolean; load: () => Promise<void>; keepPlace: ConversationScroll['keepPlace'] }) {
   const t = useTranslations('botPage');
   return (
     <div className="flex justify-center">
-      <Button
-        variant="ghost"
-        className="text-muted-foreground"
-        disabled={session.isLoadingOlder}
-        aria-busy={session.isLoadingOlder || undefined}
-        onClick={() => void keepPlace(session.loadOlder)}
-      >
+      <Button variant="ghost" className="text-muted-foreground" disabled={loading} aria-busy={loading || undefined} onClick={() => void keepPlace(load)}>
         {t('chat.earlier')}
       </Button>
     </div>

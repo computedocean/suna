@@ -44,7 +44,9 @@ import { projectSessions } from '@kortix/db';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { logger } from '../lib/logger';
 import { finishBotRun } from './lib/bots/runs';
-import { finishAgentChatRun } from './lib/agent-bots/runs';
+import { reportHeadline, reportOutputs } from '@kortix/shared';
+import { agentChatReportTarget, finishAgentChatRun, type ReadyAgentChatTask } from './lib/agent-bots/runs';
+import { notifySessionEvent } from '../notifications/session-push';
 import { db } from '../shared/db';
 import { registerSessionFailureNotifier } from '../shared/session-failure-notifier';
 import { registerTurnLostNotifier } from '../shared/turn-lost-notifier';
@@ -142,8 +144,12 @@ export async function notifyParentOfSubagentTurn(input: {
     const read = await readReport(child);
     // A Bot's child run settles with its turn (`kortix_bot`, lib/bots/runs.ts). A no-op for any other session.
     await finishBotRun(child.sessionId, status === 'completed' && !read.error ? 'done' : 'failed');
-    // The same for a v1 Bot chat's child run (lib/agent-bots/runs.ts).
-    await finishAgentChatRun(child.sessionId, status === 'completed' && !read.error ? 'done' : 'failed');
+    // The same for a v1 Bot chat's child run (lib/agent-bots/runs.ts), with its report and the files it names.
+    const ready = await finishAgentChatRun(child.sessionId, status === 'completed' && !read.error ? 'done' : 'failed', {
+      report: read.text,
+      outputs: reportOutputs(read.text),
+    });
+    if (ready) void notifyTaskReady(ready, read.text);
     const turnError = input.status === 'error' ? [input.errorInfo?.name, input.errorInfo?.message].filter(Boolean).join(': ') : '';
     return await deliver(child, parentId, input.turnMessageId ?? `ended:${Date.now()}`, {
       status: read.error && status === 'completed' ? 'error' : status,
@@ -247,7 +253,7 @@ async function stillWorking(childId: string): Promise<boolean> {
  */
 async function readReport(child: ProjectSessionRow): Promise<{ text: string; error?: string }> {
   try {
-    const answer = await readLastTurnAnswer(child.sessionId, { limit: READ_BACK_MESSAGES, maxChars: 700, full: true });
+    const answer = await readLastTurnAnswer(child.sessionId, { limit: READ_BACK_MESSAGES, maxChars: 2_000, full: true });
     const error = answer?.error ? [answer.error.name, answer.error.message].filter(Boolean).join(': ') || 'the last turn failed' : undefined;
     return { text: answer?.text ?? '', ...(error ? { error } : {}) };
   } catch (err) {
@@ -261,7 +267,8 @@ async function deliver(
   turnKey: string,
   outcome: { status: SubagentNoticeStatus; report: string; error: string | null },
 ): Promise<boolean> {
-  const parent = await loadSession(parentId);
+  // A Bot chat rotated since the child started: its report goes to the chat's current session (lib/agent-bots/runs.ts).
+  const parent = await loadSession(await agentChatReportTarget(parentId));
   const parentMeta = (parent?.metadata ?? {}) as Record<string, unknown>;
   if (!parent || parent.projectId !== child.projectId || typeof parentMeta.deletedAt === 'string') return false;
   const childMeta = (child.metadata ?? {}) as Record<string, unknown>;
@@ -291,6 +298,25 @@ async function deliver(
     key,
     authorSessionId: child.sessionId,
   });
-  logger.info('[subagent-notice] parent notified', { childId: child.sessionId, parentId, status: outcome.status, deduped, coalesced });
+  logger.info('[subagent-notice] parent notified', { childId: child.sessionId, parentId: parent.sessionId, status: outcome.status, deduped, coalesced });
   return !deduped;
+}
+
+/**
+ * A Bot task reached Ready for review: tell its person, with the first line of its report as the
+ * notification body. A task session is a child session, so the turn end itself sends no push.
+ * One notification per settle. Never throws.
+ */
+async function notifyTaskReady(task: ReadyAgentChatTask, report: string): Promise<void> {
+  await notifySessionEvent({
+    type: 'completion',
+    sessionId: task.sessionId,
+    projectId: task.projectId,
+    turnMessageId: `task-ready:${task.runId}:${task.finishedAt.getTime()}`,
+    recipients: [task.userId],
+    prompterUserId: null,
+    body: reportHeadline(report),
+  }).catch((err: unknown) => {
+    logger.warn('[subagent-notice] task ready push failed', { sessionId: task.sessionId, error: err instanceof Error ? err.message : String(err) });
+  });
 }

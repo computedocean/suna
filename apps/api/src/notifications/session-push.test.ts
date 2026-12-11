@@ -286,6 +286,17 @@ describe('createSessionNotifier', () => {
     expect(h.delivered[0]).toMatchObject({ kind: 'question', dedupeKey: `question:${SESSION}:que_1` });
   });
 
+  test("a completion with a report line carries it as the inbox body and the push body; other events ignore it", async () => {
+    const h = harness();
+    await h.notify(event({ turnMessageId: 'msg_2', body: 'Reminder: send the weekly total.', recipients: [CREATOR] }));
+    expect(h.delivered[0]).toMatchObject({ kind: 'turn_done', body: 'Reminder: send the weekly total.', pushBody: 'Reminder: send the weekly total.', recipients: [CREATOR] });
+    await h.notify(event({ type: 'error', errorMessage: 'Boom', body: 'Ignored.' }));
+    expect(h.delivered[1]).toMatchObject({ kind: 'turn_error', body: 'Boom' });
+    expect(h.delivered[1]!.pushBody).toBeUndefined();
+    await h.notify(event({ body: '   ' }));
+    expect(h.delivered[2]!.pushBody).toBeUndefined();
+  });
+
   test('a permission is deduped per request', async () => {
     const h = harness();
     await h.notify(event({ type: 'permission', requestId: 'per_1' }));

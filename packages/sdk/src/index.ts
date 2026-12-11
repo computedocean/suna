@@ -534,6 +534,8 @@ export * from './core/runtime/client';
 export * from './core/runtime/attachment-part';
 export * from './core/session';
 export * from './core/session-log';
+/** A Bot chat's live reply beside its stored DM (`useBotMessages`). */
+export { botLiveReply, type BotLiveReply } from './core/bots/live-reply';
 export * from './core/warm-session-pool';
 export {
   createHttpSessionSyncController,

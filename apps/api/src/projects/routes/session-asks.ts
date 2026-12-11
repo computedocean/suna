@@ -92,7 +92,7 @@ export function registerSessionAsksRoutes(): void {
       if (!loaded) return c.json({ error: 'Not found' }, 404);
       const surface = c.req.query('surface_session_id')?.trim() || undefined;
       const limit = Number.parseInt(c.req.query('limit') ?? '', 10);
-      const asks = await listOpenAsks({ projectId, surfaceSessionId: surface, limit: Number.isFinite(limit) ? limit : undefined });
+      const asks = await listOpenAsks({ projectId, surfaceSessionId: surface, limit: Number.isFinite(limit) ? limit : undefined, projectMetadata: loaded.row.metadata });
       if (asks.length === 0) return c.json({ asks: [], total: 0 });
 
       const caller = await approvalCallerOf(c, loaded, projectId);

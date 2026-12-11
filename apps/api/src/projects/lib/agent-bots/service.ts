@@ -9,12 +9,13 @@
  * one grant read, one access check for every slug (the access facts), then
  * one query for the caller's chats, one for their child runs, one session
  * visibility read for those runs and one for the chat sessions (a session
- * the request may not open adds no count and no preview), one session-log
- * query for the last messages, one open-ask query and one batch of prompt
- * reads (the display facts). A per-Bot action (chat, read, runs, the checks
+ * the request may not open adds no count and no preview), one DM query and
+ * one session-log query (chats with no stored message yet) for the last
+ * messages, one open-ask query and one batch of prompt reads (the display
+ * facts). A per-Bot action (chat, read, runs, the checks
  * of an update) reads the access facts only.
  */
-import type { Bot, BotChat, BotCreateInput, BotRun, BotRunStep, BotUpdateInput } from '@kortix/api-contract';
+import type { Bot, BotChat, BotCreateInput, BotMessagesQuery, BotMessagesResponse, BotRun, BotRunStep, BotUpdateInput } from '@kortix/api-contract';
 import { agentChatRuns, agentChats, agentProfiles } from '@kortix/db/schema';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { resolveAgentCapabilities } from '../../../connectors/kortix-agent/agent-capabilities';
@@ -26,9 +27,10 @@ import type { ProjectRow } from '../serializers';
 import { listOpenAsks } from '../session-asks';
 import { agentBotAccess, botVisible, builtinBotRefusedKey } from './access';
 import { writeBotBlock } from './agent-write';
-import { ensureAgentChat } from './chat';
+import { ensureAgentChat, type AgentChatDeps } from './chat';
 import { botVisibilityOf, grantBotToPerson, grantBotToWorkspace, loadAgentGrants, setBotVisibility, type ObjectGrantPrincipal } from './grants';
-import { chatUnread, loadChatTails, type ChatTail } from './last-message';
+import { chatUnread, loadChatMessageTails, loadChatTails, type ChatTail } from './last-message';
+import { listChatMessages } from './messages';
 import {
   capabilityListToStore,
   finishBotProfile,
@@ -71,6 +73,7 @@ interface BotAccessFactSet {
 /** What serializing a set of Bots needs, read once for the set: the access facts and the display facts. */
 interface BotFacts extends BotAccessFactSet {
   chats: Map<string, ChatFacts>;
+  /** By chat id: the newest stored DM message, else the newest message of the chat's current session log. */
   tails: Map<string, ChatTail>;
   needsYou: Map<string, number>;
   /** Null: the prompt file could not be read (`botPrompts`). */
@@ -180,10 +183,19 @@ async function loadBotDisplayFacts(project: ProjectRow, actor: BotActor, access:
   const currentSessions = [...chats.values()].map((chat) => chat.currentSessionId).filter((id): id is string => !!id);
   // A chat session the caller's credential may not open shows no preview and no unread mark.
   const visibleCurrent = await visibleSessionsOf(actor, currentSessions);
-  const [tails, needsYou] = await Promise.all([
-    loadChatTails(currentSessions.filter((id) => visibleCurrent.has(id))),
+  const shown = [...chats.values()].filter((chat) => chat.currentSessionId && visibleCurrent.has(chat.currentSessionId));
+  // The DM and the session log are read together: a chat with no stored message yet (every chat from
+  // before the DM) shows its session log's last message, as before.
+  const [dmTails, logTails, needsYou] = await Promise.all([
+    loadChatMessageTails(shown.map((chat) => chat.chatId)),
+    loadChatTails(shown.map((chat) => chat.currentSessionId!)),
     needsYouCounts(project.projectId, actor, chats),
   ]);
+  const tails = new Map<string, ChatTail>();
+  for (const chat of shown) {
+    const tail = dmTails.get(chat.chatId) ?? logTails.get(chat.currentSessionId!);
+    if (tail) tails.set(chat.chatId, tail);
+  }
   return { ...access, chats, tails, needsYou, prompts, personalFolder, visibleChats: visibleCurrent };
 }
 
@@ -201,7 +213,7 @@ function accessOf(bot: BotAgent, actor: BotActor, facts: BotAccessFactSet) {
 function serializeBot(project: ProjectRow, bot: BotAgent, actor: BotActor, facts: BotFacts): Bot {
   const profile = profileOf(facts.profiles, bot.slug);
   const chat = facts.chats.get(bot.slug) ?? null;
-  const tail = chat?.currentSessionId ? (facts.tails.get(chat.currentSessionId) ?? null) : null;
+  const tail = chat ? (facts.tails.get(chat.chatId) ?? null) : null;
   const needsYou = facts.needsYou.get(bot.slug) ?? 0;
   const working = chat?.workingCount ?? 0;
   const status = !bot.enabled ? 'archived' : needsYou > 0 ? 'waiting' : working > 0 ? 'working' : 'idle';
@@ -323,7 +335,7 @@ async function agentSlugState(projectId: string, userId: string): Promise<{ take
 
 /** Another create holds the profile of this slug: nothing of this request was written. */
 function createRaced(): never {
-  throw new AgentBotError(409, 'bot_exists', 'Another Bot was created with this name at the same time. Try again.');
+  throw new AgentBotError(409, 'bot_exists', 'Another agent was created with this name at the same time. Try again.');
 }
 
 /** The Drive listing failed: never pick a slug blind (the folder it names may hold another agent's files). */
@@ -337,9 +349,9 @@ function driveUnread(): never {
  * `project.agent.write`; the agent is granted to the whole workspace.
  */
 export async function createAgentBot(project: ProjectRow, actor: BotActor, input: BotCreateInput): Promise<Bot> {
-  if (actor.sessionBound) throw botForbidden('A session credential cannot create a Bot.');
+  if (actor.sessionBound) throw botForbidden('A session credential cannot create an agent.');
   const visibility = input.visibility ?? 'private';
-  if (visibility === 'workspace' && !actor.mayWriteAgents) throw botForbidden('Only a person who may edit agents creates a Team Bot.');
+  if (visibility === 'workspace' && !actor.mayWriteAgents) throw botForbidden('Only a person who may edit agents creates a Team agent.');
   const roster = await loadBotRoster(project);
   // An unknown roster could hide the agent this slug names: never pick a slug, or touch a profile, blind.
   if (roster.readFailed) throw new AgentBotPassthroughError(503, { error: 'The workspace config could not be read. Try again.', code: 'manifest_read' });
@@ -404,16 +416,16 @@ export async function updateAgentBot(project: ProjectRow, actor: BotActor, botId
   const { bot, facts } = await visibleAgentBot(project, actor, botId);
   const profile = profileOf(facts.profiles, bot.slug);
   // Every check runs before the first write.
-  if (!accessOf(bot, actor, facts).configure) throw botForbidden('Only the Bot owner or a person who may edit agents changes it.');
+  if (!accessOf(bot, actor, facts).configure) throw botForbidden('Only the agent owner or a person who may edit agents changes it.');
   if (bot.builtin) {
     const refused = builtinBotRefusedKey(input as Record<string, unknown>);
     if (refused) throw botForbidden(`My Kortix is built in: "${refused}" cannot be changed.`);
   }
   if (input.blocked_connectors && input.blocked_connectors.length > 0) {
-    throw botInvalid('A Bot uses the connectors its agent is granted; change them on the agent.');
+    throw botInvalid("Change the agent's connectors in its settings, under Connections.");
   }
   const visibilityChange = input.visibility !== undefined && input.visibility !== botVisibilityOf(facts.grants.get(bot.slug)) ? input.visibility : null;
-  if (visibilityChange === 'workspace' && !actor.mayWriteAgents) throw botForbidden('Only a person who may edit agents makes a Bot a Team Bot.');
+  if (visibilityChange === 'workspace' && !actor.mayWriteAgents) throw botForbidden('Only a person who may edit agents makes an agent a Team agent.');
   const block = {
     title: input.name,
     description: input.description,
@@ -459,19 +471,29 @@ async function instructionsToWrite(project: ProjectRow, actor: BotActor, roster:
   // A file outside the caller's file scope reads as unknown too: it was never served, so it is never overwritten.
   const current = (await botPrompts(project, roster.manifest, [bot], botPromptScope(project, actor.iam, roster.manifest))).get(bot.slug);
   if (current === null) {
-    throw new AgentBotError(409, 'bot_prompt_unreadable', "The Bot's instructions could not be read, so they were not changed. Try again.");
+    throw new AgentBotError(409, 'bot_prompt_unreadable', "The agent's instructions could not be read, so they were not changed. Try again.");
   }
   return instructions;
 }
 
+/**
+ * The slugs of the Bots the caller may use now (the rule of `listAllAgentBotRuns`): a Bot whose
+ * grant was taken away, or that left the roster, lists no task.
+ */
+export async function usableAgentBotSlugs(project: ProjectRow, actor: BotActor): Promise<Set<string>> {
+  const roster = await loadBotRoster(project);
+  const facts = await loadBotAccessFacts(project, actor, roster);
+  return new Set(roster.bots.filter((bot) => accessOf(bot, actor, facts).use).map((bot) => bot.slug));
+}
+
 /** The caller's chat with a Bot, its session created or replaced as needed (chat.ts). */
-export async function openAgentBotChat(project: ProjectRow, actor: BotActor, botId: string): Promise<BotChat> {
+export async function openAgentBotChat(project: ProjectRow, actor: BotActor, botId: string, deps: AgentChatDeps = {}): Promise<BotChat> {
   // The chat is a person's root session: a session credential never opens it (it would drop the caller's agent scope).
-  if (actor.sessionBound) throw botForbidden("A session credential cannot open a person's chat with a Bot.");
+  if (actor.sessionBound) throw botForbidden("A session credential cannot open a person's chat with an agent.");
   const { bot, facts } = await visibleAgentBot(project, actor, botId);
-  if (!accessOf(bot, actor, facts).use) throw botForbidden(bot.enabled ? 'You may not use this Bot.' : 'This Bot is archived.');
+  if (!accessOf(bot, actor, facts).use) throw botForbidden(bot.enabled ? 'You may not use this agent.' : 'This agent is archived.');
   const stamp = await agentChatStamp(project, facts.roster.manifest, bot, profileOf(facts.profiles, bot.slug));
-  return ensureAgentChat(project, actor.userId, { slug: bot.slug, name: bot.name, version: stamp.version });
+  return ensureAgentChat(project, actor.userId, { slug: bot.slug, name: bot.name, version: stamp.version }, deps);
 }
 
 /** The runs of `rows` whose session the caller may open. */
@@ -525,6 +547,24 @@ export async function markAgentBotRead(project: ProjectRow, actor: BotActor, bot
 }
 
 /**
+ * The caller's DM with a Bot, one page (`GET …/bots/:botId/messages`), oldest first. A person only: a
+ * session credential reads its chat through its own session (`GET …/sessions/:id/chat-messages`).
+ * `404 bot_not_found` when the caller may not use the Bot or has no chat with it.
+ */
+export async function listAgentBotMessages(project: ProjectRow, actor: BotActor, botId: string, query: BotMessagesQuery): Promise<BotMessagesResponse> {
+  if (actor.sessionBound) throw botForbidden("A session credential reads its own chat's messages through its session.");
+  const { bot, facts } = await visibleAgentBot(project, actor, botId);
+  if (!accessOf(bot, actor, facts).use) throw botNotFound();
+  const [chat] = await db
+    .select({ chatId: agentChats.chatId })
+    .from(agentChats)
+    .where(and(eq(agentChats.projectId, project.projectId), eq(agentChats.agentName, bot.slug), eq(agentChats.userId, actor.userId)))
+    .limit(1);
+  if (!chat) throw botNotFound();
+  return listChatMessages(chat.chatId, query);
+}
+
+/**
  * Replace a Bot task's plan. Only the task's own session writes it, with its
  * own token: 403 `bot_forbidden` for any other caller, 404 `bot_not_found`
  * when the session is no child run of a Bot chat in this workspace.
@@ -532,6 +572,6 @@ export async function markAgentBotRead(project: ProjectRow, actor: BotActor, bot
 export async function setAgentBotRunPlan(project: ProjectRow, actor: BotActor, sessionId: string, steps: BotRunStep[]): Promise<BotRun> {
   if (actor.sessionId !== sessionId) throw botForbidden("Only the task's own session writes its plan.");
   const updated = await setAgentChatRunPlan(project.projectId, sessionId, steps);
-  if (!updated) throw new AgentBotError(404, 'bot_not_found', 'This session is not a task of a Bot.');
+  if (!updated) throw new AgentBotError(404, 'bot_not_found', 'This session is not a task of an agent.');
   return serializeAgentChatRun(updated.run, updated.agentName);
 }

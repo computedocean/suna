@@ -16,8 +16,10 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import {
   accountDeletionRequests,
+  agentChatMessages,
   agentChatRuns,
   agentChats,
+  agentChatTasks,
   bots,
   botInboxItems,
   botRuns,
@@ -502,13 +504,15 @@ const SESSION_TABLES: Record<string, 'purged' | 'scrubbed' | `kept: ${string}`> 
   'bot_inbox_items.session_id': 'purged',
   'bot_runs.session_id': 'scrubbed',
   'bot_runs.parent_session_id': 'kept: an id',
-  'agent_chat_runs.session_id': 'scrubbed', // a Bot task: title and steps cleared
-  'agent_chat_runs.parent_session_id': 'kept: an id',
   'browser_account_runs.session_id': 'kept: an id', // a Browser account run: ids and times, no session content
   'session_logs.session_id': 'purged',
   'session_log_threads.session_id': 'purged',
   'session_log_messages.session_id': 'purged',
   'session_log_blobs.session_id': 'purged',
+  'agent_chat_messages.session_id': 'purged', // a Bot chat's DM message: the words the session sent or received
+  'agent_chat_runs.session_id': 'scrubbed', // a Bot task: title, steps, report and outputs cleared
+  'agent_chat_runs.parent_session_id': 'kept: an id',
+  'agent_chat_tasks.session_id': 'scrubbed', // a Bot task: title and brief cleared
   'voice_call_turns.session_id': 'purged',
   'session_pending_permissions.session_id': 'purged',
   'session_pending_questions.session_id': 'purged',
@@ -662,12 +666,20 @@ test('a closed account erases Bot content at day 80, not day 79', async () => {
   const [chat] = await db.insert(agentChats).values({ projectId: project.project_id, agentName: 'synthetic-bot', userId: USER }).returning();
   if (!chat) throw new Error('Bot chat fixture missing');
   const [task] = await db.insert(agentChatRuns).values({ chatId: chat.chatId, sessionId: c.sessionId, trigger: 'chat', title: 'synthetic content',
-    steps: [{ title: 'synthetic step', status: 'completed' }] }).returning();
+    steps: [{ title: 'synthetic step', status: 'completed' }], report: 'synthetic report', outputs: [{ path: '/workspace/synthetic.md', kind: 'file' }] }).returning();
+  const [card] = await db.insert(agentChatTasks).values({ taskId: crypto.randomUUID(), chatId: chat.chatId, title: 'synthetic task',
+    brief: 'synthetic brief', state: 'started', origin: 'person', sessionId: c.sessionId }).returning();
+  await db.insert(agentChatMessages).values({ chatId: chat.chatId, seq: 1, author: 'person', userId: USER, sessionId: c.sessionId, text: 'synthetic words', source: 'person' });
+  const chatRows = () => db.select().from(agentChatMessages).where(eq(agentChatMessages.chatId, chat.chatId));
   expect(await tick(79)).toMatchObject({ sessions: 0, failed: 0 });
   expect(await db.select().from(botRuns).where(eq(botRuns.sessionId, c.sessionId))).toEqual([run]);
   expect(await db.select().from(agentChatRuns).where(eq(agentChatRuns.sessionId, c.sessionId))).toEqual([task]);
+  expect(await db.select().from(agentChatTasks).where(eq(agentChatTasks.sessionId, c.sessionId))).toEqual([card]);
+  expect(await chatRows()).toHaveLength(1);
   expect(await tick(80)).toMatchObject({ sessions: 1, failed: 0 });
   expect(await db.select().from(botRuns).where(eq(botRuns.sessionId, c.sessionId))).toEqual([{ ...run, title: '' }]);
-  expect(await db.select().from(agentChatRuns).where(eq(agentChatRuns.sessionId, c.sessionId))).toEqual([{ ...task, title: '', steps: [] }]);
+  expect(await db.select().from(agentChatRuns).where(eq(agentChatRuns.sessionId, c.sessionId))).toEqual([{ ...task, title: '', steps: [], report: null, outputs: [] }]);
+  expect(await db.select().from(agentChatTasks).where(eq(agentChatTasks.sessionId, c.sessionId))).toEqual([{ ...card, title: '', brief: '' }]);
+  expect(await chatRows()).toEqual([]);
   expect(await db.select().from(botInboxItems).where(eq(botInboxItems.sessionId, c.sessionId))).toEqual([]);
 });

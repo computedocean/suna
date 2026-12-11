@@ -4,6 +4,8 @@
  * The route reads who calls and what they may do, then hands plain values to
  * `projects/lib/needs-you/service.ts`. Wire contract: @kortix/api-contract
  * needs-you.ts. Flag off: `403 feature_disabled`. A bad `tz`: `400 needs_you_invalid`.
+ * The mobile app (no Tasks page yet) gets each `task_ready` item as a `review` of
+ * the task session (`withoutTaskItems`).
  */
 import { createRoute, z } from '@hono/zod-openapi';
 import { NEEDS_YOU_LIMITS, NeedsYouResponseSchema } from '@kortix/api-contract';
@@ -12,9 +14,9 @@ import { requireFeatureFlag } from '../../feature-flags/gate';
 import { actorOf } from '../../iam/actor';
 import { auth, errors, json, queryText } from '../../openapi';
 import { workspaceIdParam } from '../../shared/route-params';
-import { loadProjectForUser } from '../lib/access';
+import { loadProjectForUser, projectCapabilityAllowed } from '../lib/access';
 import { projectsApp } from '../lib/app';
-import { isTimeZone, startOfDay } from '../lib/needs-you/map';
+import { isMobileClient, isTimeZone, startOfDay, withoutTaskItems } from '../lib/needs-you/map';
 import { listNeedsYou } from '../lib/needs-you/service';
 import { needsYouCallerOf } from '../lib/http-needs-you-caller';
 
@@ -65,9 +67,10 @@ export function registerNeedsYouRoutes(): void {
         dayStart: startOfDay(new Date(), tz),
         bot,
         // The request's own actor gates which Bots an item may name (a session credential's agent scope included).
-        caller: { ...caller, actor },
+        caller: { ...caller, actor, readsTaskContent: await projectCapabilityAllowed(c, loaded.userId, loaded.row.accountId, loaded.row.projectId, 'project.session.read') },
       });
-      return c.json(body, 200);
+      // The mobile app has no Tasks page yet: it reads a ready task as a review of the task's session.
+      return c.json(isMobileClient(c.req.header('x-kortix-client-version')) ? withoutTaskItems(body) : body, 200);
     },
   );
 }

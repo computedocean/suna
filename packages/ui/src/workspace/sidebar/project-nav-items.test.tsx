@@ -53,7 +53,17 @@ let artifactsFlag = true;
 let libraryFlag = true;
 /** `kortix_bot`: on, the plain sidebar lists the Bots under its Bots row. */
 let botFlag = false;
-let bots: Array<{ bot_id: string; name: string; builtin?: boolean; archived_at?: string | null; access: { use: boolean; configure: boolean; share: boolean } }> = [];
+let bots: Array<{
+  bot_id: string;
+  name: string;
+  builtin?: boolean;
+  archived_at?: string | null;
+  unread?: boolean;
+  needs_you_count?: number;
+  access: { use: boolean; configure: boolean; share: boolean };
+}> = [];
+/** The caller's open task counts (`useBotTaskCounts`), per test. */
+let taskCounts = { needs_you: 0, ready: 0, working: 0, scheduled: 0 };
 let allowed = new Set<string>();
 // App read and artifact read are separate rights: either list can be refused (403) while the other loads.
 type Read = 'ok' | 'loading' | 'denied';
@@ -77,6 +87,7 @@ mock.module('@kortix/sdk/react', () => ({
   }),
   useBots: (projectId: string | null) => (projectId ? query('ok', bots) : query('ok', undefined)),
   usePrefetchBot: () => () => {},
+  useBotTaskCounts: (projectId: string | null) => (projectId ? query('ok', taskCounts) : query('ok', undefined)),
 }));
 const realCan = await import('../../internal/lib/use-project-can');
 mock.module('../../internal/lib/use-project-can', () => ({
@@ -87,10 +98,14 @@ mock.module('../../internal/lib/use-project-can', () => ({
 const realMedia = await import('../../hooks/use-media-query');
 mock.module('../../hooks/use-media-query', () => ({ ...realMedia, useMediaQuery: () => true }));
 
+// More's fold animates with motion: no animation runs in happy-dom (a cancelled one rejects on unmount).
+const { MotionGlobalConfig } = await import('motion/react');
+MotionGlobalConfig.skipAnimations = true;
 const { PROJECT_ACTIONS } = await import('../../internal/lib/project-actions');
 const { SidebarProvider } = await import('../../primitives/sidebar');
 const { IntlTestProvider } = await import('../../test-utils/intl');
-const { ProjectNavItems } = await import('./project-nav-items');
+const { ProjectBotNavItems, ProjectNavItems } = await import('./project-nav-items');
+const { ProjectBotsNavItem } = await import('./footer/project-bots-nav');
 const { RailPagePanel, railPanelPageOf } = await import('./rail-page-panel');
 const { useRailPins } = await import('./rail-pins');
 
@@ -109,9 +124,10 @@ afterEach(async () => {
   artifactRead = 'ok';
   botFlag = false;
   bots = [];
+  taskCounts = { needs_you: 0, ready: 0, working: 0, scheduled: 0 };
 });
 
-async function mountNav() {
+async function mountNav(nav: React.ReactNode = <ProjectNavItems projectId="p1" review={false} customize={false} />) {
   const host = document.createElement('ul');
   document.body.appendChild(host);
   const mounted = createRoot(host);
@@ -121,9 +137,7 @@ async function mountNav() {
     mounted.render(
       <QueryClientProvider client={client}>
         <IntlTestProvider>
-          <SidebarProvider defaultOpen>
-            <ProjectNavItems projectId="p1" review={false} customize={false} />
-          </SidebarProvider>
+          <SidebarProvider defaultOpen>{nav}</SidebarProvider>
         </IntlTestProvider>
       </QueryClientProvider>,
     );
@@ -302,7 +316,7 @@ test('the rail panel shows loading rows while either list is still on its way, t
   ]);
 });
 
-test('kortix_bot on: the plain sidebar lists each Bot under the Bots row, after the fixed rows', async () => {
+test('kortix_bot on: the Bots block lists each live Bot under its heading, My Kortix first', async () => {
   botFlag = true;
   const access = { use: true, configure: true, share: true };
   bots = [
@@ -310,18 +324,66 @@ test('kortix_bot on: the plain sidebar lists each Bot under the Bots row, after 
     { bot_id: 'scout', name: 'Scout', access },
     { bot_id: 'gone', name: 'Gone', archived_at: '2026-12-01T00:00:00.000Z', access },
   ];
-  artifacts = [doc];
-  const host = await mountNav();
+  const host = await mountNav(<ProjectBotsNavItem projectId="p1" />);
   const hrefs = Array.from(host.querySelectorAll('a[href]')).map((a) => a.getAttribute('href'));
-  // The Bots row, then one row per live Bot (an archived one is not drawn), after the Library row.
-  expect(hrefs.slice(-3)).toEqual(['/workspaces/p1/bot', '/workspaces/p1/bot/kortix', '/workspaces/p1/bot/scout']);
+  // The heading (its name and its All Bots grid), then one row per live Bot (an archived one is not drawn).
+  expect(hrefs).toEqual(['/workspaces/p1/bot', '/workspaces/p1/bot', '/workspaces/p1/bot/kortix', '/workspaces/p1/bot/scout']);
   expect(host.querySelector('a[href="/workspaces/p1/bot/scout"]')?.textContent).toContain('Scout');
+  expect(host.querySelector('button[aria-label="New agent"]')).not.toBeNull();
   expect(host.querySelector('[aria-busy]')).toBeNull();
+});
+
+test('kortix_bot on: a Bot row shows only an unread dot or nothing, never a needs-you count', async () => {
+  botFlag = true;
+  const access = { use: true, configure: true, share: true };
+  bots = [
+    { bot_id: 'scout', name: 'Scout', unread: true, needs_you_count: 4, access },
+    { bot_id: 'ledger', name: 'Ledger', needs_you_count: 2, access },
+  ];
+  const host = await mountNav(<ProjectBotsNavItem projectId="p1" />);
+  const scout = host.querySelector('a[href="/workspaces/p1/bot/scout"]')!;
+  const ledger = host.querySelector('a[href="/workspaces/p1/bot/ledger"]')!;
+  expect(scout.querySelector('[role="img"][aria-label="Unread"]')).not.toBeNull();
+  expect(scout.textContent).not.toContain('4');
+  expect(ledger.textContent).toBe('Ledger');
+});
+
+test('kortix_bot on: Tasks leads with needs you + ready for review, then the flag-off rows and their More menu', async () => {
+  botFlag = true;
+  taskCounts = { needs_you: 2, ready: 1, working: 5, scheduled: 1 };
+  artifacts = [doc];
+  const host = await mountNav(<ProjectBotNavItems projectId="p1" />);
+  const off = await mountNav();
+  const hrefs = Array.from(host.querySelectorAll('a[href]')).map((a) => a.getAttribute('href'));
+  const offHrefs = Array.from(off.querySelectorAll('a[href]')).map((a) => a.getAttribute('href'));
+  // Tasks first, then exactly the rows "Customize sidebar" draws with the flag off.
+  expect(hrefs).toEqual(['/workspaces/p1/tasks', ...offHrefs.filter((href) => !href?.startsWith('/workspaces/p1/bot'))]);
+  // Working and Scheduled are not counted: only what waits on the person.
+  expect(host.querySelector('a[href="/workspaces/p1/tasks"]')?.textContent).toBe('Tasks3');
+  // More is the flag-off menu (rows moved under it, then "Customize sidebar"), not a fold.
+  const mores = Array.from(host.querySelectorAll('button')).filter((button) => button.textContent?.includes('More'));
+  expect(mores).toHaveLength(1);
+  // A menu, or below 768px its drawer.
+  expect(mores[0]!.getAttribute('aria-haspopup')).toMatch(/^(menu|dialog)$/);
+  // No Bots row among the nav rows: the Bots block has its own place after them.
+  expect(host.querySelector('a[href^="/workspaces/p1/bot"]')).toBeNull();
+});
+
+test('kortix_bot on: no task waits on the person, the Tasks row has no count', async () => {
+  botFlag = true;
+  taskCounts = { needs_you: 0, ready: 0, working: 3, scheduled: 2 };
+  const host = await mountNav(<ProjectBotNavItems projectId="p1" />);
+  expect(host.querySelector('a[href="/workspaces/p1/tasks"]')?.textContent).toBe('Tasks');
 });
 
 test('kortix_bot off: no Bots row and no spinner', async () => {
   bots = [{ bot_id: 'scout', name: 'Scout', access: { use: true, configure: true, share: true } }];
+  taskCounts = { needs_you: 2, ready: 1, working: 0, scheduled: 0 };
   const host = await mountNav();
   expect(host.querySelector('a[href^="/workspaces/p1/bot"]')).toBeNull();
+  // The plain rows: no Tasks row and no agents' More fold. The plain More row (a menu: Customize sidebar) stays.
+  expect(host.querySelector('a[href^="/workspaces/p1/tasks"]')).toBeNull();
+  const mores = Array.from(host.querySelectorAll('button')).filter((button) => button.textContent?.includes('More'));
+  expect(mores.every((button) => /^(menu|dialog)$/.test(button.getAttribute('aria-haspopup') ?? ''))).toBe(true);
   expect(host.querySelector('[aria-busy]')).toBeNull();
 });

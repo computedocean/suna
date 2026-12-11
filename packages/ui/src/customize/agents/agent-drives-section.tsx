@@ -85,6 +85,8 @@ export function AgentDrivesSection({
         }
       />
     );
+  } else if (plan.data.mounts.length === 0 && agentName) {
+    body = <p className="text-muted-foreground text-sm">{t('emptyDescription')}</p>;
   } else if (plan.data.mounts.length === 0) {
     body = (
       <EmptyState media={<EmptyArt icon={HardDrivesIcon} />} title={t('emptyTitle')} description={agentName ? t('emptyDescription') : t('projectEmptyDescription')} />
@@ -113,12 +115,12 @@ export function AgentDrivesSection({
       action={
         <>
           {canMount && driveId ? (
-            <Button variant="secondary" className="gap-1.5" onClick={() => setPicking(true)}>
-              <PlusIcon className="size-4 shrink-0" />
+            <Button variant="secondary" onClick={() => setPicking(true)}>
+              <PlusIcon />
               {t('mount')}
             </Button>
           ) : null}
-          <ManageButton href={(id) => uiRoutes().drive(id)} />
+          {agentName ? null : <ManageButton href={(id) => uiRoutes().drive(id)} />}
         </>
       }
     >

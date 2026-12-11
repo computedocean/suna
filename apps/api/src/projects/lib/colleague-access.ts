@@ -30,7 +30,7 @@
 import { createHash } from 'node:crypto';
 import type { AgentGrant } from '@kortix/db';
 import { connectors as connectorsTable, sessionColleagueAccess } from '@kortix/db';
-import { and, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import { agentMayUseConnector, agentMayUseEnv } from '../../iam/agent-scope';
 import { canonicalConnectorAlias } from '../../shared/connector-alias';
 import { db } from '../../shared/db';
@@ -423,6 +423,8 @@ export async function listOpenColleagueAccessAsks(input: {
   projectId: string;
   sessionIds?: readonly string[];
   limit: number;
+  /** One more condition on the ask's session id, applied before the limit (`listOpenAsks`: closed Bot tasks). */
+  sessionFilter?: (sessionId: typeof sessionColleagueAccess.sessionId) => SQL | undefined;
 }): Promise<ColleagueAccessAsk[]> {
   if (input.sessionIds && input.sessionIds.length === 0) return [];
   const rows = await db
@@ -434,6 +436,7 @@ export async function listOpenColleagueAccessAsks(input: {
         isNull(sessionColleagueAccess.decidedAt),
         gt(sessionColleagueAccess.expiresAt, sql`NOW()`),
         input.sessionIds ? inArray(sessionColleagueAccess.sessionId, [...input.sessionIds]) : undefined,
+        input.sessionFilter?.(sessionColleagueAccess.sessionId),
       ),
     )
     .orderBy(desc(sessionColleagueAccess.askedAt))

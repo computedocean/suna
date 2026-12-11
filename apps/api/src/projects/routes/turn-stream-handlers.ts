@@ -54,6 +54,7 @@ import {
   turnEndWorkDue,
 } from '../session-turn-ledger';
 import { onPeerTurnEnded } from '../peer-messages/service';
+import { autoPostTurnReply } from '../lib/agent-bots/messages';
 import { notifyParentOfSubagentTurn } from '../subagent-notice';
 
 /** The relay request body, shape only — the route parses JSON into this. */
@@ -621,6 +622,11 @@ async function publishTurnEnd(
         promotedPromptKey: promotedPromptId,
       }),
     );
+    // A Bot chat's turn ended: its last visible text is posted to the person's DM, unless the agent
+    // already posted it this turn (`kortix board post`). One row per turn, so a re-sent end writes
+    // nothing. Only a chat's own session (a task session never posts), only while `kortix_bot` is on.
+    // Tracked, never awaited, never throws.
+    trackDetached(autoPostTurnReply({ sessionId, status, finalText, turnMessageId }));
   }
   return c.json({
     ok,

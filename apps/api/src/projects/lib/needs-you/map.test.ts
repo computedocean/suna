@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { NEEDS_YOU_LIMITS, NeedsYouResponseSchema } from '@kortix/api-contract';
 import { askListable, inboxItem, openAskItem } from './items';
-import { type SourceItem, assembleNeedsYou, isTimeZone, isoOf, itemDetail, itemTitle, plainText, sessionIdsOf, startOfDay } from './map';
+import { type SourceItem, assembleNeedsYou, isMobileClient, isTimeZone, isoOf, itemDetail, itemTitle, plainText, sessionIdsOf, startOfDay, withoutTaskItems } from './map';
 
 const QID = '11111111-1111-4111-8111-111111111111';
 const CALL = '22222222-2222-4222-8222-222222222222';
@@ -258,5 +258,29 @@ describe('assembleNeedsYou', () => {
 
   test('sessionIdsOf collects each session once', () => {
     expect(sessionIdsOf([item('a', { session_id: 's1' }), item('b')], [item('c', { session_id: 's1' }), item('d', { session_id: 's2' })])).toEqual(['s1', 's2']);
+  });
+});
+
+describe('a client without a Tasks page', () => {
+  test('reads a ready task as a review of its session; one with no session is left out; other items stay', () => {
+    const base = { agent_name: 'ledger', bot_id: 'ledger' };
+    const ready = { ...item('task:t1', { kind: 'task_ready', session_id: 's1', href: '/tasks?task=t1' }), ...base };
+    const lost = { ...item('task:t2', { kind: 'task_ready', session_id: null, href: '/tasks?task=t2' }), ...base };
+    const ask = { ...item('ask:question:q1'), ...base };
+    const out = withoutTaskItems({ items: [ready, lost, ask], resolved_today: [{ ...ready, resolved_at: '2026-12-09T11:00:00.000Z' }], by_bot: { ledger: 3 } });
+    expect(out.items.map((entry) => [entry.id, entry.kind, entry.href])).toEqual([
+      ['task:t1', 'review', '/sessions/s1'],
+      ['ask:question:q1', 'question', '/sessions/x'],
+    ]);
+    expect(out.resolved_today[0]).toMatchObject({ kind: 'review', href: '/sessions/s1' });
+    expect(out.by_bot).toEqual({ ledger: 3 });
+  });
+
+  test('the mobile app is the client with no Tasks page', () => {
+    expect(isMobileClient('mobile/1.6.23')).toBe(true);
+    expect(isMobileClient(' Mobile/2.0.0')).toBe(true);
+    expect(isMobileClient('web/1.0.0')).toBe(false);
+    expect(isMobileClient('desktop/1.0.0')).toBe(false);
+    expect(isMobileClient(undefined)).toBe(false);
   });
 });

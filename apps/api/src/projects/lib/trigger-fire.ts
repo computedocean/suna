@@ -16,6 +16,7 @@ import { renderSessionKey, triggerFilterMatches } from './trigger-payload';
 import { keepRunFailure } from '../trigger-execution-store';
 import { TRIGGER_REUSE_RETIRED_AT } from './trigger-run-outcome';
 import { disableSessionReminder, reminderPromptText } from './session-reminders';
+import { reopenAgentChatRun } from './agent-bots/runs';
 import { triggerTargetOf } from './runtime-triggers';
 import { accountMemberRow } from '../../iam/membership-read';
 import type { TriggerFireSource } from './trigger-webhook-auth';
@@ -652,6 +653,8 @@ async function fireSessionReminder(
     : 'no-session';
   if (typeof outcome === 'object') return outcome;
   if (outcome === 'queued' || outcome === 'deduped') {
+    // A fire into a Bot task's session re-opens its run, and a done task (`kortix_bot`). Never throws.
+    if (outcome === 'queued') await reopenAgentChatRun(project.metadata, sessionId!);
     return { status: 'queued', sessionId: sessionId!, deduped: outcome === 'deduped', reason: 'prompt queued for delivery' };
   }
   if (outcome === 'not-in-channel') return { status: 'failed', ...REMINDER_AUTHOR_NOT_IN_CHANNEL, retryable: false };

@@ -5,7 +5,7 @@ import { describe, expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 import { IntlTestProvider } from '../../test-utils/intl';
-import { BotAccessPane } from './bot-modal-access';
+import { AgentPeople } from './agent-people';
 
 createKortix({ backendUrl: 'http://test.local/v1', getToken: async () => 'token' });
 
@@ -19,34 +19,41 @@ const bot = (over: Partial<Bot>) =>
     ...over,
   }) as Bot;
 
-const render = (b: Bot) =>
+const render = (b: Bot | null) =>
   renderToStaticMarkup(
     <QueryClientProvider client={new QueryClient()}>
       <IntlTestProvider>
-        <BotAccessPane projectId="p1" bot={b} />
+        <AgentPeople projectId="p1" agentName="scout" agentLabel="Scout" bot={b} />
       </IntlTestProvider>
     </QueryClientProvider>,
   );
 
-describe('BotAccessPane: sharing reads visibility, ownership reads personal', () => {
-  test('a Personal Bot not shared with the workspace says Personal; Manage access needs project.members.manage (unknown here, so hidden)', () => {
+describe('AgentPeople: sharing reads visibility, ownership reads personal', () => {
+  test('a Personal agent not shared with the workspace says Personal; Manage access needs project.members.manage (unknown here, so hidden)', () => {
     const html = render(bot({}));
     expect(html).toContain('Personal');
     expect(html).toContain('not shared with the workspace');
     expect(html).not.toContain('Manage access');
-    expect(html).not.toContain('Team bot');
+    expect(html).not.toContain('Team agent');
   });
 
-  test('a Personal Bot shared with the workspace says Team bot, owned by the viewer', () => {
+  test('a Personal agent shared with the workspace says Team agent, owned by the viewer', () => {
     const html = render(bot({ visibility: 'workspace' }));
     expect(html).not.toContain('not shared with the workspace');
-    expect(html).toContain('Team bot');
+    expect(html).toContain('Team agent');
     expect(html).toContain('You own Scout.');
   });
 
-  test('a Team Bot someone else created does not claim the viewer owns it', () => {
+  test('a Team agent someone else created does not claim the viewer owns it', () => {
     const html = render(bot({ visibility: 'workspace', personal: false }));
-    expect(html).toContain('Team bot');
+    expect(html).toContain('Team agent');
     expect(html).not.toContain('You own Scout.');
+  });
+
+  test('an agent not in the sidebar says who can use it, with no Bot words', () => {
+    const html = render(null);
+    expect(html).toContain('Who can use it');
+    expect(html).not.toContain('Personal');
+    expect(html).not.toMatch(/\bbot\b/i);
   });
 });

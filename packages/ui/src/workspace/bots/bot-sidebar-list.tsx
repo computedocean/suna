@@ -18,8 +18,6 @@ import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useOptionalSidebar } f
 import { UiLink as Link, useUiPathname, useUiRouter } from '../../providers/ui-provider';
 import { createSessionOpenIntent } from '../sidebar/session-open-intent';
 import { botMatches } from './bot-nav-model';
-import { BotNeedsYouSection } from './bot-needs-you-section';
-import { BotSessionsSection } from './bot-sessions-section';
 import { BotMarkTile, BotRowState, useBotRowPreview } from './bot-status';
 import { CreateBotDialog } from './create-bot-dialog';
 
@@ -65,14 +63,12 @@ function moveBetweenRows(event: KeyboardEvent<HTMLElement>) {
 }
 
 /**
- * The Bots column, in three parts that scroll together:
- *
- * 1. The Bots, one two-line row each in the API's order (My Kortix first):
- *    the mark, the name, one muted line (the last message, else the
- *    description), and a fixed trailing lane (the needs-you count, else the
- *    unread dot, else the live dot). Above 10 Bots a search field sits on top.
- * 2. "Needs you N" across every Bot (`BotNeedsYouSection`).
- * 3. "Sessions": the working sessions grouped by Bot (`BotSessionsSection`).
+ * The Bots column: the Bots only, one two-line row each in the API's order
+ * (My Kortix first): the mark, the name, one muted line (the last message,
+ * else the description), and a fixed trailing lane (the unread dot, else the
+ * working ring; never a count). Above 10 Bots a search field sits on top.
+ * What waits on the person (asks, results to review, what closed today) lives
+ * on the Tasks page and in Review, not here.
  *
  * One column, two hosts: the sidebar panel beside the rail, and the Bots
  * page's own column under the agent rail. The plain sidebar draws the same
@@ -129,7 +125,6 @@ export function BotSidebarList({ projectId }: { projectId: string }) {
     ));
   }
 
-  const ready = flag.enabled && !bots.isLoading && !bots.isError;
   return (
     <div className="flex h-full min-h-0 flex-col gap-2">
       {all.length > SEARCH_THRESHOLD ? (
@@ -153,8 +148,6 @@ export function BotSidebarList({ projectId }: { projectId: string }) {
           <SidebarMenu aria-label={t('title')} className="gap-0.5" onKeyDown={moveBetweenRows}>
             {body}
           </SidebarMenu>
-          {ready ? <BotNeedsYouSection projectId={projectId} bots={all} /> : null}
-          {ready ? <BotSessionsSection projectId={projectId} bots={all} /> : null}
         </div>
       </FadedScrollArea>
     </div>

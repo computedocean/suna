@@ -370,7 +370,7 @@ export async function dataBoundaryStatus(accountId: string): Promise<DataBoundar
       detail:
         (off ? '' : 'Still work. ') +
         'Messages pass through the service you connect: where it keeps them depends on that service and your plan with it. ' +
-        'Kortix email inboxes (Resend), phone numbers (Telnyx) and Kortix Bot over iMessage (Linq) run in the United States.',
+        'Kortix email inboxes (Resend), phone numbers (Telnyx) and iMessage with Kortix agents (Linq) run in the United States.',
     },
     {
       id: 'web_search',

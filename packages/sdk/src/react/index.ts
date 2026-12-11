@@ -233,6 +233,21 @@ export {
   useUpdateBot,
 } from './use-bots';
 export {
+  prefetchBotTask,
+  useBotTask,
+  useBotTaskCounts,
+  useBotTaskReplies,
+  useBotTaskReply,
+  useBotTasks,
+  useCreateBotTask,
+  useCreateSessionReminder,
+  usePrefetchBotTask,
+  useUpdateBotTask,
+  type BotTaskDraft,
+  type BotTaskReplyBubble,
+} from './use-bot-tasks';
+export { useBotMessages, type BotMessagesView } from './use-bot-messages';
+export {
   useWorkspaceCalendarActions,
   useWorkspaceCalendarItem,
   useWorkspaceCalendarItems,

@@ -2164,7 +2164,7 @@ export class PiRuntime {
     const plane = () => this.controlPlane()
     if (!plane()) return []
     const extensions = [messaging({ controlPlane: plane })]
-    if (this.subagentContext.botTask) extensions.push(taskPlan({ controlPlane: plane }))
+    if (this.subagentContext.botTask) extensions.push(taskPlan({ controlPlane: plane, reminders: enabledFeatureFlags(this.env).has(LOOPS_FLAG) }))
     const lead = this.teamListLead()
     if (lead) extensions.push(teamTasks({ controlPlane: plane, teamLead: () => lead, isTeammate: () => this.subagentContext.teamLead !== undefined }))
     return extensions
@@ -2212,13 +2212,14 @@ export class PiRuntime {
   }
 
   /**
-   * Follow-through (`extensions/follow-through.ts`): a top-level session with
-   * Loops on never ends a turn with a wait it set no wake-up for. Not for a
-   * peer message or a trigger-started session: nobody waits on those turns.
+   * Follow-through (`extensions/follow-through.ts`): a top-level session, or
+   * a Kortix Bot's task (`kortix.bot.task`), with Loops on never ends a turn
+   * with a wait it set no wake-up for. Not for a peer message or a
+   * trigger-started session: nobody waits on those turns.
    */
   private followThroughExtensions(): InlineExtension[] {
     const plane = this.controlPlane()
-    if (!plane || this.subagentContext.depth !== 0 || !enabledFeatureFlags(this.env).has(LOOPS_FLAG)) return []
+    if (!plane || (this.subagentContext.depth !== 0 && !this.subagentContext.botTask) || !enabledFeatureFlags(this.env).has(LOOPS_FLAG)) return []
     return [
       followThrough({
         applies: () => {

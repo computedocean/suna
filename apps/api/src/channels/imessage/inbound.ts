@@ -97,7 +97,7 @@ async function pair(ctx: Ctx, code: string, existing: BotHandleRow | null): Prom
   const replay = await pairingReplayed(codeHash, ctx.line, ctx.handle);
   if (replay) {
     log(ctx, 'pairing replayed');
-    return reply(ctx, IMESSAGE_COPY.connected((await botById(replay.botId))?.name ?? 'the Bot'));
+    return reply(ctx, IMESSAGE_COPY.connected((await botById(replay.botId))?.name ?? 'the agent'));
   }
   const attempt = await hitThrottle(ctx.line, ctx.handle, 'pair_fail', PAIR_FAIL_RULE);
   if (attempt.count > PAIR_FAIL_RULE.max) {

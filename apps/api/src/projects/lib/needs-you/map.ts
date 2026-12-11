@@ -81,6 +81,7 @@ export const NEEDS_YOU_HREF = {
   review: (inboxId: string) => `/review?id=${encodeURIComponent(inboxId)}`,
   goal: (goalId: string) => `/goals/${encodeURIComponent(goalId)}`,
   bot: (slug: string) => `/bot/${encodeURIComponent(slug)}`,
+  task: (taskId: string) => `/tasks?task=${encodeURIComponent(taskId)}`,
 } as const;
 
 export const NEEDS_YOU_ID = {
@@ -89,6 +90,7 @@ export const NEEDS_YOU_ID = {
   cr: (crId: string) => `cr:${crId}`,
   call: (executionId: string) => `call:${executionId}`,
   goal: (goalId: string) => `goal:${goalId}`,
+  task: (taskId: string) => `task:${taskId}`,
 } as const;
 
 const newestFirst = (key: 'created_at' | 'resolved_at') => (a: SourceItem, b: SourceItem) => {
@@ -150,4 +152,24 @@ export function sessionIdsOf(...lists: ReadonlyArray<readonly SourceItem[]>): st
   const ids = new Set<string>();
   for (const list of lists) for (const item of list) if (item.session_id) ids.add(item.session_id);
   return [...ids];
+}
+
+/**
+ * The feed for a client that has no Tasks page (the mobile app until its Tasks screen ships): a
+ * `task_ready` item becomes a `review` of the task's session (`/sessions/<id>`), a kind and a link that
+ * client already opens. An item without a session is left out. `by_bot` is unchanged: the item still
+ * waits on the person. Pure.
+ */
+export function withoutTaskItems(body: NeedsYouResponse): NeedsYouResponse {
+  const map = (items: readonly NeedsYouItem[]) =>
+    items.flatMap((item): NeedsYouItem[] => {
+      if (item.kind !== 'task_ready') return [item];
+      return item.session_id ? [{ ...item, kind: 'review', href: NEEDS_YOU_HREF.session(item.session_id) }] : [];
+    });
+  return { ...body, items: map(body.items), resolved_today: map(body.resolved_today) };
+}
+
+/** The request comes from the mobile app (`X-Kortix-Client-Version: mobile/<version>`). A compatibility switch, never access. */
+export function isMobileClient(clientVersion: string | null | undefined): boolean {
+  return /^mobile\//i.test(clientVersion?.trim() ?? '');
 }

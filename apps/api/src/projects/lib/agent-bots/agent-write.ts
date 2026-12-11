@@ -122,14 +122,14 @@ export async function writeBotBlock(input: {
   const agents = raw.agents as Table;
   const existing = agents[slug];
   if (input.create && existing !== undefined) throw new AgentBotError(409, 'bot_exists', `An agent named "${slug}" already exists.`);
-  if (!input.create && !isTable(existing)) throw new AgentBotError(404, 'bot_not_found', 'Bot not found.');
+  if (!input.create && !isTable(existing)) throw new AgentBotError(404, 'bot_not_found', 'Agent not found.');
   const block: Table = isTable(existing) ? existing : {};
   agents[slug] = block;
   const extraWrite = applyBotBlock(block, input.block);
   if (input.create && block.tools === undefined) block.tools = EVERY_GRANT;
   // The prompt file this manifest names, checked at the version it was read at: the roster's check may have read an older one.
   if (extraWrite && (await botPromptScope(project, input.actor, manifest)())?.isDenied(extraWrite.path)) {
-    throw botForbidden("The Bot's instructions file is outside the files you may change.");
+    throw botForbidden("The agent's instructions file is outside the files you may change.");
   }
 
   const parsed = extractAgents({ ...manifest, raw });
@@ -142,7 +142,7 @@ export async function writeBotBlock(input: {
     before,
     after: grantsByAgent(parsed),
   });
-  if (escalation) throw botForbidden(`The Bot would hold ${escalation.dimension} "${escalation.item}", which you do not hold.`);
+  if (escalation) throw botForbidden(`The agent would hold ${escalation.dimension} "${escalation.item}", which you do not hold.`);
 
   manifest.raw = raw;
   const manifestPath = manifest.path || project.manifestPath || MANIFEST_FILENAME;
@@ -154,7 +154,7 @@ export async function writeBotBlock(input: {
     throw error;
   }
   const files = [...writes.files.filter((file) => file.path !== extraWrite?.path), ...(extraWrite ? [extraWrite] : [])];
-  const message = `chore: ${input.create ? 'create' : 'update'} Bot agent ${slug}`;
+  const message = `chore: ${input.create ? 'create' : 'update'} agent ${slug}`;
   if (isVolumeVersion(manifest.commit)) {
     const saved = await saveConfigChange(
       systemConfigWriter(project.accountId),

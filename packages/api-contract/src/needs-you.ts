@@ -4,7 +4,8 @@
  * One list of everything that waits on the caller, from the stores that hold
  * it: parked session asks (questions, permission asks, connector approvals,
  * colleague access), review items, change requests, connector calls held for
- * approval, and goals waiting on a person. No store of its own: each item keeps
+ * approval, goals waiting on a person, and the caller's Bot tasks that are ready
+ * for review. No store of its own: each item keeps
  * its own resolve path (`href`).
  *
  * Every item names the agent whose session asked (`agent_name`) and the Bot it
@@ -33,12 +34,14 @@ export const NEEDS_YOU_LIMITS = {
  * - `review`: a review item (an output or a decision).
  * - `change_request`: a config change waits for review.
  * - `goal`: a goal waits on a person.
+ * - `task_ready`: one of the caller's Bot tasks is ready for review (Bot tasks, `bots.ts`).
+ *   A task with an open ask is listed through that ask instead.
  */
-export const NeedsYouKindSchema = z.enum(['question', 'permission', 'approval', 'access', 'review', 'change_request', 'goal']);
+export const NeedsYouKindSchema = z.enum(['question', 'permission', 'approval', 'access', 'review', 'change_request', 'goal', 'task_ready']);
 export type NeedsYouKind = z.infer<typeof NeedsYouKindSchema>;
 
 export const NeedsYouItemSchema = z.object({
-  /** Stable across reads, prefixed by its store: `ask:`, `review:`, `cr:`, `call:`, `goal:`. */
+  /** Stable across reads, prefixed by its store: `ask:`, `review:`, `cr:`, `call:`, `goal:`, `task:`. */
   id: z.string(),
   kind: NeedsYouKindSchema,
   title: z.string(),
@@ -56,7 +59,7 @@ export const NeedsYouItemSchema = z.object({
 export type NeedsYouItem = z.infer<typeof NeedsYouItemSchema>;
 
 /** The stores Needs you reads. A store that fails to read is named in `failed_sources`. */
-export const NeedsYouSourceSchema = z.enum(['asks', 'review', 'goals']);
+export const NeedsYouSourceSchema = z.enum(['asks', 'review', 'goals', 'tasks']);
 export type NeedsYouSource = z.infer<typeof NeedsYouSourceSchema>;
 
 export const NeedsYouResponseSchema = z.object({

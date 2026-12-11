@@ -57,6 +57,8 @@ export interface DeliverInput {
   emailDefault?: boolean;
   /** A question one tap answers: the phone shows Yes/No buttons (push-payload.ts). */
   answerButtons?: PushAnswerButtons | null;
+  /** The push body in place of the kind's line: the first line of a report (a Bot task, a Bot chat reminder). */
+  pushBody?: string | null;
 }
 
 export interface PresenceState {
@@ -154,6 +156,7 @@ export async function deliver(input: DeliverInput, deps: NotifierDeps = liveNoti
         triggerSlug: input.triggerSlug ?? null,
         accountId: input.accountId,
         answerButtons: input.answerButtons ?? null,
+        pushBody: input.pushBody ?? null,
       });
 
       // The kill switch stops pushes only; email has its own availability check.

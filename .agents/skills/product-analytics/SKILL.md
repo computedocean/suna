@@ -145,6 +145,14 @@ Every client event carries `platform`: `web`, `desktop`, `ios` or `android`.
    - `automation`: a session's own token in a trigger, channel, API or system
      session. The event counts for the account's earliest owner.
    An API key, a service account or an OAuth app still sends nothing.
+   Third exception, decided 2026-12-11: `bot_message_posted` (a message joined
+   a Bot chat's DM) counts both sides of the chat. A person's prompt goes
+   through `capturePersonEvent`; an agent's `kortix board post` (a session's
+   own token) goes through `captureActorEvent`; the turn-end post the platform
+   writes counts for the person whose chat it is, as `bot_task_ready` does.
+   Counts only: `author`, `via` (`person`, `cli`, `auto`) and `bot_kind`,
+   never the text or a file name. `via`, not `source`: both capture paths set
+   `source` to the request surface.
 
 ## Mobile app (decision 2026-11-30)
 

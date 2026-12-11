@@ -116,11 +116,13 @@ export function buildPushContent(input: {
   triggerSlug: string | null;
   accountId?: string;
   answerButtons?: PushAnswerButtons | null;
+  /** The push body in place of the kind's line (`pushBodyFor`): a report's first line. */
+  pushBody?: string | null;
 }): NotificationPushContent {
   return {
     ...(input.answerButtons ? { answerButtons: input.answerButtons } : {}),
     title: input.title.trim() || DEFAULT_PUSH_TITLE,
-    body: pushBodyFor(input.kind, input.body),
+    body: input.pushBody?.trim() || pushBodyFor(input.kind, input.body),
     payload: {
       notificationId: input.notificationId,
       kind: input.kind,

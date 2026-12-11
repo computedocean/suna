@@ -1,18 +1,18 @@
 'use client';
 
 import { useBots, useFeatureFlag } from '@kortix/sdk/react';
-import { PlusIcon, RobotIcon } from '@phosphor-icons/react';
+import { PlusIcon, RobotIcon, SquaresFourIcon } from '@phosphor-icons/react';
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 
 import { CaretRightSolidIcon } from '../../../icons/caret-right-solid';
 import { useTranslations } from '../../../i18n';
-import { NAV_ROW_ACTION_CLASS, ProjectNavRow } from '../../../internal/layout/project-nav-row';
+import { ProjectNavRow } from '../../../internal/layout/project-nav-row';
+import { cn } from '../../../lib/utils';
 import { uiRoutes } from '../../../lib/routes';
 import { Button } from '../../../primitives/button';
 import { CountBadge } from '../../../primitives/count-badge';
 import Hint from '../../../primitives/hint';
 import Loading from '../../../primitives/loading';
-import { cn } from '../../../lib/utils';
 import { SidebarMenuButton, SidebarMenuItem } from '../../../primitives/sidebar';
 import { UiLink as Link, useUiPathname, useUiRouter } from '../../../providers/ui-provider';
 import { sidebarBotRows } from '../../bots/bot-nav-model';
@@ -67,15 +67,16 @@ function writeCollapsed(projectId: string, collapsed: boolean) {
 }
 
 /**
- * The Bots section of the plain sidebar (`sidebar_rail` off), with `kortix_bot`
- * on: a "Bots" row to the Bots page with New Bot (+) at its edge, then one row
- * per Bot (`BotSidebarRow compact`: the mark, the name, the needs-you count or
- * the unread or working state), My Kortix first. Past `SIDEBAR_BOTS` a quiet
- * "All bots N" row links to the Bots page. A Bot page then shows the chat
- * alone (`sidebarListsBots`). The icon rail draws its own Bots panel, so this
- * section is only for the plain sidebar.
+ * The Bots block of the sidebar (`kortix_bot`), after the nav rows and before
+ * Pinned and Sessions: a "Bots" nav row to the Bots page (its glyph turns into
+ * a caret on hover that folds the list; All Bots and New Bot (+) at its right
+ * edge on hover), then one row per Bot (`BotSidebarRow compact`: the mark, the name, and only
+ * an unread dot or a working ring, never a count), My Kortix first. Past
+ * `SIDEBAR_BOTS` a quiet "All Bots N" row links to the Bots page. A Bot page
+ * then shows the chat alone (`sidebarListsBots`). The icon rail draws its own
+ * Bots panel, so this block is only for the sidebar without a rail.
  *
- * While the flag or the list loads, the section keeps the room it took last
+ * While the flag or the list loads, the block keeps the room it took last
  * time (blank rows, one spinner), so the rows under it do not move.
  */
 export function ProjectBotsNavItem({ projectId }: { projectId: string }) {
@@ -110,6 +111,9 @@ export function ProjectBotsNavItem({ projectId }: { projectId: string }) {
 
   const active = !!pathname && (pathname === base || pathname === templatesHref);
   const pending = flag.isLoading || bots.isLoading;
+  // NAV_ROW_ACTION_CLASS's place and reveal, for a pair of controls instead of one.
+  const actions =
+    'absolute top-1/2 right-1 flex -translate-y-1/2 items-center gap-0.5 opacity-100 transition-opacity group-focus-within/nav-row:opacity-100 group-hover/nav-row:opacity-100 has-[[data-state=open]]:opacity-100 md:opacity-0';
   return (
     <>
       <ProjectNavRow
@@ -117,6 +121,7 @@ export function ProjectBotsNavItem({ projectId }: { projectId: string }) {
         label={t('bot')}
         href={base}
         prefetch
+        className={flag.enabled ? 'pr-14' : undefined}
         action={
           <>
             {/* As a space row: the glyph turns into the caret on hover; the caret folds the Bots under the row. */}
@@ -132,20 +137,29 @@ export function ProjectBotsNavItem({ projectId }: { projectId: string }) {
                 className={cn('duration-normal size-4 transition-transform ease-out', !collapsed && 'rotate-90')}
               />
             </button>
-          {flag.enabled ? (
-            <Hint label={tBot('newBot')} side="top">
-              <Button
-                variant="secondary"
-                size="icon-xs"
-                type="button"
-                aria-label={tBot('newBot')}
-                className={NAV_ROW_ACTION_CLASS}
-                onClick={() => setCreating(true)}
-              >
-                <PlusIcon />
-              </Button>
-            </Hint>
-          ) : null}
+            {flag.enabled ? (
+              // All Bots (grid) and New Bot (+) at the right edge, shown with the row's hover or focus.
+              <div className={actions}>
+                <Hint label={tBot('sidebar.allBots')} side="top">
+                  <Button asChild variant="secondary" size="icon-xs">
+                    <Link href={base} prefetch aria-label={tBot('sidebar.allBots')}>
+                      <SquaresFourIcon />
+                    </Link>
+                  </Button>
+                </Hint>
+                <Hint label={tBot('newBot')} side="top">
+                  <Button
+                    variant="secondary"
+                    size="icon-xs"
+                    type="button"
+                    aria-label={tBot('newBot')}
+                    onClick={() => setCreating(true)}
+                  >
+                    <PlusIcon />
+                  </Button>
+                </Hint>
+              </div>
+            ) : null}
           </>
         }
       >

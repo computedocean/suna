@@ -196,7 +196,13 @@ const COMMAND_HANDLERS: Record<string, RootCommandHandler> = {
   project: (rest) => import('./commands/projects.ts').then((m) => m.runProjects(rest, { olderName: true })),
   sessions: (rest) => import('./commands/sessions.ts').then((m) => m.runSessions(rest)),
   session: (rest) => import('./commands/sessions.ts').then((m) => m.runSessions(rest)),
-  chat: (rest) => import('./commands/sessions-chat.ts').then((m) => m.runSessionsChat(rest)),
+  // `kortix board post|history` is an agent's chat with a person (chat.ts). `kortix chat post|send|history` is the same command;
+  // any other first argument to `chat` is the session REPL.
+  board: (rest) => import('./commands/chat.ts').then((m) => m.runChat(rest)),
+  chat: (rest) =>
+    rest[0] === 'post' || rest[0] === 'send' || rest[0] === 'history'
+      ? import('./commands/chat.ts').then((m) => m.runChat(rest))
+      : import('./commands/sessions-chat.ts').then((m) => m.runSessionsChat(rest)),
   tui: (rest) => import('./commands/tui.ts').then((m) => m.runTui(rest)),
   t: (rest) => import('./commands/tui.ts').then((m) => m.runTui(rest)),
   files: (rest) => import('./commands/files.ts').then((m) => m.runFiles(rest)),
@@ -215,6 +221,7 @@ const COMMAND_HANDLERS: Record<string, RootCommandHandler> = {
   computer: (rest) => import('./commands/computer.ts').then((m) => m.runComputer(rest)),
   browser: (rest) => import('./commands/browser-provider.ts').then((m) => m.runBrowser(rest)),
   goals: (rest) => import('./commands/goals.ts').then((m) => m.runGoals(rest)),
+  bots: (rest) => import('./commands/bots.ts').then((m) => m.runBots(rest)),
   evals: (rest) => import('./commands/evals.ts').then((m) => m.runEvals(rest)),
   artifacts: (rest) => import('./commands/artifacts.ts').then((m) => m.runArtifacts(rest)),
   capture: (rest) => import('./commands/capture.ts').then((m) => m.runCapture(rest)),

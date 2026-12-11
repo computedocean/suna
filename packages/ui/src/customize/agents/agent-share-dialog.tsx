@@ -44,7 +44,6 @@ import {
   ModalBody,
   ModalContent,
   ModalDescription,
-  ModalFooter,
   ModalHeader,
   ModalTitle,
 } from '../../primitives/modal';
@@ -210,7 +209,7 @@ export function AgentShareDialog({
           <ModalTitle>{tI18nComplete.raw('text82d9af69e1a1')}</ModalTitle>
           <ModalDescription>{tI18nComplete.raw('text96feb5be077d')}</ModalDescription>
         </ModalHeader>
-        <ModalBody className="max-h-[60vh] overflow-y-auto">
+        <ModalBody className="max-h-[60vh] overflow-y-auto pb-5">
         {grantsQuery.isLoading ? (
           <ul className="divide-border divide-y">
             {[0, 1].map((i) => (
@@ -278,15 +277,13 @@ export function AgentShareDialog({
             })}
           </ul>
         )}
-        </ModalBody>
-        {accountId ? (
-          <ModalFooter className="pb-5">
-            <Button onClick={() => setGrantOpen(true)}>
-              <PlusIcon className="size-4" />
+          {accountId ? (
+            <Button variant="outline" className="mt-3" onClick={() => setGrantOpen(true)}>
+              <PlusIcon />
               {tI18nComplete.raw('text8693768c7e08')}
             </Button>
-          </ModalFooter>
-        ) : null}
+          ) : null}
+        </ModalBody>
       </ModalContent>
 
       {accountId ? (
@@ -297,6 +294,7 @@ export function AgentShareDialog({
           scope={{ kind: 'project', projectId, projectName }}
           mode={{ kind: 'grant' }}
           initialAgentIds={[agentName]}
+          agentsFixed
         />
       ) : null}
 

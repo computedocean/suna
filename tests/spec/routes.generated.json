@@ -1,7 +1,7 @@
 {
   "generatedAt": "static",
-  "count": 2053,
-  "aliases": 818,
+  "count": 2067,
+  "aliases": 825,
   "routes": [
     {
       "method": "GET",
@@ -3092,6 +3092,21 @@
     },
     {
       "method": "GET",
+      "path": "/v1/projects/:workspaceId/bot-tasks",
+      "aliasOf": "/v1/workspaces/:workspaceId/bot-tasks"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/bot-tasks/:taskId",
+      "aliasOf": "/v1/workspaces/:workspaceId/bot-tasks/:taskId"
+    },
+    {
+      "method": "PATCH",
+      "path": "/v1/projects/:workspaceId/bot-tasks/:taskId",
+      "aliasOf": "/v1/workspaces/:workspaceId/bot-tasks/:taskId"
+    },
+    {
+      "method": "GET",
       "path": "/v1/projects/:workspaceId/bots",
       "aliasOf": "/v1/workspaces/:workspaceId/bots"
     },
@@ -3181,6 +3196,11 @@
       "aliasOf": "/v1/workspaces/:workspaceId/bots/:botId/members/:principalType/:principalId"
     },
     {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/bots/:botId/messages",
+      "aliasOf": "/v1/workspaces/:workspaceId/bots/:botId/messages"
+    },
+    {
       "method": "POST",
       "path": "/v1/projects/:workspaceId/bots/:botId/read",
       "aliasOf": "/v1/workspaces/:workspaceId/bots/:botId/read"
@@ -3189,6 +3209,11 @@
       "method": "GET",
       "path": "/v1/projects/:workspaceId/bots/:botId/runs",
       "aliasOf": "/v1/workspaces/:workspaceId/bots/:botId/runs"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects/:workspaceId/bots/:botId/tasks",
+      "aliasOf": "/v1/workspaces/:workspaceId/bots/:botId/tasks"
     },
     {
       "method": "POST",
@@ -4866,6 +4891,16 @@
       "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/browser/takeover"
     },
     {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/sessions/:sessionId/chat-messages",
+      "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/chat-messages"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects/:workspaceId/sessions/:sessionId/chat-messages",
+      "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/chat-messages"
+    },
+    {
       "method": "POST",
       "path": "/v1/projects/:workspaceId/sessions/:sessionId/commit-push",
       "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/commit-push"
@@ -6483,6 +6518,18 @@
     },
     {
       "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/bot-tasks"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/bot-tasks/:taskId"
+    },
+    {
+      "method": "PATCH",
+      "path": "/v1/workspaces/:workspaceId/bot-tasks/:taskId"
+    },
+    {
+      "method": "GET",
       "path": "/v1/workspaces/:workspaceId/bots"
     },
     {
@@ -6554,12 +6601,20 @@
       "path": "/v1/workspaces/:workspaceId/bots/:botId/members/:principalType/:principalId"
     },
     {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/bots/:botId/messages"
+    },
+    {
       "method": "POST",
       "path": "/v1/workspaces/:workspaceId/bots/:botId/read"
     },
     {
       "method": "GET",
       "path": "/v1/workspaces/:workspaceId/bots/:botId/runs"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/bots/:botId/tasks"
     },
     {
       "method": "POST",
@@ -8384,6 +8439,14 @@
     {
       "method": "POST",
       "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/browser/takeover"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/chat-messages"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/chat-messages"
     },
     {
       "method": "POST",

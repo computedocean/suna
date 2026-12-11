@@ -19,7 +19,7 @@ import * as Sentry from '@sentry/nextjs';
 import NextImage from 'next/image';
 import NextLink from 'next/link';
 import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { forwardRef, useMemo, useSyncExternalStore, type ComponentType, type ReactNode } from 'react';
+import { forwardRef, useMemo, useSyncExternalStore, type ComponentProps, type ComponentType, type ReactNode } from 'react';
 
 import { WallpaperBackground } from '@/components/ui/wallpaper-background';
 import { useBranding } from '@kortix/ui/internal/branding/branding-provider';
@@ -115,6 +115,15 @@ function outsideExtensionPanel(Component: ComponentType): ComponentType {
 // root bundle stays small. The wallpaper is static: it paints on first frame.
 const components: UiHostComponents = {
   Wallpaper: WallpaperBackground,
+  // An agent's Apps inside the chat's agent settings dialog: loaded on first open only.
+  AgentAppsView: lazyClient(() =>
+    import('@/features/apps/apps-view').then(
+      ({ AppsView }) =>
+        function AgentAppsView({ projectId, agentName, grant, needsAppRead }: ComponentProps<NonNullable<UiHostComponents['AgentAppsView']>>) {
+          return <AppsView projectId={projectId} surface={{ kind: 'agent', agentName }} grant={grant} needsAppRead={needsAppRead} />;
+        },
+    ),
+  ),
   // The Artifacts viewer, in a session's side panel: loaded on first open only.
   ArtifactViewer: lazyClient(() =>
     import('@/features/artifacts/artifact-viewer').then((m) => m.ArtifactViewer),

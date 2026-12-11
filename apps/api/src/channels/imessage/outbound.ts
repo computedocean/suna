@@ -120,7 +120,7 @@ async function answerFor(
   // Not delivered yet: a later turn end of this session answers it.
   if (status === 'queued' || status === 'running') return null;
   const named = bot ?? (await botById(row.botId).then((b) => (b ? { ...b, botId: row.botId } : null)));
-  const botName = named?.name ?? 'The Bot';
+  const botName = named?.name ?? 'The agent';
   // Failed, dead-lettered, or gone: the prompt never reached the Bot.
   if (status !== 'succeeded') return [IMESSAGE_COPY.failed(botName)];
   // A person stopped the turn: nothing to relay, and nothing failed.
@@ -185,7 +185,7 @@ export async function answerStalePendingPrompts(): Promise<number> {
     const key = row.pendingPromptKey;
     if (!key) continue;
     try {
-      const botName = (await botById(row.botId))?.name ?? 'The Bot';
+      const botName = (await botById(row.botId))?.name ?? 'The agent';
       if (await answerPending(row, key, [IMESSAGE_COPY.failed(botName)])) answered += 1;
     } catch (err) {
       logger.warn('[imessage] stale prompt not answered', {

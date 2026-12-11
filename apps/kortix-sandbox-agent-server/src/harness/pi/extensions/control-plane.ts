@@ -60,7 +60,7 @@ export function sessionPath(projectId: string, sessionId: string, suffix = ''): 
 }
 
 /** The tools whose result is a card (`KortixToolResult` with one of these names). */
-type MultiAgentToolName = 'send_message' | 'list_agents' | 'task_create' | 'task_list' | 'task_get' | 'task_update' | 'task_stop' | 'update_plan'
+type MultiAgentToolName = 'send_message' | 'list_agents' | 'task_create' | 'task_list' | 'task_get' | 'task_update' | 'task_stop' | 'update_plan' | 'schedule'
 
 /**
  * `KortixToolResult` (`@kortix/api-contract/kortix-tool-card`) for a
