@@ -86,10 +86,10 @@ Web redefines the small end. `text-xs` is 13px here, not 12px.
 | | app | marketing | mobile | deck | image | email | CLI |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Family | Roobert + Mono | same | Roobert static files; Mono Regular only | same | Roobert composited after generation | `--font-sans-system` | the terminal font |
-| Scale | `xs` to `2xl` | up to `7xl` hero; floor `xs` | NativeWind Tailwind 3 scale: `text-xs` is 12px. `Text` variants in `components/ui/text.tsx` own size and weight | pt scale below | 1 to 5 words | `--email-*`: 22px title, 14px body, 13px kicker, 12px small | none |
+| Scale | `xs` to `2xl` | up to `7xl` hero; floor `xs` | NativeWind Tailwind 3 with 17pt / 24pt `text-base`; `text-xs` stays 12pt. Chat prose is 18pt / 26pt. See [mobile design](../../../../../apps/mobile/design.md#typography) | pt scale below | 1 to 5 words | `--email-*`: 22px title, 14px body, 13px kicker, 12px small | none |
 | Weights | 400, 500, 600 | same | regular, medium, semibold | same | 400, 500, 600 | 400, 500, 600 | none (bold only if the terminal needs it) |
 | Eyebrow | none (Badge chip only) | mono-uppercase allowed | none | mono-uppercase allowed | none | **sentence-case kicker** | none |
-| Inputs | 14px | 16px | 16pt, `INPUT_FONT_SIZE` | n/a | n/a | n/a | n/a |
+| Inputs | 14px | 16px | 17pt `INPUT_FONT_SIZE`; 18pt in the chat composer | n/a | n/a | n/a | n/a |
 
 **Deck scale (pt, for slide files and exports).**
 

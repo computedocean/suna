@@ -50,10 +50,23 @@ mock.module('@gorhom/bottom-sheet', () => ({
   BottomSheetView: none,
   TouchableOpacity: none,
 }));
-// The renderer stub reports the table surface it would hand to `MarkdownTable`.
+// Report the table surface, or exercise the real app's list item rule.
 mock.module('react-native-markdown-display', () => ({
-  default: function MarkdownHost() {
-    return React.createElement('markdown', { surface: React.useContext(MarkdownSurfaceContext) });
+  default: function MarkdownHost({
+    children,
+    rules,
+    style,
+  }: {
+    children: string;
+    rules: { list_item: (node: unknown, children: unknown[], parent: unknown[], style: unknown) => React.ReactNode };
+    style: unknown;
+  }) {
+    const surface = React.useContext(MarkdownSurfaceContext);
+    if (children.startsWith('98. ')) {
+      const node = { key: 'row', index: 0, markup: '.', children: [] };
+      return rules.list_item(node, [], [{ type: 'ordered_list', attributes: { start: 98 }, children: Array(3) }], style);
+    }
+    return React.createElement('markdown', { surface, style });
   },
   MarkdownIt: () => ({ use: () => ({}) }),
 }));
@@ -394,10 +407,22 @@ test('SelectableMarkdownText hands its surface to the tables inside it, and none
   });
   if (!tree) throw new Error('markdown did not mount');
   const mounted = tree;
-  const surface = () => mounted.root.findAll((n) => String(n.type) === 'markdown')[0].props.surface;
-  expect(surface()).toBe('hsl(0 0% 7.8%)');
+  const markdown = () => mounted.root.findAll((n) => String(n.type) === 'markdown')[0];
+  expect(markdown().props.surface).toBe('hsl(0 0% 7.8%)');
+  expect(markdown().props.style.body).toMatchObject({ fontSize: 16, lineHeight: 24 });
   act(() => mounted.update(
     <SelectableMarkdownText isDark={false}>{'| a |\n|---|\n| b |'}</SelectableMarkdownText>
   ));
-  expect(surface()).toBeUndefined();
+  expect(markdown().props.surface).toBeUndefined();
+});
+
+test('a list that reaches three digits gives its marker room at larger system text sizes', () => {
+  fontScale = 2;
+  act(() => {
+    tree = create(<SelectableMarkdownText isDark>{'98. One\n99. Two\n100. Three'}</SelectableMarkdownText>);
+  });
+  const { props } = tree!.root.findByType('rntext' as never);
+  expect(props.children).toBe('98.');
+  expect(props.allowFontScaling).not.toBe(false);
+  expect(flatten(props.style)).toMatchObject({ fontSize: 16, lineHeight: 24, width: 81 });
 });

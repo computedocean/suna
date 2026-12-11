@@ -20,23 +20,23 @@ import { Text } from '@/components/ui/text';
 import { THEME, withAlpha } from '@/lib/utils/theme';
 import { useTone } from '@/lib/utils/tone';
 import { chipAccessibilityLabel, chipText, type ChipKind } from '@/lib/session/mention-segments';
+import mobileType from '@/lib/ui/type-scale.json';
 import { webSpace } from '@/lib/session/user-message';
 import { usePressScale } from './use-press-scale';
 
-/** The bubble's text size: 13, under web's `text-[0.9rem]` (`user-message.tsx` BUBBLE_TEXT_STYLE). */
-const BUBBLE_FONT_SIZE = 13;
-/** `text-[0.95em]` of the bubble text. */
-const CHIP_FONT_SIZE = BUBBLE_FONT_SIZE * 0.95;
-const CHIP_LINE_HEIGHT = 18;
+/** Use the bubble's type at 95%; keep the padded chip inside its line at 1×. */
+const CHIP_FONT_SIZE = mobileType.conversation.fontSize * 0.95;
+const CHIP_LINE_HEIGHT = Math.round(mobileType.conversation.lineHeight * 0.85);
 /** `py-[0.08rem]`. */
 const CHIP_PADDING_Y = 0.08 * 16;
 const CHIP_BORDER_WIDTH = 0.5;
 /**
  * Padding + border + the chip line's descent below its baseline (Roobert
- * descends ~0.234em; the 18pt line adds ~0.45pt of half-leading). Estimated,
+ * descends ~0.234em; the line adds half-leading). Estimated,
  * not measured on a device — adjust here if the chip rides high or low.
  */
-const BASELINE_SHIFT = CHIP_PADDING_Y + CHIP_BORDER_WIDTH + 0.234 * CHIP_FONT_SIZE + 0.45;
+const HALF_LEADING = Math.max(0, (CHIP_LINE_HEIGHT - 1.264 * CHIP_FONT_SIZE) / 2);
+const BASELINE_SHIFT = CHIP_PADDING_Y + CHIP_BORDER_WIDTH + 0.234 * CHIP_FONT_SIZE + HALF_LEADING;
 
 export interface MentionChipProps {
   kind: ChipKind;

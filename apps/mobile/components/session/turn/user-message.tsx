@@ -77,6 +77,7 @@ import {
   webSpace,
   type QueuedPromptState,
 } from '@/lib/session/user-message';
+import mobileType from '@/lib/ui/type-scale.json';
 import { openPastedText } from '@/stores/pasted-text-store';
 import { MentionChip } from '../mention-chip';
 import { AttachmentOverflowTile, AttachmentRemoveButton, AttachmentTile } from '../attachment-tile';
@@ -97,18 +98,16 @@ import { NativeContextMenu, type NativeContextMenuAction } from '@/modules/korti
 
 // ─── Values (web → rendered px) ──────────────────────────────────────────────
 
-/** Web is `text-[0.9rem] leading-[22px]` (14.4/22); mobile is smaller, 13/19 (Jay, 2026-10-07). Same in `SessionConnecting` and `mention-chip`. */
-const BUBBLE_TEXT_STYLE = { fontFamily: 'Roobert-Medium', fontSize: 13, lineHeight: 19 } as const;
-/** The full-message sheet reads a whole long prompt: a step larger than the bubble (Jay, 2026-10-07). */
-/** The full-message sheet opens full screen (Jay, 2026-10-07). A module constant: gorhom wants a stable array. */
+/** Shared by the sent/pending bubble, its full-message sheet and the editor. */
+const BUBBLE_TEXT_STYLE = { fontFamily: 'Roobert-Regular', ...mobileType.conversation } as const;
+/** The full-message sheet opens full screen. Gorhom needs a stable array. */
 const FULL_SCREEN = ['100%'];
-const SHEET_TEXT_STYLE = { fontFamily: 'Roobert-Medium', fontSize: 15, lineHeight: 23 } as const;
 /** 12pt on every side (Jay, 2026-10-20), not web's `px-3.5 py-2.5`. */
 const BUBBLE_PADDING_X = 12;
 const BUBBLE_PADDING_Y = 12;
 /**
  * 20pt, rounder than web's `rounded-lg` (Jay, 2026-10-20): a one-line bubble
- * (19pt line + 2 × 12pt padding = 43pt) reads as a near pill, as in Messages
+ * (26pt line + 2 × 12pt padding = 50pt) reads as a pill, as in Messages
  * and the Claude app. The edit card shares it.
  */
 const BUBBLE_RADIUS = 20;
@@ -246,7 +245,7 @@ function ChannelMessageText({ text }: { text: string }) {
         return isMention ? (
           <MentionChip key={key} kind="agent" label={part.slice(1)} />
         ) : (
-          <Text key={key}>{part}</Text>
+          <Text key={key} style={BUBBLE_TEXT_STYLE}>{part}</Text>
         );
       })}
     </Text>
@@ -736,12 +735,9 @@ function MessageMenu({
 function SelectableMessageText({
   text,
   isDark,
-  textStyle = BUBBLE_TEXT_STYLE,
 }: {
   text: string;
   isDark: boolean;
-  /** The bubble's size by default; the full-message sheet passes its own. */
-  textStyle?: typeof BUBBLE_TEXT_STYLE | typeof SHEET_TEXT_STYLE;
 }) {
   if (Platform.OS === 'ios') {
     return (
@@ -750,12 +746,12 @@ function SelectableMessageText({
         editable={false}
         multiline
         scrollEnabled={false}
-        style={[textStyle, { color: paletteFor(isDark).foreground, padding: 0 }]}
+        style={[BUBBLE_TEXT_STYLE, { color: paletteFor(isDark).foreground, padding: 0 }]}
       />
     );
   }
   return (
-    <Text selectable style={textStyle}>
+    <Text selectable style={BUBBLE_TEXT_STYLE}>
       {text}
     </Text>
   );
@@ -766,8 +762,8 @@ function SelectableMessageText({
 /**
  * A typed prompt's words in the bubble. `SessionConnecting` renders the first
  * prompt through this too, so the bubble keeps one type from the project home
- * send to the live thread: a copy of the text style flashed a smaller size
- * (the segments' `Text` overrides `BUBBLE_TEXT_STYLE`).
+ * send to the live thread. Apply the role to each plain span too: the shared
+ * `Text` primitive's default font size would otherwise override its parent.
  */
 export function MessageBody({
   text,
@@ -831,7 +827,7 @@ export function MessageBody({
         if (seg.type === 'agent') {
           return <MentionChip key={key} kind="agent" label={label} />;
         }
-        return <Text key={key}>{seg.text}</Text>;
+        return <Text key={key} style={BUBBLE_TEXT_STYLE}>{seg.text}</Text>;
       })}
     </Text>
   );
@@ -988,7 +984,7 @@ function FullMessageSheet({
       <SheetScrollView
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: Math.max(insets.bottom, 16) + 16 }}
       >
-        <SelectableMessageText text={text} isDark={isDark} textStyle={SHEET_TEXT_STYLE} />
+        <SelectableMessageText text={text} isDark={isDark} />
       </SheetScrollView>
     </KortixBottomSheetModal>
   );

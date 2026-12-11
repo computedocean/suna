@@ -110,6 +110,18 @@ const render = (props: Record<string, unknown>) => {
 describe('composer control row', () => {
   const chip = { label: 'GPT-6.1 Sol', variant: 'secondary' as const };
 
+  test('the draft and placeholder share the conversation type in a growing multiline field', () => {
+    render({ value: '', placeholder: 'Ask anything', onChangeText: () => {}, onSubmit: () => {} });
+    const { props } = tree!.root.findByType('text-input' as never);
+    const { fontSize, lineHeight, paddingTop, paddingBottom, minHeight, maxHeight } = props.style;
+    expect(props.placeholder).toBe('Ask anything');
+    expect(props.multiline).toBe(true);
+    expect(props.allowFontScaling).not.toBe(false);
+    expect({ fontSize, lineHeight }).toEqual({ fontSize: 16, lineHeight: 24 });
+    expect(minHeight).toBeGreaterThanOrEqual(lineHeight + paddingTop + paddingBottom);
+    expect(maxHeight).toBeGreaterThan(minHeight);
+  });
+
   test('idle row: attach, chip and send, each icon control icon-md + rounded-full + hitSlop 4', () => {
     render({ value: '', onChangeText: () => {}, onSubmit: () => {}, onAttach: () => {}, chip, onChipPress: () => {} });
     const [attach, chipBtn, send] = buttons;

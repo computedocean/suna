@@ -1,13 +1,9 @@
+import mobileType from '../ui/type-scale.json';
+
 /**
- * Metrics of the chat markdown renderer, transcribed from web's
- * `apps/web/src/components/markdown/unified-markdown.tsx` and
- * `code/code-block.tsx` so a message looks the same on both.
- *
- * The app elsewhere uses stock Tailwind spacing (CLAUDE.md, Color rule 2).
- * Markdown is the exception: the goal is web's exact look, so every value here
- * is web's class converted at web's scale — `--spacing: 0.23rem` = 3.68px per
- * step, `--radius: 0.625rem` — and written as a number, because
- * react-native-markdown-display takes style objects, not classes.
+ * Chat markdown uses the mobile conversation type scale. Block spacing and
+ * compact code/table metrics still mirror web (`--spacing: 0.23rem` = 3.68px
+ * per step). react-native-markdown-display takes numbers, not classes.
  */
 
 /** One Tailwind spacing step on web, in px. */
@@ -18,18 +14,13 @@ export function web(steps: number): number {
   return Math.round(steps * WEB_SPACING_STEP * 100) / 100;
 }
 
-/** Web type ramp (`app/globals.css` `--text-*`), [fontSize, lineHeight]. */
+/** Message typography. Headings stay at or above the body size. */
 export const TYPE = {
-  /**
-   * Chat prose. Web's `.kortix-markdown` root is `text-[15px]`; mobile matches
-   * it at 15px on a 24pt line (1.6). It was 16/26 (Jay, 2026-09-22) and read
-   * too large (KRTX-2927).
-   */
-  body: { fontSize: 15, lineHeight: 24 },
+  body: mobileType.conversation,
   xs: { fontSize: 13, lineHeight: 16 },
   sm: { fontSize: 14, lineHeight: 20 },
-  base: { fontSize: 16, lineHeight: 24 },
-  lg: { fontSize: 18, lineHeight: 28 },
+  base: mobileType.conversation,
+  lg: { fontSize: 18, lineHeight: 26 },
   xl: { fontSize: 20, lineHeight: 28 },
 } as const;
 
@@ -89,7 +80,7 @@ const CHIP_TEXT_BASELINE =
 /**
  * Inline code chip — web `INLINE_CODE`:
  * `rounded-[5px] border px-1.5 py-[0.08rem] text-[0.8rem] tracking-tight`.
- * `0.8rem` is of web's 16px root, so 12.8px, not 0.8 × the 15px body.
+ * The chip keeps web's 12.8px size independently of mobile prose.
  * Placement on the sentence baseline is `inlineCodeAnchor`.
  */
 export const INLINE_CODE = {
@@ -137,13 +128,13 @@ const IOS_ATTACHMENT_DESCENDER = 2.76;
  * - Android: on the line baseline (`TextLayoutManager.kt`:
  *   `getLineBaseline(line) - placeholderHeight`). Shift down by the chip's own
  *   baseline offset (4.06px). The paragraph's fixed line height leaves room
- *   below the baseline (body: 24.38px line, about 5.9px below the baseline).
+ *   below the baseline (body: 24pt line, about 5.5pt below the baseline).
  * - iOS: `RCTTextLayoutManager.mm` sets the bottom to the line fragment's
  *   bottom plus the fragment font's descender. The glyph rect of an
  *   attachment is the whole line fragment, and the font is Helvetica 12.
  *   That bottom sits `Roobert descent + half-leading - 2.76` above the line
  *   baseline, so the shift is the chip baseline offset minus that drop:
- *   +0.61px in body text, +2.22px in table cells.
+ *   about +0.8pt in body text, +2.2pt in table cells.
  */
 export function inlineCodeAnchor(
   os: string,
@@ -340,11 +331,13 @@ export function classifyBlock(block: string): { first: BlockKind; last: BlockKin
 }
 
 /**
- * Inline-start gutter of an ordered list, px: web's `pl-6` plus 1ch per digit
- * beyond the first (`ordered-list.tsx`). Roobert's `0` advance is 0.632em.
+ * Reserve `pl-6` at default size, plus one Roobert tabular digit (0.632em)
+ * per extra digit. The marker scales with Dynamic Type; its 4pt gap does not.
  */
-export function orderedListGutter(itemCount: number, start = 1): number {
+export function orderedListGutter(itemCount: number, start = 1, fontScale = 1): number {
   const count = Math.max(itemCount, 1);
   const digits = Math.max(String(start).length, String(start + count - 1).length);
-  return web(6) + Math.max(digits - 1, 0) * 0.632 * TYPE.body.fontSize;
+  const gap = 4;
+  const numberWidth = web(6) - gap + (digits - 1) * 0.632 * TYPE.body.fontSize;
+  return Math.ceil(gap + numberWidth * fontScale);
 }

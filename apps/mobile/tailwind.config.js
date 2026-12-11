@@ -1,4 +1,5 @@
 const { hairlineWidth } = require('nativewind/theme');
+const { body } = require('./lib/ui/type-scale.json');
 
 /** @type {import('tailwindcss').Config} */
 module.exports = {
@@ -7,6 +8,10 @@ module.exports = {
   presets: [require('nativewind/preset')],
   theme: {
     extend: {
+      // The app's base text role; text-xs/sm and the heading rungs stay put.
+      fontSize: {
+        base: [`${body.fontSize}px`, `${body.lineHeight}px`],
+      },
       fontFamily: {
         roobert: ['Roobert-Regular'],
         'roobert-light': ['Roobert-Light'],

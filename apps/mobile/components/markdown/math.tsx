@@ -4,7 +4,7 @@
  * (`lib/math/tex-to-svg.ts`, MathJax 4 with the TeX font).
  *
  * Sizes follow web's stylesheet: `.kortix-markdown .katex { font-size: 1.05em }`,
- * so one math em is 1.05 × the surrounding text size (15.75px in a paragraph).
+ * so one math em is 1.05 × the surrounding text size.
  * Invalid TeX — an unknown macro, or a formula that is still streaming —
  * renders as the raw source in the muted colour, like KaTeX's `errorColor`
  * on web.
@@ -23,7 +23,7 @@ import { markdownPalette, MONO_FONT } from './markdown-theme';
 /** `.kortix-markdown .katex { font-size: 1.05em }`. */
 const MATH_EM_SCALE = 1.05;
 
-/** One math em in a paragraph: 15 × 1.05. */
+/** One math em at the mobile conversation size. */
 const BLOCK_MATH_FONT_SIZE = TYPE.body.fontSize * MATH_EM_SCALE;
 
 function useTexSvg(tex: string, display: boolean): TexSvg | null {
@@ -137,7 +137,7 @@ export const BlockMath = memo(function BlockMath({
         </ScrollView>
       );
     }
-    // Web: KaTeX's `span.katex-error`, the raw TeX in the message's 15px text.
+    // Like KaTeX's `span.katex-error`: use the surrounding message type.
     return (
       <RNText
         selectable

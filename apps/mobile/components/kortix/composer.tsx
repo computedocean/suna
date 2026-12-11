@@ -50,7 +50,8 @@ import {
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
-import { INPUT_FONT_FAMILY, INPUT_FONT_SIZE } from '@/components/kortix/pill-input';
+import { INPUT_FONT_FAMILY } from '@/components/kortix/pill-input';
+import mobileType from '@/lib/ui/type-scale.json';
 import type { PastedContent } from '@kortix/shared';
 import type { AttachedFile } from '@/lib/session/attachments';
 import type { ComposerChip } from '@/lib/session/composer-config';
@@ -121,8 +122,10 @@ const ROW_LAYER = { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }
 
 const NO_PASTES: PastedContent[] = [];
 
-/** About seven lines of 16pt text, then the field scrolls. */
+/** About five lines at default size, then the field scrolls. */
 const MAX_INPUT_HEIGHT = 160;
+const INPUT_PADDING_TOP = 6;
+const INPUT_PADDING_BOTTOM = 14;
 
 interface ComposerProps {
   draftKey?: string | null;
@@ -322,13 +325,13 @@ export function Composer({
           className="text-foreground"
           style={{
             fontFamily: INPUT_FONT_FAMILY,
-            fontSize: INPUT_FONT_SIZE,
-            // 4pt here + the card's 8pt (p-2) = 12pt above the text.
-            minHeight: 40,
+            ...mobileType.conversation,
+            // One line plus its vertical padding; multiline growth stays capped.
+            minHeight: mobileType.conversation.lineHeight + INPUT_PADDING_TOP + INPUT_PADDING_BOTTOM,
             maxHeight: MAX_INPUT_HEIGHT,
             paddingHorizontal: 8,
-            paddingTop: 6,
-            paddingBottom: 14,
+            paddingTop: INPUT_PADDING_TOP,
+            paddingBottom: INPUT_PADDING_BOTTOM,
             textAlignVertical: 'top',
           }}
         />

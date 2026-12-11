@@ -13,6 +13,7 @@ import {
   web,
 } from './markdown-layout';
 import { INLINE_CODE_SEGMENT } from './inline-code';
+import mobileType from '../ui/type-scale.json';
 
 describe('web scale', () => {
   test('one step is 0.23rem = 3.68px', () => {
@@ -26,6 +27,18 @@ describe('web scale', () => {
     expect(CODE_BLOCK.lineHeight).toBe(21.45);
     expect(CODE_BLOCK.bodyPaddingX).toBe(14.72);
     expect(CODE_BLOCK.bodyPaddingY).toBe(9.2);
+  });
+});
+
+describe('mobile conversation type', () => {
+  test('puts prose above app body and keeps every heading at least as large as prose', () => {
+    expect(mobileType.body).toEqual({ fontSize: 16, lineHeight: 22 });
+    expect(TYPE.body).toEqual({ fontSize: 16, lineHeight: 24 });
+    expect(TYPE.body).toEqual(mobileType.conversation);
+    expect(TYPE.xl.fontSize).toBeGreaterThan(TYPE.lg.fontSize);
+    expect(TYPE.lg.fontSize).toBeGreaterThan(TYPE.base.fontSize);
+    expect(TYPE.base.fontSize).toBe(TYPE.body.fontSize);
+    expect(TYPE.sm).toEqual({ fontSize: 14, lineHeight: 20 });
   });
 });
 
@@ -59,8 +72,8 @@ describe('kindOfNode', () => {
     expect(kindOfNode('math_inline')).toBeNull();
   });
 
-  test('display math has KaTeX .katex-display margin: 1em of the 15px body', () => {
-    expect(collapsedGap('paragraph', 'math')).toBe(15);
+  test('display math uses a one-em margin at the mobile conversation size', () => {
+    expect(collapsedGap('paragraph', 'math')).toBe(TYPE.body.fontSize);
     expect(collapsedGap('math', 'heading2')).toBe(web(8));
   });
 });
@@ -83,10 +96,17 @@ describe('classifyBlock', () => {
 });
 
 describe('orderedListGutter', () => {
-  test('pl-6 for one digit, plus 1ch per extra digit', () => {
-    expect(orderedListGutter(9)).toBe(22.08);
-    expect(orderedListGutter(10)).toBeCloseTo(22.08 + 9.48, 5);
-    expect(orderedListGutter(3, 98)).toBeCloseTo(22.08 + 2 * 9.48, 5);
+  test('reserves the largest marker when a list crosses into more digits', () => {
+    expect(orderedListGutter(9)).toBe(23);
+    expect(orderedListGutter(10)).toBe(33);
+    expect(orderedListGutter(3, 98)).toBe(43);
+  });
+
+  test('grows with Dynamic Type without consuming a narrow phone’s full nested column', () => {
+    expect(orderedListGutter(3, 98, 1.5)).toBe(62);
+    expect(orderedListGutter(3, 98, 2)).toBe(81);
+    expect(orderedListGutter(9, 1, 2)).toBe(41);
+    expect(orderedListGutter(3, 98, 2)).toBeLessThan((320 - 2 * 16 - 2 * web(6)) / 2);
   });
 });
 
@@ -155,8 +175,8 @@ describe('inlineCodeAnchor', () => {
 
   test('iOS puts the view bottom on the line bottom minus a Helvetica 12 descender', () => {
     // Roobert: unitsPerEm 1000, hhea ascent 1018, descent 246. Helvetica 12 descender 2.76.
-    // body: -(3.69 + (24 - 18.96) / 2 - 2.76) + 4.06 = 0.61
-    expect(inlineCodeAnchor('ios', body).translateY).toBeCloseTo(-3.45 + hang, 2);
+    // body: -(3.936 + (24 - 20.224) / 2 - 2.76) + 4.06 = 0.996
+    expect(inlineCodeAnchor('ios', body).translateY).toBeCloseTo(-3.064 + hang, 2);
     // table: -(3.444 + (20 - 17.696) / 2 - 2.76) + 4.06 = 2.223
     expect(inlineCodeAnchor('ios', table).translateY).toBeCloseTo(-1.836 + hang, 2);
     // No line height: TextKit adds no half-leading.

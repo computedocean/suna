@@ -7,7 +7,7 @@
  * so a frozen thread never looks idle. Title (20pt line) + status (16pt line)
  * fit the header's 40pt row.
  *
- * Title: 16pt `font-roobert-medium`, one line, truncates. Tap opens the
+ * Title: 17pt `font-roobert-medium`, one line, truncates. Tap opens the
  * session's rename flow — the SAME flow the "···" sheet's Rename row opens
  * (`SessionActionsSheet` → `SessionRenameForm`), never a second
  * implementation. `onPress` is omitted while that flow has nowhere to go yet

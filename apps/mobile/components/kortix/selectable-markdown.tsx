@@ -48,6 +48,8 @@ import {
   Text as RNText,
   LogBox,
   Platform,
+  useWindowDimensions,
+  type StyleProp,
   type TextProps,
 } from 'react-native';
 import Animated, { Easing, Keyframe } from 'react-native-reanimated';
@@ -259,6 +261,22 @@ const listRule =
     </View>
   );
 
+function ListMarker({ count, start, color, style, text }: {
+  count: number | null;
+  start: number;
+  color: string;
+  style: StyleProp<TextStyle>;
+  text: string;
+}) {
+  const { fontScale } = useWindowDimensions();
+  const width = count !== null ? orderedListGutter(count, start, fontScale) : web(6);
+  return (
+    <RNText accessible={false} numberOfLines={1} style={[style, { width, color }]}>
+      {text}
+    </RNText>
+  );
+}
+
 const createMarkdownRules = (isDark: boolean) => {
   const palette = markdownPalette(isDark);
   return {
@@ -336,19 +354,15 @@ const createMarkdownRules = (isDark: boolean) => {
       const list = parent[0];
       const rawStart = Number(list?.attributes?.start);
       const start = Number.isFinite(rawStart) ? rawStart : 1;
-      const gutter = ordered ? orderedListGutter(list?.children.length ?? 1, start) : web(6);
       return (
         <View key={node.key} style={{ flexDirection: 'row' }}>
-          <RNText
-            accessible={false}
-            style={[
-              styles.list_item_marker,
-              { width: gutter, color: ordered ? palette.orderedMarker : palette.bulletMarker },
-              ordered ? styles.ordered_list_marker : null,
-            ]}
-          >
-            {ordered ? `${start + node.index}${node.markup ?? '.'}` : '•'}
-          </RNText>
+          <ListMarker
+            count={ordered ? list.children.length : null}
+            start={start}
+            color={ordered ? palette.orderedMarker : palette.bulletMarker}
+            style={ordered ? [styles.list_item_marker, styles.ordered_list_marker] : styles.list_item_marker}
+            text={ordered ? `${start + node.index}${node.markup ?? '.'}` : '•'}
+          />
           <View style={{ flex: 1, minWidth: 0 }}>{stack(node.children, children, 'list')}</View>
         </View>
       );
@@ -417,13 +431,11 @@ const heading = (palette: MarkdownPalette, size: { fontSize: number; lineHeight:
 const createMarkdownStyles = (isDark: boolean) => {
   const palette = markdownPalette(isDark);
   return StyleSheet.create({
-    // `.kortix-markdown text-[15px]` + paragraph `text-foreground/95 leading-relaxed font-medium`.
     body: {
       color: palette.text,
-      fontSize: TYPE.body.fontSize,
-      lineHeight: TYPE.body.lineHeight,
-      fontFamily: FONT_FAMILY.medium,
-      fontWeight: '500',
+      ...TYPE.body,
+      fontFamily: FONT_FAMILY.regular,
+      fontWeight: '400',
     },
     text: {},
     textgroup: {},
@@ -458,10 +470,9 @@ const createMarkdownStyles = (isDark: boolean) => {
     // `tracking-wide` = 0.025em.
     heading6: { ...heading(palette, TYPE.base), letterSpacing: 0.4 },
     list_item_marker: {
-      fontSize: TYPE.body.fontSize,
-      lineHeight: TYPE.body.lineHeight,
-      fontFamily: FONT_FAMILY.medium,
-      fontWeight: '500',
+      ...TYPE.body,
+      fontFamily: FONT_FAMILY.regular,
+      fontWeight: '400',
       textAlign: 'right',
       paddingRight: 4,
     },

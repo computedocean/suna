@@ -9,6 +9,7 @@
 
 import * as React from 'react';
 import { TextInput, type TextStyle, type TextInputInstance } from 'react-native';
+import mobileType from '@/lib/ui/type-scale.json';
 import { MONO_FONT_FAMILY } from '@/lib/utils/mono-font';
 import { useThemePalette } from '@/lib/utils/use-theme-palette';
 
@@ -18,12 +19,11 @@ const PILL_INPUT_HEIGHT = 44;
 /**
  * Input text: one size, one family, one weight for every text field in the
  * app (`Input`, `PillInput`, `SheetTextInput`, `SearchHeader`)
- * 16pt — the iOS body size, and the size below which mobile browsers zoom a
- * focused field. `Roobert-Regular` is the loaded font name; the bare family
+ * Use the shared app body size. `Roobert-Regular` is the loaded font name; the bare family
  * name 'Roobert' does not resolve on Android and fell back to the system font.
  * The placeholder uses the same size and weight, only a muted colour.
  */
-export const INPUT_FONT_SIZE = 16;
+export const INPUT_FONT_SIZE = mobileType.body.fontSize;
 export const INPUT_FONT_FAMILY = 'Roobert-Regular';
 
 /**

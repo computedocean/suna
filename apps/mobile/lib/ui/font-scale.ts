@@ -10,6 +10,7 @@
  */
 
 import { BUTTON_BOX } from './hit-target';
+import mobileType from './type-scale.json';
 
 /** Largest font scale at which a `lineHeight` line still fits a `box`-point control. */
 export function maxFontScaleForBox(box: number, lineHeight: number): number {
@@ -17,8 +18,8 @@ export function maxFontScaleForBox(box: number, lineHeight: number): number {
   return Math.max(1, Math.floor((box / lineHeight) * 20) / 20);
 }
 
-/** Label line heights by `Button` size (`buttonTextVariants`: `text-sm` 20pt, `text-base` 24pt). */
-const BUTTON_LABEL_LINE_HEIGHT = { sm: 20, default: 20, lg: 24, xl: 24 } as const;
+/** Label line heights by `Button` size (`text-sm` or the shared body role). */
+const BUTTON_LABEL_LINE_HEIGHT = { sm: 20, default: 20, lg: mobileType.body.lineHeight, xl: mobileType.body.lineHeight } as const;
 
 /**
  * `maxFontSizeMultiplier` for a label inside a text `Button`, by size.

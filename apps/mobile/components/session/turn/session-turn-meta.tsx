@@ -22,6 +22,7 @@ import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { DotsThreeIcon } from '@/lib/icons';
 import { turnMetaRows, type TurnMetaCost } from '@/lib/session/turn-meta';
+import mobileType from '@/lib/ui/type-scale.json';
 import { THEME, withAlpha } from '@/lib/utils/theme';
 import { useTone } from '@/lib/utils/tone';
 
@@ -37,8 +38,6 @@ export const TURN_ACTION_ICON_SIZE = 17;
  */
 export const TURN_ACTION_HIT_SLOP = { top: 8, bottom: 8, left: 4, right: 4 } as const;
 
-/** App body size on the Activity sheet's 24pt line pitch. */
-const TEXT_ROW = { fontSize: 15, lineHeight: 24 } as const;
 /** The Activity sheet's side padding and bottom clearance. */
 const PAD_X = 18;
 const PAD_BOTTOM = 24;
@@ -114,10 +113,10 @@ function TurnMetaSheet({
         style={{ paddingHorizontal: PAD_X, paddingTop: 4, paddingBottom: bottomInset + PAD_BOTTOM, gap: 12 }}>
         {rows.map((row) => (
           <View key={row.label} className="flex-row items-baseline justify-between gap-6">
-            <Text className="text-muted-foreground" style={TEXT_ROW}>
+            <Text className="text-muted-foreground" style={mobileType.body}>
               {row.label}
             </Text>
-            <Text className="text-foreground" style={[TEXT_ROW, { fontVariant: ['tabular-nums'] }]}>
+            <Text className="text-foreground" style={[mobileType.body, { fontVariant: ['tabular-nums'] }]}>
               {row.value}
             </Text>
           </View>

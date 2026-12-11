@@ -45,7 +45,7 @@ export function SearchPill({
 }) {
   return (
     // Filled, borderless pill; the Input inside inherits the app-wide input
-    // text (16pt Roobert Regular) and only drops its own surface.
+    // text (17pt Roobert Regular) and only drops its own surface.
     <View
       className={`${size === 'lg' ? 'h-11' : 'h-10'} flex-1 flex-row items-center rounded-full px-4${filled ? ' bg-secondary' : ''}`}>
       <Icon as={icon} size={size === 'lg' ? 18 : 16} className="text-muted-foreground" />

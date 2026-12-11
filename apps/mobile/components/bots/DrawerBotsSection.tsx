@@ -12,7 +12,9 @@
  * opens that session (`botSessionAsks`, the item's `href`). They live here
  * because the drawer's Needs you group cannot hold them: the session lists
  * leave out Bot chats, and a Bot's task sessions are their children. The
- * section has no header while it has no row.
+ * section has no header while it has no row. Its header collapses it, like
+ * Pinned and Needs you; it starts collapsed, and the choice lives in
+ * `useSessionTreeStore` for the app's lifetime.
  */
 
 import React from 'react';
@@ -22,18 +24,24 @@ import { useBots, useFeatureFlag, useNeedsYou, usePrefetchBot } from '@kortix/sd
 import type { Bot } from '@kortix/sdk';
 
 import { Text } from '@/components/ui/text';
+import { Icon } from '@/components/ui/icon';
 import { CountBadge } from '@/components/kortix/count-badge';
 import { AgentPixelMark } from '@/components/session/tool/shared/agent-pixel-mark';
 import { SessionStatusMark } from '@/components/session/SessionStatusMark';
 import { NESTED_SESSION_INDENT } from '@/components/session/DrawerSessionRows';
 import { botMarkSlug, botRowStatus, botSessionAsks, drawerBots, type BotRowStatus } from '@/lib/bots/bot-rows';
 import { cn } from '@/lib/utils/index';
+import { haptics } from '@/lib/haptics';
+import { CaretDownIcon, CaretRightIcon } from '@/lib/icons';
+import { useSessionTreeStore } from '@/stores/session-tree-store';
 
 /** Every drawer row sits in a 4pt column; rows pad 16pt (ProjectLeftDrawer `ROW_COLUMN`). */
 const ROW_COLUMN = 'px-1';
 /** The trailing lane of the drawer's rows (DrawerNavRows `TRAILING_SLOT_CLASS`). */
 const TRAILING_SLOT = 'min-w-7 shrink-0 items-center';
 const EMPTY_IDS: ReadonlySet<string> = new Set();
+/** The drawer's section headers grow their target 4pt up and down (ProjectLeftDrawer). */
+const SECTION_HEADER_HIT_SLOP = { top: 4, bottom: 4 } as const;
 
 export interface DrawerBotsSectionProps {
   projectId: string;
@@ -62,17 +70,31 @@ export const DrawerBotsSection = React.memo(function DrawerBotsSection({
   const feed = useNeedsYou(botsProject);
   const prefetchBot = usePrefetchBot(botsProject);
   const rows = drawerBots(bots.data);
+  const openKey = `${projectId}:section:bots`;
+  const open = useSessionTreeStore((state) => state.choices[openKey]) ?? false;
+  const setChoice = useSessionTreeStore((state) => state.setChoice);
+  const toggle = React.useCallback(() => {
+    haptics.selection();
+    setChoice(openKey, !open);
+  }, [setChoice, openKey, open]);
   if (!flag.enabled || rows.length === 0) return null;
   const byBot = feed.data?.by_bot;
 
   return (
     <View className={ROW_COLUMN}>
-      <View className="pb-1 pt-3">
-        <Text variant="muted" className="pl-4" accessibilityRole="header">
+      <Pressable
+        onPress={toggle}
+        accessibilityRole="button"
+        accessibilityLabel={`${t('bots.section')}, ${open ? 'collapse' : 'expand'}`}
+        accessibilityState={{ expanded: open }}
+        hitSlop={SECTION_HEADER_HIT_SLOP}
+        className="flex-row items-center gap-1 pb-1 pt-3">
+        <Text variant="muted" className="pl-4">
           {t('bots.section')}
         </Text>
-      </View>
-      {rows.map((bot) => (
+        <Icon as={open ? CaretDownIcon : CaretRightIcon} size={12} className="text-muted-foreground" />
+      </Pressable>
+      {(open ? rows : []).map((bot) => (
         <React.Fragment key={bot.bot_id}>
           <BotRow
             bot={bot}
