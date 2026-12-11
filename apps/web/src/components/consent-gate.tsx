@@ -2,6 +2,8 @@
 
 import { useEffect } from 'react';
 
+import { Rb2bTracker } from '@/components/analytics/rb2b-tracker';
+
 /**
  * Enables the GTM-injected CookieYes consent banner only while mounted.
  *
@@ -11,6 +13,9 @@ import { useEffect } from 'react';
  * every CookieYes surface by default; mounting this component (in the public
  * marketing `(home)` layout) adds `.consent-enabled` to <html> so the banner
  * appears on the marketing site and nowhere else.
+ *
+ * It also mounts the RB2B visitor identification tracker: RB2B runs only
+ * where the visitor can see the banner and answer it.
  */
 export function ConsentGate() {
   useEffect(() => {
@@ -19,5 +24,5 @@ export function ConsentGate() {
     return () => root.classList.remove('consent-enabled');
   }, []);
 
-  return null;
+  return <Rb2bTracker />;
 }

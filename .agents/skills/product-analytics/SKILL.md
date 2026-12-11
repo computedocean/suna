@@ -379,6 +379,40 @@ sent to Google. The sign-up is the web event, not `user_signed_up`: the API
 cannot read the banner cookie. GTM cannot fire these conversions because it
 never loads on signed-in pages.
 
+### Website visitor identification (RB2B, decision 2026-12-11)
+
+RB2B (Retention.com, US) names the company behind a kortix.com visit, and for
+a US visitor the person's business profile. It posts each visit to the team's
+Slack channel; the RB2B dashboard (app.rb2b.com) lists them too. It is not a
+PostHog event and not a DPA subprocessor: it never sees a signed-in page.
+
+- The loader is `components/analytics/rb2b-tracker.tsx`. `ConsentGate` mounts
+  it, so it runs only on marketing pages where the CookieYes banner shows.
+  Never on a signed-in page, /auth or in the desktop app.
+- `rb2bMayLoad` in `lib/analytics/rb2b.ts` decides: host `kortix.com` or
+  `www.kortix.com`, and the CookieYes `advertisement` category granted. GTM's
+  consent defaults grant it in the US and deny it elsewhere until the visitor
+  accepts. Dev, staging and previews never load it.
+- One run of the RB2B script sends one page view, ~3 s after it loads. A
+  client-side route change replaces the script element. Leaving the marketing
+  pages calls `window._rb2bCleanup()`, so an unsent visit never carries the
+  next page's URL.
+- The CSP `script-src` lists `ddwl4m2hdecbv.cloudfront.net` (the script) and
+  `b-code.liadm.com` (LiveIntent, which it loads). Its other calls are
+  `fetch`, which the CSP does not restrict. A blocked host shows as a
+  `[csp-report]` warning in the web logs.
+- The privacy policy (`/legal?tab=privacy`, section Cookies and analytics)
+  names RB2B and its opt-out link. Change both together.
+- Test the loader locally with `NEXT_PUBLIC_RB2B_LOCAL=true` in
+  `apps/web/.env.local`, then set the banner cookie by hand:
+  `document.cookie = 'cookieyes-consent=' + encodeURIComponent('consent:yes,action:yes,advertisement:yes')`
+  and dispatch `cookieyes_consent_update`. The script counts only hosts that
+  contain kortix.com, so a local visit never reaches RB2B.
+- In production, "Test script on website" on RB2B's Script page opens
+  kortix.com with `?verifyge=true`; the script reports back and closes the
+  popup. Outside the US, accept advertising cookies on kortix.com in that
+  browser first, or the script never loads and the test fails.
+
 Tag every link we publish. Lowercase, `_` between words, no spaces:
 
 | Parameter | Meaning | Example values |

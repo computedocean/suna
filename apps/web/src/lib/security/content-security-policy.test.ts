@@ -45,6 +45,9 @@ describe('content security policy', () => {
     expect(scriptSrc).toContain("'self'");
     expect(scriptSrc).toContain('https://www.googletagmanager.com');
     expect(scriptSrc).toContain('https://js.stripe.com');
+    // RB2B and the LiveIntent script it loads.
+    expect(scriptSrc).toContain('https://ddwl4m2hdecbv.cloudfront.net');
+    expect(scriptSrc).toContain('https://b-code.liadm.com');
     expect(scriptSrc).not.toContain('*');
     expect(scriptSrc).not.toContain('https:');
     expect(policy.get('report-uri')).toEqual([CSP_REPORT_PATH]);

@@ -12,7 +12,7 @@ import { Fragment, Suspense, useState, type ReactNode } from 'react';
 
 import { TERMS_LAST_UPDATED, TERMS_OF_SERVICE } from './terms-of-service';
 
-const LEGAL_LAST_UPDATED = 'December 3, 2026';
+const LEGAL_LAST_UPDATED = 'December 11, 2026';
 
 type LegalTab = 'imprint' | 'terms' | 'privacy';
 
@@ -317,6 +317,25 @@ function PrivacyPolicy() {
           Manager, advertising and measurement tags. A cookie banner asks for your consent before we
           set non-essential cookies where the law requires consent, and you can change your choice
           there at any time. We do not load advertising tags on signed-in pages of the Services.
+        </P>
+        <P>
+          On our marketing website we also use RB2B, a service of Retention.com in the United
+          States, to learn which companies visit us. For a visitor in the United States, RB2B can
+          also tell us a business profile: name, job title, company and LinkedIn profile, matched
+          from RB2B&apos;s own data. RB2B receives your IP address, the address and title of the
+          page you open, the page that sent you there and the identifiers in its cookies. In the
+          United States it loads unless you turn off advertising cookies in the cookie banner;
+          everywhere else it loads only after you accept them. It never loads on signed-in pages
+          of the Services. You can also opt out with RB2B at{' '}
+          <a
+            href="https://app.retention.com/optout"
+            className={LINK}
+            target="_blank"
+            rel="noreferrer"
+          >
+            app.retention.com/optout
+          </a>
+          .
         </P>
       </Section>
 
