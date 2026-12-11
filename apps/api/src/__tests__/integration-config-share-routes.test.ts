@@ -179,7 +179,7 @@ describe('sharing a config path', () => {
     expect((await put(viewer.w, body('/Agents/writer.yaml'))).status).toBe(403);
   });
 
-  test('refusals: a path the config does not hold, an unknown agent → 404; an unknown person or team → 400 grantee_not_in_workspace; a Files folder shared with a person → 400', async () => {
+  test('refusals: a path the config does not hold, an unknown agent → 404; an unknown person or team → 400 grantee_not_in_workspace; a Files folder shared with a person → a Files grant, never a config one (A2.10)', async () => {
     const { w, put } = await sharing();
     const member = await person(w, { actions: READS_FILES });
     const share = (path: string, principalType: string, principalId: string) => put(w, { path, principalType, principalId, level: 'read' });
@@ -194,7 +194,7 @@ describe('sharing a config path', () => {
       expect([notUuid.status, notUuid.body.code]).toEqual([400, 'grantee_not_in_workspace']);
     }
     const files = await share('/Shared', 'user', member.userId);
-    expect(files.status).toBe(400);
+    expect(files.status).toBe(200);
     expect((await configRows(w)).filter((r) => r.source === 'manual')).toEqual([]);
   });
 });
@@ -433,12 +433,12 @@ describe('path_access off: a share with a person answers as before config shares
     issues: [{ code: 'invalid_value', values: ['agent'], path: ['principalType'], message: 'Invalid input: expected "agent"' }],
   };
 
-  test('a Files folder: the same 400 body, before any read (a Drive that does not exist answers it too)', async () => {
+  test('a Files folder: the same 400 body, with no caller loaded (a Drive that does not exist answers it too)', async () => {
     const { w, put } = await sharing('off');
     const member = await person(w, { actions: READS_FILES });
     const body = { path: '/Sales', principalType: 'user', principalId: member.userId, level: 'read' };
     expect(await put(w, body)).toMatchObject({ status: 400, body: BEFORE });
-    // No Drive is read: an unknown Drive gives the validation answer, not a 404.
+    // Only the Drive's flag is read: an unknown Drive gives the validation answer, not a 404.
     expect(await call(w, 'PUT', `/v1/drives/${crypto.randomUUID()}/access`, body)).toMatchObject({ status: 400, body: BEFORE });
     expect(await call(w, 'PUT', `/v1/drives/${crypto.randomUUID()}/access`, { ...body, principalType: 'group' })).toMatchObject({ status: 400 });
   });
@@ -458,13 +458,14 @@ describe('path_access off: a share with a person answers as before config shares
     }
   });
 
-  test('a config tree path with the flag off: the same 400 body; on, a person on a Files folder: the same 400 too', async () => {
+  test('a config tree path with the flag off: the same 400 body; on, a person on a Files folder: a Files share (A2.10), never a config grant', async () => {
     const off = await sharing('off');
     const member = await person(off.w, { actions: READS_FILES });
     expect(await off.put(off.w, { path: '/Agents/writer.yaml', principalType: 'user', principalId: member.userId, level: 'read' })).toMatchObject({ status: 400, body: BEFORE });
     const on = await sharing();
     const onMember = await person(on.w, { actions: READS_FILES });
-    expect(await on.put(on.w, { path: '/Sales', principalType: 'user', principalId: onMember.userId, level: 'read' })).toMatchObject({ status: 400, body: BEFORE });
+    expect(await on.put(on.w, { path: '/Sales', principalType: 'user', principalId: onMember.userId, level: 'read' })).toMatchObject({ status: 200 });
+    expect((await configRows(on.w)).some((r) => r.who === `user:${onMember.userId}`)).toBe(false);
   });
 });
 

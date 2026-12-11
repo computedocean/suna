@@ -4,7 +4,8 @@
 // in their sessions. A Files folder is shared with agents (`shared_drives`
 // on): a person reaches it through an agent they may use. With `path_access`
 // on, Files also shows the workspace config (`/Agents`, `/Skills`, `/Config`),
-// and a config path is shared with people, teams and agents. A config write
+// and any path, a config path or a Files folder, is shared with people, teams
+// and agents. A config write
 // below the writer's level is held for a person as a suggestion
 // (`driveWriteHeld`), never saved.
 
@@ -24,13 +25,15 @@ export type FolderAccess = 'none' | FolderLevel;
  * Who a grant names: a person (`user`, a user id), a team (`group`, a group
  * id) or an `agent`.
  *
- * - A Files folder is shared with an agent only (a shared Drive added to it,
- *   with `shared_drives` on): a person reaches it through an agent they may
- *   use. Its `user` and `group` grants are Kortix's own (a person's folder, a
- *   private channel's members).
+ * - A Files folder is shared with an agent (a shared Drive added to it, with
+ *   `shared_drives` on): every session of the agent mounts it, and a person
+ *   reaches it through an agent they may use. With `path_access` on it is
+ *   also shared with a person or a team: the share counts for them, never for
+ *   a session of theirs. Its other `user` and `group` grants are Kortix's own
+ *   (a person's folder, a private channel's members).
  * - With `path_access` on, a config path (`/Agents`, `/Skills`, `/Config` and
- *   below) is shared with a person, a team or an agent. People and teams on
- *   config paths today; on Files folders when the API accepts them.
+ *   below) is shared with a person, a team or an agent.
+ * - With `path_access` off, no path takes a person or a team.
  * - `project`: deprecated. Never returned or accepted since 2026-11-03; kept
  *   so existing code compiles.
  */
@@ -198,15 +201,15 @@ export function driveLimitRefusal(error: unknown): DriveLimitRefusal | null {
 
 /**
  * The `code` of every refusal of sharing and of the config tree in Files
- * that a host shows on its own ({@link DriveAccessRefusal}). Two have no code
- * of their own in the API, and the SDK names them:
+ * that a host shows on its own ({@link DriveAccessRefusal}). The SDK names
+ * the ones an API sends without a code:
  * - `level_insufficient` (403): the caller's level at the path is below what
- *   the call needs, and the API names no code: write to write, and, from an
- *   API before 2026-12-11, manage to change who has access (now
- *   `share_needs_manage`).
- * - `principal_not_accepted` (400): a person or a team named on a Files
- *   folder, or on any path while `path_access` is off. A Files folder takes an
- *   agent only. The API answers its validation 400 on `principalType`.
+ *   the call needs: write to write. The API names it from 2026-12-11; an
+ *   earlier API sends no code, nor for manage to change who has access (now
+ *   `share_needs_manage`), and the SDK names both.
+ * - `principal_not_accepted` (400): a person or a team named on any path
+ *   while `path_access` is off. The API answers its validation 400 on
+ *   `principalType`.
  *
  * The API's own codes:
  * - `share_needs_manage` (403): changing who has access needs manage there:
@@ -217,6 +220,7 @@ export function driveLimitRefusal(error: unknown): DriveLimitRefusal | null {
  * - `grantee_not_in_workspace` (400): the person does not reach the workspace, or the team is not one of the account.
  * - `config_path_follows_agent` (400): a path in `/Config/agents` takes the access of its agent's file; share that.
  * - `project_folder_not_shareable`: 400 on a share in `/Project` while `path_access` is off (it follows repository access); 409 on a move of a shared folder into `/Project`.
+ * - `project_folder_follows_repository` (409): a person or a team named in `/Project` while `path_access` is on; their access there is their repository access. Share it with an agent instead.
  * - `agent_view_follows_release` (409): from an API before 2026-12-11 only: the grant gave an agent its read of the config. The API now removes it, and the agent's running sessions take their narrower view.
  * - `files_reserved_name_taken` (409): a top-level Drive name looks like `Agents`, `Skills` or `Config` (`folders` names them).
  * - `files_move_crosses_config` (409): nothing moves between the config tree and the rest of Files.
@@ -234,6 +238,7 @@ export const DRIVE_ACCESS_REFUSAL_CODES = [
   'grantee_not_in_workspace',
   'config_path_follows_agent',
   'project_folder_not_shareable',
+  'project_folder_follows_repository',
   'agent_view_follows_release',
   'files_reserved_name_taken',
   'files_move_crosses_config',
@@ -267,7 +272,7 @@ function errorBody(error: object): Record<string, unknown> {
  * not one ({@link DRIVE_ACCESS_REFUSAL_CODES}). Read it off an error of
  * `shareFolder`, `unshareFolder` and the Files writes (`uploadDriveFile`,
  * `makeDriveFolder`, `moveDriveFile`, `deleteDriveFile`): a 403 with no code
- * of its own reads as `level_insufficient` there.
+ * of its own (an API before 2026-12-11) reads as `level_insufficient` there.
  */
 export function driveAccessRefusal(error: unknown): DriveAccessRefusal | null {
   if (!error || typeof error !== 'object') return null;
@@ -568,17 +573,23 @@ export async function listProjectMounts(driveId: string): Promise<AgentMountPlan
  * level. `principalId` is the agent's name, a person's user id, or a team's
  * group id (`listFolderPrincipals` lists them).
  *
- * - A Files folder is shared with an agent only (`shared_drives` on, else 403
+ * - A Files folder is shared with an agent (`shared_drives` on, else 403
  *   `feature_disabled`): every session of the agent mounts it, and everyone
  *   who may use the agent reaches it. The caller needs manage there.
+ * - With `path_access` on, a Files folder (a Bot's folder `/Agents/<agent>`
+ *   too) is also shared with a person (`user`) or a team (`group`). The
+ *   caller needs manage there. The share counts for the person or the team's
+ *   members, never for a session of theirs. `/Project` and every path in it
+ *   follow repository access: 409 `project_folder_follows_repository`.
  * - With `path_access` on, a config path (`/Agents`, `/Skills`, `/Config` and
- *   below) is shared with a person (`user`), a team (`group`) or an `agent`.
- *   The caller needs manage there, or is a workspace owner or admin. The path
- *   must exist in the config, and the person must reach the workspace.
- * - A person or a team anywhere else, or while `path_access` is off, is
- *   refused (400): config paths today, Files folders when the API accepts
- *   them. `project` is refused.
- * - Below manage: 403 `share_needs_manage`.
+ *   below) is shared with a person, a team or an `agent`. The caller needs
+ *   manage there, or is a workspace owner or admin. The path must exist in
+ *   the config.
+ * - A person must reach the workspace and a team be one of the account (400
+ *   `grantee_not_in_workspace`). While `path_access` is off a person or a
+ *   team is refused on every path (400). `project` is refused.
+ * - Below manage: 403 `share_needs_manage`. A session never shares (403
+ *   `session_cannot_share`).
  *
  * A refusal reads as one typed value with {@link driveAccessRefusal}. It is
  * the caller's to show: it raises no app-wide error.

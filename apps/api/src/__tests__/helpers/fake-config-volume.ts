@@ -188,8 +188,10 @@ export interface FakePlatinum {
    * `at`) lands the body at version `''`, the Drive's head; `overwrite=false`
    * on a file that is there answers `409 already_exists`. A delete
    * (`DELETE …/files?path`) takes the file, or every file below the folder,
-   * off the head (`404 not_found`: none). False (the default): those calls
-   * answer `501 fake_route_missing`.
+   * off the head (`404 not_found`: none). A move (`POST …/files/move`,
+   * `{ src, dst }`) renames the file, or every file below the folder
+   * (`404 not_found`: none; `409 already_exists`: `dst` is taken). False (the
+   * default): those calls answer `501 fake_route_missing`.
    */
   storesDriveWrites: boolean;
   /** One request as Platinum answers it; null when it is not about a volume this fake holds (or opens by name). */
@@ -575,6 +577,20 @@ export function fakePlatinum(): FakePlatinum {
     return new Response(null, { status: 204 });
   }
 
+  /** A Drive's move ({@link FakePlatinum.storesDriveWrites}): the file at `src`, or every file below it, takes `dst`'s place in the head `files`. */
+  function driveMove(files: Map<string, string | Uint8Array>, body: unknown): Response {
+    const { src = '', dst = '' } = JSON.parse(typeof body === 'string' ? body : '{}') as { src?: string; dst?: string };
+    const [from, to] = [src.replace(/^\/+/, ''), dst.replace(/^\/+/, '')];
+    const moved = [...files.keys()].filter((p) => p === from || p.startsWith(`${from}/`));
+    if (moved.length === 0) return refuse(404, 'not_found');
+    if ([...files.keys()].some((p) => p === to || p.startsWith(`${to}/`))) return refuse(409, 'already_exists');
+    for (const p of moved) {
+      files.set(`${to}${p.slice(from.length)}`, files.get(p)!);
+      files.delete(p);
+    }
+    return Response.json({ src, dst });
+  }
+
   async function answer(url: URL, method: string, signal: AbortSignal | undefined, body: unknown): Promise<Response> {
     const [, , , volumeId, ...rest] = url.pathname.split('/').map(decodeURIComponent); // /v1/volumes/<id>/…
     const joined = rest.join('/');
@@ -607,6 +623,7 @@ export function fakePlatinum(): FakePlatinum {
     if (!files) return refuse(404, 'commit_not_found');
     if (knobs.storesDriveWrites && method === 'PUT' && route === 'content' && !url.searchParams.has('at')) return driveWrite(files, path, url.searchParams.get('overwrite') !== 'false', body);
     if (knobs.storesDriveWrites && method === 'DELETE' && route === 'list' && !url.searchParams.has('at')) return driveRemove(files, path);
+    if (knobs.storesDriveWrites && method === 'POST' && joined === 'files/move') return driveMove(files, body);
     if (method !== 'GET') return refuse(501, 'fake_route_missing');
     if (path.includes('\0') || Buffer.byteLength(path) > 4096 || path.split('/').some((name) => Buffer.byteLength(name) > 255)) return refuse(400, 'bad_request');
     if (route === 'stat') {

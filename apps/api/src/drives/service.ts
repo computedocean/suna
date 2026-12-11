@@ -361,7 +361,10 @@ function folderGrantRowsWhere(accountId: string, projectId: string): SQL | undef
  * and those rows stay in `role_assignments`, inert. A share with a person
  * never reaches their sessions (`grantReachesSessions`, decision AD12). With
  * `opts.people`, an owner's takeover of a departed member's folder
- * ({@link takeoverGrantIds}) counts whatever its date: Kortix made it.
+ * ({@link takeoverGrantIds}) counts whatever its date: Kortix made it. A
+ * share with a person or a team in `/Project` never counts: there they reach
+ * the folder at their repository level (A2.7; `PUT access` refuses such a
+ * share, 409 `project_folder_follows_repository`).
  */
 export async function listFolderGrants(drive: DriveRow, opts: { people?: boolean } = {}): Promise<FolderGrant[]> {
   if (!drive.projectId) return [];
@@ -386,6 +389,8 @@ export async function listFolderGrants(drive: DriveRow, opts: { people?: boolean
           ? r.principalType
           : null;
     if (!principalType) return [];
+    // `/Project` follows repository access (A2.7): a share with a person or a team there never counts, however it was stored.
+    if (principalType !== 'agent' && r.source !== 'system' && pathWithinFolder(r.objectId, PROJECT_FOLDER_DIR)) return [];
     if (principalType !== 'agent' && r.source !== 'system' && !(r.source === 'manual' && r.createdAt && r.createdAt >= PEOPLE_GRANTS_FROM) && !takeovers?.has(r.assignmentId)) return [];
     return [{ grantId: r.assignmentId, path: r.objectId, level, principalType, principalId: r.principalId, source: r.source }];
   });
@@ -613,13 +618,14 @@ export async function deleteInertProjectFolderGrants(projectId: string, folderMa
 /**
  * Give one principal one level on one folder, replacing what it had there.
  * The caller checked who may. The grant store's upsert keeps a row's
- * `created_at`, so a grant made again keeps its first date. No route makes a
- * `manual` grant to a person or a team: `PUT /drives/:id/access` names an
- * agent, and the IAM assignment routes take no `folder` object. The two
- * writers are Kortix's: the fold of the earlier drives (scripts/fold-drives.ts),
- * whose shares were made before 2026-11-03 and keep that date (they never
- * count, decision AD16), and an owner's takeover ({@link releaseMemberDrives}),
- * which counts whatever its date ({@link takeoverGrantIds}).
+ * `created_at`, so a grant made again keeps its first date. One route makes
+ * a `manual` grant to a person or a team: `PUT /drives/:id/access` while
+ * `path_access` is on ({@link shareFolderWithPeople}, A2.10); the IAM
+ * assignment routes take no `folder` object. Kortix's own writers: the fold
+ * of the earlier drives (scripts/fold-drives.ts), whose shares were made
+ * before 2026-11-03 and keep that date (they never count, decision AD16), and
+ * an owner's takeover ({@link releaseMemberDrives}), which counts whatever
+ * its date ({@link takeoverGrantIds}).
  */
 export async function setFolderGrant(input: {
   drive: DriveRow;
@@ -659,6 +665,48 @@ export async function setFolderGrant(input: {
     );
   for (const o of others) await revokeAssignment(SYSTEM_ACTOR, drive.accountId, o.id, { skipWriterAuthz: true });
   return assignment.assignmentId;
+}
+
+/**
+ * Share Files folder `path` with a person or a team at `level` (Drive-style
+ * Access Plan A2.10, `path_access` on): a `manual` grant, which counts for
+ * them from now on (`listFolderGrants` with people) and never reaches a
+ * session of theirs (decision AD12, `grantReachesSessions`). A row of theirs
+ * on the path made before {@link PEOPLE_GRANTS_FROM} goes first, one audited
+ * revoke each: the store's upsert would keep its date, and the share would
+ * never count (AD16). Null, and nothing written, when Kortix gave them their
+ * access there (a `system` row: a person's own folder): a share would replace
+ * it ({@link setFolderGrant} keeps one level per principal and folder). The caller checked who may share and
+ * who may receive.
+ */
+export async function shareFolderWithPeople(input: {
+  drive: DriveRow;
+  path: string;
+  principal: { type: 'user' | 'group'; id: string };
+  level: FolderLevel;
+  grantedBy: string;
+}): Promise<string | null> {
+  const { drive } = input;
+  if (!drive.projectId) throw new Error('only a project drive has folder grants');
+  const held = await db
+    .select({ id: roleAssignments.assignmentId, source: roleAssignments.source, createdAt: roleAssignments.createdAt })
+    .from(roleAssignments)
+    .where(
+      and(
+        eq(roleAssignments.accountId, drive.accountId),
+        objectGrantScoped(),
+        eq(roleAssignments.scopeId, drive.projectId),
+        eq(roleAssignments.objectType, 'folder'),
+        eq(roleAssignments.objectId, input.path),
+        eq(roleAssignments.principalType, input.principal.type),
+        eq(roleAssignments.principalId, input.principal.id),
+      ),
+    );
+  if (held.some((row) => row.source === 'system')) return null;
+  for (const row of held) {
+    if (row.createdAt < PEOPLE_GRANTS_FROM) await revokeAssignment(SYSTEM_ACTOR, drive.accountId, row.id, { skipWriterAuthz: true });
+  }
+  return setFolderGrant({ ...input, source: 'manual' });
 }
 
 export async function removeFolderGrant(drive: DriveRow, grantId: string): Promise<void> {

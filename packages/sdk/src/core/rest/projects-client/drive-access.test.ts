@@ -111,14 +111,21 @@ test('every sharing and config tree refusal reads as one typed value', async () 
       expected: { code: 'share_needs_manage', status: 403, message: 'You cannot change who has access to this path' },
     },
     {
-      // An API before share_needs_manage names no code for it; nor for a write below write: the SDK names it.
+      // A write below write: the API's code (from 2026-12-11).
+      call: () => moveDriveFile(D, '/Sales/a.md', '/Sales/b.md'),
+      status: 403,
+      body: { error: true, message: 'You can only view this folder', status: 403, code: 'level_insufficient' },
+      expected: { code: 'level_insufficient', status: 403, message: 'You can only view this folder' },
+    },
+    {
+      // An API before share_needs_manage names no code for it; nor one before 2026-12-11 for a write below write: the SDK names it.
       call: () => unshareFolder(D, 'g-1'),
       status: 403,
       body: { error: true, message: 'You cannot change who has access to this folder', status: 403 },
       expected: { code: 'level_insufficient', status: 403, message: 'You cannot change who has access to this folder' },
     },
     {
-      // A person or a team on a Files folder, or anywhere while `path_access` is off: the validation 400 on principalType.
+      // A person or a team anywhere while `path_access` is off: the validation 400 on principalType.
       call: () => shareFolder(D, { path: '/Sales', principalType: 'group', principalId: TEAM, level: 'read' }),
       status: 400,
       body: {
@@ -158,6 +165,13 @@ test('every sharing and config tree refusal reads as one typed value', async () 
       status: 400,
       body: { error: true, message: 'Kortix manages who reaches /Project.', status: 400, code: 'project_folder_not_shareable' },
       expected: { code: 'project_folder_not_shareable', status: 400, message: 'Kortix manages who reaches /Project.' },
+    },
+    {
+      // A person or a team in /Project while `path_access` is on: its people's access is their repository access.
+      call: () => shareFolder(D, { path: '/Project/docs', principalType: 'user', principalId: PERSON, level: 'write' }),
+      status: 409,
+      body: { error: true, message: '/Project follows repository access.', status: 409, code: 'project_folder_follows_repository' },
+      expected: { code: 'project_folder_follows_repository', status: 409, message: '/Project follows repository access.' },
     },
     {
       call: () => unshareFolder(D, 'g1'),
@@ -207,6 +221,7 @@ test('the refusal codes are exactly the listed ones; any other error is not an a
       'key_scope_insufficient',
       'level_insufficient',
       'principal_not_accepted',
+      'project_folder_follows_repository',
       'project_folder_not_shareable',
       'session_cannot_share',
       'share_needs_manage',

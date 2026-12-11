@@ -16,8 +16,11 @@
  *     flag on it counts whatever its date, and the cleanup keeps it.
  *   - Removing a person from the project (flag on) or the account revokes the
  *     shares with them, audited; added back, a share no longer counts.
- *   - No route makes a share with a person: the Drive share names an agent,
- *     and an IAM assignment takes no folder.
+ *   - With the flag off no route makes a share with a person: the Drive
+ *     share names an agent, and an IAM assignment takes no folder. With it on
+ *     the Drive share takes a person or a team (A2.10,
+ *     integration-drive-people-shares.test.ts): sharing again over a share
+ *     made before 2026-11-03 writes a share dated now, which counts.
  *
  * Storage is faked at the volumes module (the only module that talks to it);
  * routes, authorization, grants and the DB are real. Every fixture is synthetic.
@@ -376,12 +379,14 @@ describe("an owner's takeover of a departed member's folder is Kortix's: it coun
   });
 });
 
-describe('no route makes a share with a person: a re-share cannot carry an old date past the cutoff', () => {
-  test('the Drive share names an agent only (400 for a person or a team); an IAM assignment takes no folder (400); no row is written', async () => {
+describe('a share with a person needs path_access on; sharing again never carries an old date past the cutoff', () => {
+  const share = (principalType: string, principalId: string) =>
+    as('owner', `/v1/drives/${driveId}/access`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path: OLD, principalType, principalId, level: 'write' }) });
+
+  test('path_access off: the Drive share names an agent only (400 for a person or a team); an IAM assignment takes no folder (400); no row is written', async () => {
     tokens.owner ??= (await createAccountToken({ accountId: ACCOUNT, userId: OWNER, name: 'people-owner' })).secretKey;
+    await setFlag(OFF);
     const before = await liveIds();
-    const share = (principalType: string, principalId: string) =>
-      as('owner', `/v1/drives/${driveId}/access`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path: OLD, principalType, principalId, level: 'write' }) });
     expect([(await share('user', ANA)).status, (await share('group', TEAM)).status]).toEqual([400, 400]);
     const assigned = await as('owner', `/v1/accounts/${ACCOUNT}/iam/assignments`, {
       method: 'POST',
@@ -390,5 +395,22 @@ describe('no route makes a share with a person: a re-share cannot carry an old d
     });
     expect([assigned.status, ((await assigned.json()) as { error?: string }).error]).toEqual([400, 'object_type and object_id must be supplied together']);
     expect(await liveIds()).toEqual(before);
+    await setFlag(ON);
+  });
+
+  test('path_access on: sharing OLD with Ana again over her share of before 2026-11-03 writes a new share dated now, which counts; the old row is revoked', async () => {
+    tokens.owner ??= (await createAccountToken({ accountId: ACCOUNT, userId: OWNER, name: 'people-owner' })).secretKey;
+    await setFlag(ON);
+    const drive = await ensureProjectDrive(ACCOUNT, PROJECT);
+    const stale = await setFolderGrant({ drive, path: OLD, principal: { type: 'user', id: ANA }, level: 'write', grantedBy: OWNER, source: 'manual' });
+    await backdate(stale);
+    clearAuthorizeCaches();
+    expect(await write('ana', OLD)).toBe(404);
+    const again = await share('user', ANA);
+    const { grantId } = (await again.json()) as { grantId?: string };
+    expect([again.status, typeof grantId, grantId === stale]).toEqual([200, 'string', false]);
+    expect(await write('ana', OLD)).toBe(200);
+    const live = await liveIds();
+    expect([live.has(stale), live.has(grantId!)]).toEqual([false, true]);
   });
 });

@@ -380,7 +380,7 @@ describe('path_access and kortix_bot on: one /Agents folder (AD36)', () => {
     expect([fx.headOf(w), driveFiles(volume)]).toEqual([head, { 'Agents/alpha/notes.md': NOTES }]);
   });
 
-  test('sharing: /Agents/alpha.yaml takes a config grant, /Agents/alpha a Drive folder grant (an agent only); /Agents stays the config folder', async () => {
+  test('sharing: /Agents/alpha.yaml takes a config grant, /Agents/alpha a Drive folder grant (a person, a team or an agent: A2.10); /Agents stays the config folder', async () => {
     const w = await agentsWorkspace({ pathAccess: true, kortixBot: true });
     const { driveId } = await driveOf(w, { 'Agents/alpha/notes.md': NOTES });
     const runner = await runnerOf(w, 'alpha');
@@ -393,23 +393,28 @@ describe('path_access and kortix_bot on: one /Agents folder (AD36)', () => {
     expect(bot).toMatchObject({ path: '/Agents/alpha', access: 'manage', grantable: true });
     expect('generalAccess' in bot).toBe(false);
 
-    // A Drive folder takes an agent only (its validation answer); a definition takes a person.
+    // Both take a person: the Bot folder a Drive grant, the definition a config grant.
     const person = await files(w.token, 'PUT', `${driveId}/access`, { json: { path: '/Agents/alpha', principalType: 'user', principalId: runner.userId, level: 'read' } });
-    expect(person.status).toBe(400);
+    expect(person.status).toBe(200);
     expect((await files(w.token, 'PUT', `${driveId}/access`, { json: { path: '/Agents/alpha.yaml', principalType: 'user', principalId: runner.userId, level: 'write' } })).status).toBe(200);
     expect((await files(w.token, 'PUT', `${driveId}/access`, { json: { path: '/Agents/alpha', principalType: 'agent', principalId: 'worker', level: 'read' } })).status).toBe(200);
 
     const grantsAt = async (path: string) => ((await access(path)).grants as Array<{ principalType: string; level: string; inherited: boolean }>).map((g) => [g.principalType, g.level, g.inherited]);
     expect(await grantsAt('/Agents/alpha.yaml')).toEqual([['user', 'write', false]]);
-    expect(await grantsAt('/Agents/alpha')).toEqual([['agent', 'read', false]]);
+    expect((await grantsAt('/Agents/alpha')).sort()).toEqual([
+      ['agent', 'read', false],
+      ['user', 'read', false],
+    ]);
     // Each is its own object: the config grant is a `config` row, the Drive grant a `folder` row.
     const rows = (await db.execute(sql`
-      select object_type, object_id from kortix.role_assignments
+      select object_type, object_id, principal_type from kortix.role_assignments
        where scope_type = 'project' and scope_id = ${w.projectId} and object_type in ('config', 'folder') and object_id like '%alpha%'
-       order by object_type`)) as unknown as Array<{ object_type: string; object_id: string }>;
-    expect(rows.map((r) => [r.object_type, r.object_id.endsWith('/Agents/alpha.yaml') || r.object_id === '/Agents/alpha.yaml', r.object_id.endsWith('/Agents/alpha')])).toEqual([
-      ['config', true, false],
-      ['folder', false, true],
+       order by object_type, principal_type`)) as unknown as Array<{ object_type: string; object_id: string; principal_type: string }>;
+    expect(rows.map((r) => [r.object_type, r.principal_type, r.object_id.endsWith('/Agents/alpha.yaml') || r.object_id === '/Agents/alpha.yaml', r.object_id.endsWith('/Agents/alpha')])).toEqual([
+      ['config', 'user', true, false],
+      // An agent's grant names its service account.
+      ['folder', 'service_account', false, true],
+      ['folder', 'user', false, true],
     ]);
   });
 

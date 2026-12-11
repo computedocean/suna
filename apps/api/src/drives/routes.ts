@@ -18,6 +18,7 @@ import { actorFor } from '../middleware/actor';
 import { usableDriveAgents } from './agent-drives';
 import { agentOwnFolder } from './agent-folder';
 import { featureDisabledBody } from '../feature-flags/gate';
+import { pathAccessSwitch } from '../feature-flags/registry';
 import { rejectSandboxTokens } from '../middleware/reject-sandbox-tokens';
 import { impersonationDeniedError } from '../middleware/impersonation';
 import { getImpersonationContext } from '../shared/impersonation';
@@ -74,6 +75,7 @@ import type { AppEnv } from '../types';
 import {
   dismissConflict,
   driveConflict,
+  peopleReachingWorkspace,
   principalNames,
   projectAgentServiceAccount,
   projectNames,
@@ -130,6 +132,7 @@ import {
   projectPrivateChannelFolders,
   sessionFilesScopeFor,
   setFolderGrant,
+  shareFolderWithPeople,
   toDriveJson,
   userEmails,
   sharedDrivesOn,
@@ -440,7 +443,8 @@ function need(caller: Caller, path: string, level: FolderLevel): FolderAccess {
   if (!folderVisible(path, caller.grants, caller.subject)) fail(404, 'File or folder not found');
   if (!folderAccessAtLeast(access, level)) {
     if (level === 'manage') fail(403, 'You cannot change who has access to this folder', SHARE_NEEDS_MANAGE);
-    fail(403, level === 'write' ? 'You can only view this folder' : 'You cannot open this folder');
+    if (level === 'write') fail(403, 'You can only view this folder', LEVEL_INSUFFICIENT);
+    fail(403, 'You cannot open this folder');
   }
   noteAdminOpen(caller, path, level);
   return access;
@@ -546,6 +550,20 @@ const PROJECT_FOLDER_NOT_SHAREABLE = 'project_folder_not_shareable';
  * `status`).
  */
 const SHARE_NEEDS_MANAGE = 'share_needs_manage';
+
+/**
+ * 409: a person or a team named on `/Project` or a path in it while
+ * `path_access` is on. Its people's access is their repository access
+ * (A2.7); a share would outrank it. An agent is still shared there.
+ */
+const PROJECT_FOLDER_FOLLOWS_REPOSITORY = 'project_folder_follows_repository';
+
+/**
+ * 403: a Files write where the caller only reads (the name `@kortix/sdk`
+ * gives it, `DRIVE_ACCESS_REFUSAL_CODES`). The body is otherwise as before
+ * the code (`error`, `message`, `status`).
+ */
+const LEVEL_INSUFFICIENT = 'level_insufficient';
 
 function drivePath(raw: string | undefined, opts: { allowRoot: boolean }): string {
   const path = normalizeDrivePath(raw);
@@ -1731,20 +1749,58 @@ async function shareConfig(c: DriveContext, caller: Caller, path: string, body: 
     if (!declared.includes(id) && !existing) fail(404, 'No agent by that name in this project');
     principal = { type: 'agent', id: existing ?? (await ensureAgentServiceAccount({ accountId: drive.accountId, projectId, agentName: id })) };
   } else {
-    const grantee = { type: body.principalType, id };
-    // Only a person of the workspace or a team of the account: a grant to anyone else would count for nothing.
-    if (!(await configGranteeInWorkspace(drive.accountId, projectId, grantee))) {
-      fail(
-        400,
-        body.principalType === 'user'
-          ? 'This person has no access to this workspace. Add them to the workspace first, then share.'
-          : 'No team by that id in this account.',
-        'grantee_not_in_workspace',
-      );
-    }
-    principal = grantee;
+    principal = await granteeInWorkspace(drive, { type: body.principalType, id });
   }
   const grantId = await shareConfigPath({ accountId: drive.accountId, projectId, path, principal, level: body.level, grantedBy: caller.userId });
+  return { grantId };
+}
+
+/**
+ * `principal` when a grant to it can count in the drive's workspace: a person
+ * who reaches the workspace or a team of the account (projects/config-share.ts
+ * `configGranteeInWorkspace`); else 400 `grantee_not_in_workspace`. A config
+ * share and a Files share (A2.10) take the same principals.
+ */
+async function granteeInWorkspace(drive: DriveRow, principal: { type: 'user' | 'group'; id: string }): Promise<{ type: 'user' | 'group'; id: string }> {
+  // Only a person of the workspace or a team of the account: a grant to anyone else would count for nothing.
+  if (!(await configGranteeInWorkspace(drive.accountId, drive.projectId!, principal))) {
+    fail(
+      400,
+      principal.type === 'user' ? 'This person has no access to this workspace. Add them to the workspace first, then share.' : 'No team by that id in this account.',
+      'grantee_not_in_workspace',
+    );
+  }
+  return principal;
+}
+
+/**
+ * PUT access naming a person or a team on a Files folder (`path_access` on,
+ * Drive-style Access Plan A2.10): a Files grant, as for an agent. Never from
+ * a session (403 `session_cannot_share`, as on a config path); a folder a
+ * grant may name (400) outside a reserved name (409) and outside `/Project`
+ * (409 `project_folder_follows_repository`); manage there (403
+ * `share_needs_manage`; an owner or admin has it); a principal of the
+ * workspace (400 `grantee_not_in_workspace`); never over the access Kortix
+ * gave them there (409: their own folder). No running session changes:
+ * a share with a person never reaches a session (AD12).
+ */
+async function shareFolderWithPerson(c: DriveContext, caller: Caller, path: string, body: z.infer<typeof ShareBody>): Promise<{ grantId: string }> {
+  await refuseSessionShare(c, caller);
+  if (!grantableFolder(path, privateFolders(caller))) fail(400, 'Share a folder inside Files');
+  await refuseReservedName(caller, path);
+  // `/Project` follows repository access (A2.7), made or not yet: a share would outrank a person's repository level there.
+  if (pathWithinFolder(path, PROJECT_FOLDER_DIR)) {
+    fail(
+      409,
+      `${PROJECT_FOLDER_DIR} follows repository access: a person or a team reaches it at their repository level. Share the folder with an agent, or change their repository access.`,
+      PROJECT_FOLDER_FOLLOWS_REPOSITORY,
+    );
+  }
+  need(caller, path, 'manage');
+  const principal = await granteeInWorkspace(caller.drive, { type: body.principalType as 'user' | 'group', id: body.principalId.trim() });
+  const grantId = await shareFolderWithPeople({ drive: caller.drive, path, principal, level: body.level, grantedBy: caller.userId });
+  // Kortix gave them their access here (a `system` row: their own folder): a share would replace it.
+  if (!grantId) fail(409, `Kortix gives ${principal.type === 'user' ? 'this person' : 'this team'} their access to ${path}, and a share does not change it.`);
   return { grantId };
 }
 
@@ -1859,8 +1915,8 @@ drivesApp.openapi(
 const ShareBody = z.object({
   path: z.string(),
   /**
-   * A Files folder: only an agent (a person reaches a folder through an agent they may use). A config tree path
-   * (`path_access` on): a person (`user`), a team (`group`) or an agent.
+   * With `path_access` on, any shareable path: a person (`user`), a team (`group`) or an agent. Off: an agent only
+   * (a person reaches a Files folder through an agent they may use).
    */
   principalType: z.enum(['user', 'group', 'agent']),
   /** The agent's name; a person's user id; a team's group id. */
@@ -1868,35 +1924,50 @@ const ShareBody = z.object({
   level: LevelSchema,
 });
 
-/** The body a share of a Files folder takes (an agent only): the route's whole schema before config shares. */
+/** The body a share takes with `path_access` off (an agent only): the route's whole schema before config shares. */
 const FolderShareBody = ShareBody.extend({ principalType: z.literal('agent') });
 
 /**
- * The validation of `PUT access`. The schema names every principal a config
- * share takes, but only a config tree path takes a person or a team, and
- * only with `path_access` on. Any other body answers as the route answered
- * before config shares, with no read: {@link FolderShareBody}'s 400. A body
- * with a person or a team on a config tree path goes on: the handler knows
- * the flag, and answers that same 400 while it is off.
+ * The validation of `PUT access`. The schema names every principal a share
+ * takes with `path_access` on: a person, a team or an agent. A body with a
+ * person or a team goes on: the handler knows the flag, and answers
+ * {@link FolderShareBody}'s 400 while it is off ({@link sharePerson}). Any
+ * other invalid body answers that 400 here, with no read.
  */
 function shareBodyHook(result: { success: boolean; data?: unknown; error?: { issues: readonly unknown[] }; target?: string }, c: DriveContext) {
   if (result.target !== 'json') return defaultHook(result, c);
   const folder = FolderShareBody.safeParse(result.data);
-  if (folder.success) return undefined;
-  if (result.success && isConfigTreePath(normalizeDrivePath((result.data as { path: string }).path) ?? '')) return undefined;
+  if (folder.success || result.success) return undefined;
   return defaultHook(folder, c);
 }
 
 /**
- * PUT access naming a person or a team: a config grant, only with
- * `path_access` on and a config tree path. Any other outcome answers as the
- * route answered before config shares: {@link FolderShareBody}'s 400. So does
+ * Whether the Drive of the request's `driveId` takes people and teams on a
+ * Files folder: its project resolves `path_access` on (A2.10). One read of
+ * the drive and one of its project's flags, and no caller is loaded, so the
+ * answer while it is off is the one the route gave before. No read under the
+ * kill switch (`KORTIX_PATH_ACCESS=off`).
+ */
+async function folderPeopleSharesOn(c: DriveContext): Promise<boolean> {
+  if (pathAccessSwitch() === 'off') return false;
+  const driveId = c.req.param('driveId') ?? '';
+  const drive = isUuid(driveId) ? await getDrive(driveId) : null;
+  return !!drive?.projectId && (await projectDriveState(drive.projectId)).pathAccess;
+}
+
+/**
+ * PUT access naming a person or a team, only with `path_access` on: on a
+ * config tree path a config grant ({@link shareConfig}), on a Files folder a
+ * Files grant ({@link shareFolderWithPerson}). Any other outcome answers as
+ * the route answered before config shares: {@link FolderShareBody}'s 400. A
+ * Files folder with the flag off answers it after the flag read only. So does
  * a Drive or a path the caller cannot load (a 4xx of `loadDrive` or of the
  * path parse): that 400 came before any read, so it tells nothing new.
  */
-async function sharePersonConfig(c: DriveContext, body: z.infer<typeof ShareBody>): Promise<{ grantId: string }> {
+async function sharePerson(c: DriveContext, body: z.infer<typeof ShareBody>): Promise<{ grantId: string }> {
   const folderOnly = () => new HTTPException(400, { res: defaultHook(FolderShareBody.safeParse(body), c) });
   const clientError = (err: unknown) => err instanceof HTTPException && err.status < 500;
+  if (!isConfigTreePath(normalizeDrivePath(body.path) ?? '') && !(await folderPeopleSharesOn(c))) throw folderOnly();
   let caller: Caller;
   let path: string;
   try {
@@ -1905,8 +1976,9 @@ async function sharePersonConfig(c: DriveContext, body: z.infer<typeof ShareBody
   } catch (err) {
     throw clientError(err) ? folderOnly() : err;
   }
-  if (!configSharePath(caller, path)) throw folderOnly();
-  return shareConfig(c, caller, path, body);
+  if (configSharePath(caller, path)) return shareConfig(c, caller, path, body);
+  if (caller.subject.pathAccess !== true) throw folderOnly();
+  return shareFolderWithPerson(c, caller, path, body);
 }
 
 // PUT /v1/drives/:driveId/access
@@ -1921,14 +1993,17 @@ drivesApp.openapi(
     summary: 'Share a folder',
     description:
       'Adds an agent to a shared Drive (a folder) at `read`, `write` or `manage`: every session of the agent mounts it, and everyone who may use the agent reaches it. The caller needs manage on the folder (403 `share_needs_manage`; moving or deleting a shared folder needs it too). 403 `feature_disabled` while `shared_drives` is off. ' +
-      'Sharing again changes the level. Running sessions pick the change up at once. A Files folder is not shared with a person, a team or the whole project (400). ' +
+      'Sharing again changes the level. Running sessions pick the change up at once. With `path_access` off a Files folder is not shared with a person, a team or the whole project (400); the whole project never is. ' +
       '400 `project_folder_not_shareable` for the project folder (`/Project`) and every path in it while Kortix made it or `config_volume` is on and `path_access` is off: its access follows repository access. ' +
       'With `path_access` on, a path of the config tree (`/Agents`, `/Skills`, `/Config` and below) is shared with a person, a team or an agent: it must exist in the served config (404), ' +
       'the caller needs manage there or must be a workspace owner or admin (403 `share_needs_manage`, as on a Files folder), a workspace key shares only where its scope holds the path\'s write action (403 `key_scope_insufficient`), ' +
       'and a session never shares (403 `session_cannot_share`). A path of an agent or a skill the caller cannot see answers 404. ' +
       'A path in `/Config/agents` takes the access of its agent\'s file (`/Agents/<name>.yaml`): 400 `config_path_follows_agent` names it. ' +
+      'With `path_access` on, a Files folder (a Bot\'s folder `/Agents/<agent>` too) is also shared with a person or a team at `read`, `write` or `manage`: the caller needs manage there (403 `share_needs_manage`), a session never shares (403 `session_cannot_share`), ' +
+      'and the share counts for its person or team at once but never reaches a session of theirs: a session sees its agent\'s folders and its person\'s own folder. ' +
+      'A share never replaces the access Kortix gives a person (their own folder): 409. `/Project` and every path in it follow repository access: a person or team share there answers 409 `project_folder_follows_repository`; share it with an agent instead. ' +
       'A person must reach the workspace (an account owner or admin, a member of an account whose one workspace this is, a project member, or a member of a team with a project grant) and a team must be one of the account: 400 `grantee_not_in_workspace` otherwise. An unknown agent name answers 404. ' +
-      'Any other person or team share answers the 400 validation error, as a Files folder takes an agent only. ' +
+      'With `path_access` off, a person or team share answers the 400 validation error, as a Files folder takes an agent only. ' +
       'With `path_access` on, a top-level Drive folder whose name looks like `Agents`, `Skills` or `Config` (another case, a lookalike) is the config tree\'s: 409 `files_reserved_name_taken`.',
     ...auth,
     request: { params: DriveParams, body: { required: true, content: { 'application/json': { schema: ShareBody } } } },
@@ -1939,7 +2014,7 @@ drivesApp.openapi(
   }),
   async (c) => {
     const body = c.req.valid('json') as z.infer<typeof ShareBody>;
-    if (body.principalType !== 'agent') return c.json(await sharePersonConfig(c, body));
+    if (body.principalType !== 'agent') return c.json(await sharePerson(c, body));
     const caller = await loadDrive(c);
     const path = drivePath(body.path, { allowRoot: false });
     if (configSharePath(caller, path)) return c.json(await shareConfig(c, caller, path, body));
@@ -1990,6 +2065,7 @@ drivesApp.openapi(
     summary: 'Stop sharing a folder with someone',
     description:
       'Running sessions that no longer reach the folder lose it at once; later ones never mount it. The caller needs manage where the grant is (403 `share_needs_manage`). ' +
+      'With `path_access` on, a share of a Files folder with a person or a team is removed the same way, and counts for them no more on their next request. ' +
       'With `path_access` on, a config grant (a path of `/Agents`, `/Skills`, `/Config`) is removed the same way; a removed agent grant narrows the config of the agent\'s running sessions to their new view.',
     ...auth,
     request: { params: z.object({ driveId: z.string(), grantId: z.string() }) },
@@ -2147,7 +2223,8 @@ drivesApp.openapi(
     'x-kortix-exposure': 'agent',
     tags: ['drives'],
     summary: 'Who a folder can be shared with',
-    description: 'The account’s people and teams the caller may see, and the project’s agents.',
+    description:
+      'The account’s people and teams the caller may see, and the project’s agents. With `path_access` on, only the people who reach the workspace: the ones a share takes (`grantee_not_in_workspace` otherwise).',
     ...auth,
     request: { params: DriveParams },
     responses: {
@@ -2163,13 +2240,16 @@ drivesApp.openapi(
     },
   }),
   async (c) => {
-    const { drive } = await loadDrive(c);
+    const { drive, subject } = await loadDrive(c);
     const [principals, visible] = await Promise.all([
       shareablePrincipals(drive),
       visibleDirectory(await actorOf(c, drive.accountId)),
     ]);
     const { agentNames } = principals;
-    const members = principals.members.filter((id) => !visible.userIds || visible.userIds.has(id));
+    const seen = principals.members.filter((id) => !visible.userIds || visible.userIds.has(id));
+    // With `path_access` on a share takes only a person who reaches the workspace (A2.10): list those.
+    const reach = subject.pathAccess ? await peopleReachingWorkspace(drive, seen) : null;
+    const members = reach ? seen.filter((id) => reach.has(id)) : seen;
     const teams = principals.teams.filter((t) => !visible.groupIds || visible.groupIds.has(t.id));
     const emails = await userEmails(members);
     const agents = [...new Set([...(await projectAgentNames(drive.projectId!)), ...agentNames].filter(Boolean))].sort();

@@ -7256,7 +7256,7 @@ How sessions create branches and change requests is in [Git](/docs/developers#gi
 
 #### Sharing and suggestions
 
-A Files path has three levels: read, write and manage. To share a path or stop sharing it, you need manage. A Files folder can be shared with agents only. With `path_access` on, a config path (`/Agents`, `/Skills`, `/Config`) can be shared with a person (`user`), a team (`group`) or an `agent`. People and teams are accepted on config paths only, until the API accepts them on Files folders. The `project` principal is deprecated and is never returned or accepted.
+A Files path has three levels: read, write and manage. To share a path or stop sharing it, you need manage. A Files folder can be shared with agents. With `path_access` on, any path, a config path (`/Agents`, `/Skills`, `/Config`) or a Files folder, can be shared with a person (`user`), a team (`group`) or an `agent`. A share with a person or a team counts for them, never for a session of theirs. `/Project` is the exception: people reach it at their repository level, so a person or team share there answers `409 project_folder_follows_repository`. With `path_access` off, no path takes a person or a team. The `project` principal is deprecated and is never returned or accepted.
 
 These are root exports. `shareFolder(driveId, { path, principalType, principalId, level })` and `unshareFolder(driveId, grantId)` change access. `getFolderAccess(driveId, path)` reads the grants. On a config path, `generalAccess` names the role rule. `driveAccessRefusal(err)` reads a refusal as one typed value (`DRIVE_ACCESS_REFUSAL_CODES`). Below manage, a share, an unshare, or a move or delete of a shared folder answers `403 share_needs_manage`.
 

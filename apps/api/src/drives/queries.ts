@@ -8,6 +8,7 @@ import { db } from '../shared/db';
 import type { DriveRow } from './service';
 import { projectsView } from '../workspaces/rows';
 import { objectGrantScoped } from '../iam/workspace-scope';
+import { workspaceMembersAmong } from '../iam/membership-read';
 
 /** Grants on `from` or below it follow a moved folder. True when one moved. */
 export async function moveFolderGrants(drive: DriveRow, from: string, to: string): Promise<boolean> {
@@ -87,6 +88,15 @@ export async function shareablePrincipals(drive: DriveRow): Promise<{
     teams,
     agentNames: [...sessionAgents.map((a) => a.name), ...serviceAgents.map((a) => a.name ?? '')].filter(Boolean),
   };
+}
+
+/**
+ * The people of `userIds` who reach the drive's workspace (iam/membership-read.ts
+ * `workspaceMembersAmong`): the ones a share of a Files folder or a config
+ * path takes (`grantee_not_in_workspace` otherwise, A2.5, A2.10).
+ */
+export async function peopleReachingWorkspace(drive: DriveRow, userIds: readonly string[]): Promise<Set<string>> {
+  return new Set((await workspaceMembersAmong(drive.accountId, drive.projectId!, userIds)).map((r) => r.user_id));
 }
 
 /** One conflict notice of the drive, or null. */
