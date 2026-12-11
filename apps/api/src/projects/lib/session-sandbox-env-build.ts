@@ -68,6 +68,7 @@ import { buildFeatureFlagSandboxEnv } from './feature-flag-env';
 import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { buildSessionRuntimeEnv } from './session-runtime-env';
 import { buildMyKortixConfig } from './my-kortix-agent';
+import { isMyKortixAgentName } from '@kortix/shared';
 import { myKortixSessionGrant } from './colleague-access';
 
 import { resolveSessionPersonalOwner } from './personal-resources';
@@ -330,7 +331,14 @@ async function loadSessionRuntimeSecrets(
   return runtimeSecrets;
 }
 
-export async function buildSessionSandboxEnvVars(input: SessionSandboxEnvInput): Promise<Record<string, string>> {
+export async function buildSessionSandboxEnvVars(sessionInput: SessionSandboxEnvInput): Promise<Record<string, string>> {
+  // My Kortix is decided by the agent name, not by each caller: the open path
+  // once left the flag out, compiled `mykortix` as a declared agent, and every
+  // My Kortix session whose box was gone failed with "not declared" on reopen.
+  const input: SessionSandboxEnvInput = {
+    ...sessionInput,
+    platformMetaAgent: sessionInput.platformMetaAgent ?? isMyKortixAgentName(sessionInput.agentName),
+  };
   // Only user runtime secrets belong here. The sandbox-scoped KORTIX_TOKEN is
   // minted by provisionSessionSandbox() and injected at the provider boundary,
   // then reused by the daemon for both API calls and proxy HMAC validation.

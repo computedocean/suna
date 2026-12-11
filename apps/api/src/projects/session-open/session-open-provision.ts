@@ -6,6 +6,7 @@
  */
 import type { SessionStartResult } from '@kortix/api-contract';
 import { projectSessions, sessionSandboxes } from '@kortix/db';
+import { isMyKortixAgentName } from '@kortix/shared';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { type SandboxProviderName, config } from '../../config';
 import { type SandboxStatus, getProvider } from '../../platform/providers';
@@ -153,6 +154,8 @@ export async function allocateRuntimeOnOpen(
         defaultBranch: loaded.row.defaultBranch,
         manifestPath: loaded.row.manifestPath,
         projectMetadata: loaded.row.metadata,
+        // A reopened My Kortix session keeps its runtime and config, as a restart does.
+        platformMetaAgent: isMyKortixAgentName(session.agentName ?? ''),
         repositoryAccess,
       }),
     resolveGitProject: async () => withProjectGitAuth(loaded.row),

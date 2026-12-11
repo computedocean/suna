@@ -13,11 +13,13 @@
  * release carries, so the etag the reload compares and the release's agree.
  */
 import { projectSessions } from '@kortix/db';
+import { isMyKortixAgentName } from '@kortix/shared';
 import { eq } from 'drizzle-orm';
 import { viewModeOn } from '../../config-releases/view-mode';
 import { db } from '../../shared/db';
 import type { GitBackedProject } from '../git/types';
 import { resolveCompiledAgentConfigForSession, resolveSelectedAgentConfigForSession } from './compile-agent-config';
+import { buildMyKortixConfig } from './my-kortix-agent';
 
 type CompileRead = NonNullable<Parameters<typeof resolveCompiledAgentConfigForSession>[2]>;
 
@@ -47,6 +49,9 @@ export async function sessionGovernance(
   ref: string | null | undefined,
   read: CompileRead = {},
 ): Promise<string | null> {
+  // My Kortix is the platform's agent: no manifest declares it, so it never
+  // compiles from one. Its config is the `mykortix` release variant's.
+  if (isMyKortixAgentName(session.agentName)) return buildMyKortixConfig();
   if (viewModeOn(project)) {
     // Loaded on use: the config release modules reach back into projects/ (the cycle desired.ts names).
     const { viewSessionGovernance } = await import('../../config-releases/view-governance');
