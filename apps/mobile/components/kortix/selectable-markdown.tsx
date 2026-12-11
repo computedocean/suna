@@ -123,6 +123,8 @@ interface SelectableMarkdownTextProps {
    * Sandbox images load either way.
    */
   remoteImages?: MarkdownRemoteImages;
+  /** Whether openui fences can render interactive message UI. */
+  allowGenui?: boolean;
   /**
    * The colour behind the text, when it is not the page background (a sheet,
    * a card). Tables fill with it, and their edge fades start from it.
@@ -649,7 +651,7 @@ function MarkdownBlocks({ text, isDark, isStreaming }: { text: string; isDark: b
  * the `UITextView` native view, a double tap opens a selection sheet instead.
  */
 export const SelectableMarkdownText: React.FC<SelectableMarkdownTextProps> = memo(
-  function SelectableMarkdownText({ children, isDark: isDarkProp, isStreaming, remoteImages = 'placeholder', surface }: SelectableMarkdownTextProps) {
+  function SelectableMarkdownText({ children, isDark: isDarkProp, isStreaming, remoteImages = 'placeholder', allowGenui = true, surface }: SelectableMarkdownTextProps) {
     const { colorScheme } = useColorScheme();
     const isDark = isDarkProp ?? colorScheme === 'dark';
     // A generative-UI fallback sits inside its message: the message's double tap covers it.
@@ -662,13 +664,15 @@ export const SelectableMarkdownText: React.FC<SelectableMarkdownTextProps> = mem
     return (
       <MarkdownImagesContext.Provider value={remoteImages}>
         <MarkdownSurfaceContext.Provider value={surface}>
-          {Platform.OS === 'ios' && !IOS_TEXT_VIEW && isOutermost ? (
-            <IOSSelectableMarkdown text={text} isDark={isDark}>
+          <GenuiRoutingContext.Provider value={isOutermost && allowGenui}>
+            {Platform.OS === 'ios' && !IOS_TEXT_VIEW && isOutermost ? (
+              <IOSSelectableMarkdown text={text} isDark={isDark}>
+                <MarkdownBlocks text={text} isDark={isDark} isStreaming={isStreaming} />
+              </IOSSelectableMarkdown>
+            ) : (
               <MarkdownBlocks text={text} isDark={isDark} isStreaming={isStreaming} />
-            </IOSSelectableMarkdown>
-          ) : (
-            <MarkdownBlocks text={text} isDark={isDark} isStreaming={isStreaming} />
-          )}
+            )}
+          </GenuiRoutingContext.Provider>
         </MarkdownSurfaceContext.Provider>
       </MarkdownImagesContext.Provider>
     );

@@ -11,7 +11,7 @@
 import * as React from 'react';
 import { Pressable, View } from 'react-native';
 import { SheetScrollView } from '@/components/kortix/sheet-parts';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSheetBottomPadding } from '@/hooks/useSheetKeyboard';
 
 import { SheetTextInput } from '@/components/kortix/SheetInput';
 import { SheetTitleRow } from '@/components/kortix/sheet';
@@ -73,7 +73,7 @@ export function PromptEditView({
   onSave: (next: string) => void;
   onBack: () => void;
 }) {
-  const insets = useSafeAreaInsets();
+  const footerPadding = useSheetBottomPadding();
   const [draft, setDraft] = React.useState(value);
   const changed = draft !== value && draft.trim().length > 0;
 
@@ -115,7 +115,7 @@ export function PromptEditView({
           Placeholders: {placeholders}
         </Text>
       </SheetScrollView>
-      <View className="px-4 pt-3" style={{ paddingBottom: Math.max(insets.bottom, 16) + 8 }}>
+      <View className="px-4 pt-3" style={{ paddingBottom: footerPadding }}>
         <Button size="lg" className="rounded-full" disabled={!changed || saving} onPress={() => onSave(draft)}>
           <Text>{saving ? 'Saving…' : 'Save prompt'}</Text>
         </Button>

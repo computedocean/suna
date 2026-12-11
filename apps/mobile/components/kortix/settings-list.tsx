@@ -420,8 +420,8 @@ export interface SettingsRowProps {
 
 /** Label and value type in a settings row: 17pt on a 22pt line. */
 const ROW_TEXT = 'text-[17px] leading-[22px]';
-const TRAILING_ICON_SIZE = 14;
-const ROW_ICON_SIZE = 20;
+const TRAILING_ICON_SIZE = 16;
+const ROW_ICON_SIZE = 22;
 
 export function SettingsRow({
   icon,
@@ -526,10 +526,9 @@ export function SettingsRow({
       <View
         className={cn('flex-row items-center', dense ? 'py-2' : 'py-3', disabled && 'opacity-50')}
         style={{ paddingLeft: padStart, paddingRight: padEnd, minHeight: dense ? undefined : ROW_MIN_HEIGHT }}>
-        {/* Leading slot is at least 20pt wide so icon rows share one label line.
-            A row without leading content drops the slot and its gap entirely. */}
+        {/* Keep the label edge fixed for registry icons; custom leading content can be wider. */}
         {leadingContent ? (
-          <View className="items-center" style={{ minWidth: LEADING_SLOT, marginRight: leadingGap }}>
+          <View className="items-center" style={{ width: measuresLabel ? undefined : LEADING_SLOT, minWidth: LEADING_SLOT, marginRight: leadingGap }}>
             {leadingContent}
           </View>
         ) : null}

@@ -49,7 +49,7 @@ cssInterop(IconImpl, {
  * <Icon as={ArrowRightIcon} className="text-muted-foreground" size={16} />
  * ```
  */
-function Icon({ as: IconComponent, className, size = 14, ...props }: IconProps) {
+function Icon({ as: IconComponent, className, size = 16, ...props }: IconProps) {
   const textClass = React.useContext(TextClassContext);
   return (
     <IconImpl

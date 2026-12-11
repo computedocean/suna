@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
-import { View, Pressable, ScrollView } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { View, Pressable } from 'react-native';
 import { SheetScrollView, SheetRawTextInput } from '@/components/kortix/sheet-parts';
 import { type TriggerControls } from '@kortix/sdk';
 import {
@@ -13,9 +12,9 @@ import { Text } from '@/components/ui/text';
 import { KortixLoader } from '@/components/kortix/kortix-loader';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { SheetSelectField } from '@/components/kortix/sheet-select-field';
+import { useSheetBottomPadding } from '@/hooks/useSheetKeyboard';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { OVERLAY_PORTAL_HOST } from '@/lib/ui/portal-hosts';
 import { NATIVE_DATE_PICKER_AVAILABLE, NativeDatePicker } from '@/components/schedules/NativeDatePicker';
 import { PinnedBar, usePinnedBarInset } from '@/components/kortix/pinned-bar';
 import { useThemeColors } from '@/lib/theme-colors';
@@ -73,8 +72,7 @@ export function ScheduleCreateSheet({
   isDark: boolean;
 }) {
   const theme = useThemeColors();
-  const insets = useSafeAreaInsets();
-  const selectInsets = { top: insets.top, bottom: insets.bottom + 12, left: 16, right: 16 };
+  const footerPadding = useSheetBottomPadding();
   const create = useCreateProjectTrigger(projectId);
 
   const [mode, setMode] = useState<'recurring' | 'once'>('recurring');
@@ -85,7 +83,7 @@ export function ScheduleCreateSheet({
   // The device's zone, not UTC (COR-155). The picker lists it first when the
   // fixed list lacks it.
   const [timezone, setTimezone] = useState(deviceTimezone);
-  const zones = useMemo(() => timezoneOptions(deviceTimezone()), []);
+  const zones = useMemo(() => timezoneOptions(deviceTimezone()).map((tz) => ({ value: tz, label: tz })), []);
   const cronResult = useMemo(() => normalizeCron(cron), [cron]);
   // A daily or weekly schedule: its time of day, set by the native picker.
   const timeOfDay = cronResult.ok ? cronTimeOfDay(cronResult.cron) : null;
@@ -193,26 +191,14 @@ export function ScheduleCreateSheet({
             ) : null}
 
             {/* timezone */}
-            <Text nativeID="schedule-timezone" style={{ fontSize: 12, fontFamily: 'Roobert-Medium', color: muted, marginTop: 16, marginBottom: 6 }}>Timezone</Text>
-            <Select
-              value={{ value: timezone, label: timezone }}
-              onValueChange={(option) => {
-                if (!option) return;
-                haptics.selection();
-                setTimezone(option.value);
-              }}>
-              <SelectTrigger aria-labelledby="schedule-timezone" className="h-11 rounded-xl border-0 bg-secondary px-4 shadow-none">
-                <SelectValue placeholder="Timezone" className="text-base" />
-              </SelectTrigger>
-              <SelectContent portalHost={OVERLAY_PORTAL_HOST} insets={selectInsets} className="w-72">
-                {/* Bounded: the list must not run off a short screen or at large text sizes. */}
-                <ScrollView style={{ maxHeight: 320 }} keyboardShouldPersistTaps="handled">
-                  {zones.map((tz) => (
-                    <SelectItem key={tz} value={tz} label={tz} />
-                  ))}
-                </ScrollView>
-              </SelectContent>
-            </Select>
+            <Text style={{ fontSize: 12, fontFamily: 'Roobert-Medium', color: muted, marginTop: 16, marginBottom: 6 }}>Timezone</Text>
+            <SheetSelectField
+              label="Timezone"
+              selected={{ value: timezone, label: timezone }}
+              options={zones}
+              placeholder="Timezone"
+              onChange={setTimezone}
+            />
           </>
         ) : (
           <>
@@ -260,7 +246,7 @@ export function ScheduleCreateSheet({
         )}
       </SheetScrollView>
 
-      <View style={{ padding: 16, paddingBottom: insets.bottom + 16 }}>
+      <View className="px-4 pt-3" style={{ paddingBottom: footerPadding }}>
         <Button size="lg" onPress={handleSave} disabled={!canSave} className="rounded-full">
           {create.isPending && <KortixLoader size="small" forceTheme={isDark ? 'light' : 'dark'} />}
           <Text>Create schedule</Text>
@@ -429,7 +415,7 @@ export function ScheduleDetailSheet({
       {hasActions ? (
         <PinnedBar controlHeight={ACTION_BAR_HEIGHT} background={sheetBackground} className="gap-3 px-4">
           {canFire ? (
-            <Button size="lg" onPress={handleFire} disabled={fire.isPending} className="flex-1 rounded-full">
+            <Button size="lg" onPress={handleFire} disabled={fire.isPending} className="min-w-0 flex-1 rounded-full px-3">
               <Icon as={Play} size={16} className="text-primary-foreground" />
               <Text>{fire.isPending ? 'Firing…' : 'Fire now'}</Text>
             </Button>
@@ -438,7 +424,7 @@ export function ScheduleDetailSheet({
             <Button
               variant="secondary"
               size="lg"
-              className={canFire ? 'rounded-full' : 'flex-1 rounded-full'}
+              className="min-w-0 flex-1 rounded-full px-3"
               onPress={togglePaused}
               disabled={update.isPending}
               accessibilityLabel={trigger.enabled ? 'Pause schedule' : 'Resume schedule'}>
@@ -449,7 +435,7 @@ export function ScheduleDetailSheet({
           {canDelete ? (
             <Button
               variant="secondary"
-              size="icon"
+              size="icon-lg"
               className="rounded-full"
               onPress={handleDelete}
               disabled={del.isPending}

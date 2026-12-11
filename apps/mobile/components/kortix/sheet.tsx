@@ -322,7 +322,7 @@ export function SheetTitleRow({
             onPress={onClose}
             accessibilityLabel="Close"
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
-            <Icon as={XIcon} size={20} className="text-foreground" />
+            <Icon as={XIcon} size={22} className="text-foreground" />
           </Button>
         </GlassSlot>
       )}

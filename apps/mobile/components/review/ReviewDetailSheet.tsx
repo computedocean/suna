@@ -42,7 +42,7 @@
  * may not hands the conflicts back with Request changes.
  */
 import * as React from 'react';
-import { View, useWindowDimensions } from 'react-native';
+import { View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import type { BottomSheetModal } from '@gorhom/bottom-sheet';
 import { SheetFooter, SheetScrollView, type SheetFooterProps } from '@/components/kortix/sheet-parts';
 import {
@@ -55,7 +55,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { useCans } from '@kortix/sdk/react';
 import { useColorScheme } from 'nativewind';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { NATIVE_SHEET_AVAILABLE } from '@/components/kortix/native-sheet';
 
 import { showNativeConfirm, usesNativeConfirm } from '@/components/kortix/confirm-dialog';
 import { SheetTextInput } from '@/components/kortix/SheetInput';
@@ -122,10 +122,8 @@ interface PendingVerdict {
 /** `Button size="lg"` is 44pt. 12pt above the pinned verdict row. */
 const PILL = 44;
 const FOOTER_TOP = 12;
-
-/** The sheet's content clears this much bottom so the footer never covers it. */
-const verdictFooterHeight = (showFooter: boolean, _count: number, bottomPadding: number) =>
-  showFooter ? FOOTER_TOP + PILL + bottomPadding : 0;
+const VERDICT_PILL_CLASS = 'h-auto min-h-11 min-w-0 flex-1 rounded-full px-2 py-2';
+const VERDICT_LABEL_CLASS = 'min-w-0 shrink text-center';
 
 /**
  * The pinned verdict row, always one row, the primary on the right (thumb
@@ -138,6 +136,7 @@ function VerdictFooter({
   item,
   verdicts,
   bottomPadding,
+  onLayout,
   onVerdict,
   conflicted,
   originSessionId,
@@ -147,6 +146,7 @@ function VerdictFooter({
   item: ReviewItem;
   verdicts: ReviewVerdict[];
   bottomPadding: number;
+  onLayout: (event: LayoutChangeEvent) => void;
   onVerdict: (verdict: ReviewVerdict) => void;
   conflicted: boolean;
   originSessionId: string | null | undefined;
@@ -163,13 +163,14 @@ function VerdictFooter({
   return (
     <SheetFooter {...footerProps}>
       <View
-        className="flex-row items-center gap-3 px-4"
+        className="shrink-0 flex-row items-stretch gap-3 px-4"
+        onLayout={onLayout}
         style={{ backgroundColor: background, paddingTop: FOOTER_TOP, paddingBottom: bottomPadding }}>
         {dismiss ? (
           <Button
             variant="secondary"
             size="icon-lg"
-            className="rounded-full"
+            className="self-center rounded-full"
             onPress={() => onVerdict(dismiss)}
             accessibilityLabel={reviewVerdictLabel(item.kind, dismiss)}>
             <Icon as={XIcon} size={18} className="text-foreground" />
@@ -183,10 +184,10 @@ function VerdictFooter({
               key={verdict}
               variant={verdict === primary ? 'default' : 'secondary'}
               size="lg"
-              className="flex-1 rounded-full"
+              className={VERDICT_PILL_CLASS}
               disabled={resolves && !originSessionId}
               onPress={() => (resolves ? resolveConflicts() : onVerdict(verdict))}>
-              <Text numberOfLines={1}>
+              <Text className={VERDICT_LABEL_CLASS}>
                 {resolves ? 'Resolve conflicts' : reviewVerdictLabel(item.kind, verdict)}
               </Text>
             </Button>
@@ -304,12 +305,12 @@ function RequestChangesComposer({
         autoFocus
         multiline
       />
-      <View className="flex-row gap-3">
-        <Button variant="secondary" size="lg" className="flex-1 rounded-full" onPress={onCancel}>
-          <Text>Cancel</Text>
+      <View className="flex-row items-stretch gap-3">
+        <Button variant="secondary" size="lg" className={VERDICT_PILL_CLASS} onPress={onCancel}>
+          <Text className={VERDICT_LABEL_CLASS}>Cancel</Text>
         </Button>
-        <Button size="lg" className="flex-1 rounded-full" disabled={!feedback.trim()} onPress={() => onSend(feedback.trim())}>
-          <Text>Send to agent</Text>
+        <Button size="lg" className={VERDICT_PILL_CLASS} disabled={!feedback.trim()} onPress={() => onSend(feedback.trim())}>
+          <Text className={VERDICT_LABEL_CLASS}>Send to agent</Text>
         </Button>
       </View>
     </View>
@@ -328,7 +329,6 @@ ReviewDetailSheetRef, ReviewDetailSheetProps>(
     const modalRef = React.useRef<BottomSheetModal>(null);
     const submitting = React.useRef(false);
     const { height } = useWindowDimensions();
-    const insets = useSafeAreaInsets();
     const sheetBottomInset = useContentSheetBottomInset();
     const { colorScheme } = useColorScheme();
     const isDark = colorScheme === 'dark';
@@ -525,8 +525,17 @@ ReviewDetailSheetRef, ReviewDetailSheetProps>(
       onOpenSession?.(originSessionId);
     }, [item, originSessionId, previewQuery.data, onOpenSession, closeSheet]);
     // Content-sized: above the home indicator in the iOS native sheet.
-    const footerPadding = Math.max(sheetBottomInset, 16) + 8;
-    const footerHeight = verdictFooterHeight(showFooter, verdicts.length, footerPadding);
+    const footerPadding = Math.max(sheetBottomInset, 16);
+    const [measuredFooter, setMeasuredFooter] = React.useState(0);
+    const measureFooter = React.useCallback((event: LayoutChangeEvent) => {
+      setMeasuredFooter(event.nativeEvent.layout.height);
+    }, []);
+    // The native footer participates in layout; only gorhom overlays the body.
+    const scrollPadding = !showFooter
+      ? footerPadding
+      : NATIVE_SHEET_AVAILABLE
+        ? 8
+        : Math.max(measuredFooter, FOOTER_TOP + PILL + footerPadding);
 
     const renderFooter = React.useCallback(
       (props: SheetFooterProps) =>
@@ -536,13 +545,14 @@ ReviewDetailSheetRef, ReviewDetailSheetProps>(
             item={item}
             verdicts={verdicts}
             bottomPadding={footerPadding}
+            onLayout={measureFooter}
             onVerdict={handleVerdict}
             conflicted={conflicted}
             originSessionId={originSessionId}
             resolveConflicts={resolveConflicts}
           />
         ) : null,
-      [showFooter, item, verdicts, footerPadding, handleVerdict, conflicted, originSessionId, resolveConflicts],
+      [showFooter, item, verdicts, footerPadding, measureFooter, handleVerdict, conflicted, originSessionId, resolveConflicts],
     );
 
     return (
@@ -570,13 +580,14 @@ ReviewDetailSheetRef, ReviewDetailSheetProps>(
             />
           ) : (
           <SheetScrollView
+            style={NATIVE_SHEET_AVAILABLE ? { flexShrink: 1 } : undefined}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
             contentContainerStyle={{
               paddingHorizontal: 16,
               paddingTop: 4,
               // Clears the pinned verdict row, or the home indicator without one.
-              paddingBottom: footerHeight || footerPadding,
+              paddingBottom: scrollPadding,
               gap: 16,
             }}>
             {item ? (

@@ -23,7 +23,7 @@
  *   does nothing when UIKit already moved a smaller sheet above the keyboard.
  * - `SheetView`, `SheetFlatList`, `SheetRawTextInput` are React Native's
  *   `View`, `FlatList`, `TextInput`.
- * - `SheetFooter` is a `View` pinned to the bottom edge of the sheet's content.
+ * - `SheetFooter` is an in-flow `View` below the scrollable body.
  */
 import * as React from 'react';
 // Namespace imports: a component test that mocks `react-native` or gorhom with
@@ -36,17 +36,6 @@ import type { BottomSheetFooterProps } from '@gorhom/bottom-sheet';
 import type { KeyboardAwareScrollView as KeyboardAwareScrollViewType } from 'react-native-keyboard-controller';
 
 import { useNativeSheet } from './native-sheet-context';
-
-/** The system blur, only where the binary has it (an OTA can reach an older build). Native sheets are iOS-only. */
-const FOOTER_BLUR: typeof import('expo-blur').BlurView | null = (() => {
-  if (RN.Platform?.OS !== 'ios') return null;
-  try {
-    const { requireOptionalNativeModule } = require('expo') as typeof import('expo');
-    return requireOptionalNativeModule('ExpoBlur') != null ? (require('expo-blur') as typeof import('expo-blur')).BlurView : null;
-  } catch {
-    return null;
-  }
-})();
 
 /**
  * Loaded on the first native-sheet scroll view only: the gorhom path (Android,
@@ -163,18 +152,9 @@ export type SheetFooterProps = BottomSheetFooterProps;
 export function SheetFooter(props: React.ComponentProps<typeof Gorhom.BottomSheetFooter>) {
   const native = useNativeSheet();
   if (native) {
-    // On the iOS 26 glass the footer has no sheet colour to paint, and the
-    // body scrolls under it: a system material keeps its buttons legible over
-    // the content, as UIKit's own sheet toolbars do.
-    const material = native.surface === null && FOOTER_BLUR ? (
-      <FOOTER_BLUR tint="systemMaterial" intensity={100} style={RN.StyleSheet.absoluteFill} />
-    ) : null;
-    return (
-      <RN.View pointerEvents="box-none" style={[{ position: 'absolute', left: 0, right: 0, bottom: 0 }, props.style]}>
-        {material}
-        {props.children}
-      </RN.View>
-    );
+    // Reserve the footer's real height rather than covering body text with a
+    // separate blur strip. The system sheet is already the backdrop.
+    return <RN.View pointerEvents="box-none" style={[{ flexShrink: 0 }, props.style]}>{props.children}</RN.View>;
   }
   return <Gorhom.BottomSheetFooter {...props} />;
 }

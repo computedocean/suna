@@ -37,6 +37,7 @@ const fakes: Record<string, Record<string, unknown>> = {
   'react-native': { View: host('View'), useWindowDimensions: () => ({ width: 400, height: 800 }) },
   nativewind: { useColorScheme: () => ({ colorScheme: 'light' }) },
   'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) },
+  '@/components/kortix/native-sheet': { NATIVE_SHEET_AVAILABLE: false },
   '@/components/kortix/sheet-parts': { SheetFooter: host('Footer'), SheetScrollView: host('Scroll') },
   '@kortix/sdk/react': {
     useCans: (target: unknown, actions: readonly string[]) => {
@@ -54,6 +55,7 @@ const fakes: Record<string, Record<string, unknown>> = {
       return React.createElement('Sheet', null, props.children, props.footerComponent?.({}));
     }),
     useSheetBackground: () => 'sheet',
+    useContentSheetBottomInset: () => 0,
     // The real close-then slot: the queued-verdict dialog depends on its
     // defer/take semantics, so the mock carries it through rather than
     // stubbing it.
@@ -211,6 +213,16 @@ describe('review sheet verdicts', () => {
     renderAs(CHANGE, MANAGER);
     expect(footer()).toEqual(['Request changes', 'Merge']);
     expect(rows).toContain('Close change request');
+  });
+
+  test('verdict labels can wrap and the overlaid footer reserves its measured height', () => {
+    renderAs(CHANGE, MANAGER);
+    const actions = tree.root.findByType('Footer');
+    const request = actions.findAllByType('Text').find((node: any) => node.props.children === 'Request changes');
+    expect(request?.props.numberOfLines).toBeUndefined();
+    const footerRow = actions.findAllByType('View').find((node: any) => node.props.onLayout);
+    act(() => footerRow.props.onLayout({ nativeEvent: { layout: { height: 108 } } }));
+    expect(tree.root.findByType('Scroll').props.contentContainerStyle.paddingBottom).toBe(108);
   });
 
   test('a built-in member gets no Merge, no Request changes and no Close', () => {

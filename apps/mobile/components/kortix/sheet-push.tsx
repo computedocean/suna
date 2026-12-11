@@ -37,7 +37,7 @@ export function SheetBackButton({ onPress }: { onPress: () => void }) {
       accessibilityLabel="Back"
       onPress={onPress}
       hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
-      <Icon as={CaretLeftIcon} size={20} className="text-foreground" />
+      <Icon as={CaretLeftIcon} size={22} className="text-foreground" />
     </Button>
   );
 }

@@ -11,6 +11,7 @@ import type { ReviewItem, ReviewVerdict } from '@kortix/sdk';
 
 import { fileStatusMeta } from '@/components/diff/PatchDiffView';
 import { SettingsGroup, SettingsRow } from '@/components/kortix/settings-list';
+import { SelectableMarkdownText } from '@/components/kortix/selectable-markdown';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Icon } from '@/components/ui/icon';
 import { ClockIcon } from '@/lib/icons';
@@ -225,7 +226,9 @@ function ChangeBody({
     <>
       {detail.whatChanged.length > 0 ? (
         <Section title="What changed">
-          <Lines lines={detail.whatChanged} />
+          <SelectableMarkdownText isDark={isDark} allowGenui={false}>
+            {detail.whatChanged.join('\n')}
+          </SelectableMarkdownText>
         </Section>
       ) : null}
       {detail.impact ? (

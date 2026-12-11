@@ -11,11 +11,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 /**
  * Returns bottom padding that collapses when keyboard is shown.
- * Use in BottomSheetView style for sheets containing text inputs.
+ * Use inside a sheet, where the safe-area insets match its detent.
  */
 export function useSheetBottomPadding(extra = 16): number {
   const insets = useSafeAreaInsets();
-  const [keyboardVisible, setKeyboardVisible] = useState(false);
+  const [keyboardVisible, setKeyboardVisible] = useState(() => Keyboard.isVisible());
 
   useEffect(() => {
     const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
@@ -34,5 +34,5 @@ export function useSheetBottomPadding(extra = 16): number {
     return extra; // Minimal padding — keyboard provides the rest
   }
 
-  return Math.max(insets.bottom, 20) + extra;
+  return insets.bottom + extra;
 }

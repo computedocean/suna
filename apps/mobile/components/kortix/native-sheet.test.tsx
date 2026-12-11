@@ -349,6 +349,8 @@ describe('NativeSheet', () => {
     mount({ footerComponent: footer });
     call((r) => r.present());
     expect(tree.root.findAll((node) => node.type === 'verdicts')).toHaveLength(1);
+    const footerBox = tree.root.findAll((node) => node.type === 'view' && node.props.pointerEvents === 'box-none')[0];
+    expect(footerBox.props.style[0]).toEqual({ flexShrink: 0 });
     expect(tree.root.findAll((node) => node.type === 'gorhom-footer')).toHaveLength(0);
   });
 
