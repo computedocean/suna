@@ -4,16 +4,21 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import type { AstNode } from '../markdown/markdown-table';
 import { hasReferenceDefinitionOutsideFences } from '@kortix/shared/markdown-math';
 
 // Renders the real `MarkdownTable` from the library's real AST on the iOS path
 // (`UITextView`). Every native module is a host stub. Run with `bun test --isolate`.
 type HostProps = React.PropsWithChildren<Record<string, unknown>>;
-const host = (name: string) => ({ children, ...props }: HostProps) => React.createElement(name, props, children);
+const host = (name: string) => function NativeHost({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) {
+  return React.createElement(name, props, children);
+};
 const none = () => null;
 const noop = () => {};
 const flatten = (style: unknown): Record<string, unknown> =>
-  Array.isArray(style) ? Object.assign({}, ...style.map(flatten)) : ((style ?? {}) as Record<string, unknown>);
+  Array.isArray(style)
+    ? Object.assign({}, ...style.map(flatten))
+    : ((style ?? {}) as Record<string, unknown>);
 
 mock.module('react-native', () => ({
   StyleSheet: { flatten, create: (s: unknown) => s },
@@ -23,36 +28,63 @@ mock.module('react-native', () => ({
   LogBox: { ignoreLogs: noop },
   Platform: { OS: 'ios', select: (o: Record<string, unknown>) => o.ios },
   UIManager: { hasViewManagerConfig: () => true },
-  useWindowDimensions: () => ({ width: 400, height: 800, fontScale: 1 }),
+  useWindowDimensions: () => ({ width: 400, height: 800, fontScale }),
 }));
-// Counts cell text renders: a fade flip must not re-render the grid (KRTX-2879).
-let textRenders = 0;
+let fontScale = 1;
 mock.module('react-native-uitextview', () => ({
-  UITextView: (props: HostProps) => {
-    textRenders++;
-    return host('uitextview')(props);
-  },
+  UITextView: host('uitextview'),
 }));
 mock.module('react-native-gesture-handler', () => ({ ScrollView: host('gh-scroll') }));
 mock.module('expo-linear-gradient', () => ({ LinearGradient: host('linear-gradient') }));
-mock.module('react-native-reanimated', () => ({ default: { View: host('animated-view') }, Easing: { bezier: () => 0 }, Keyframe: class { duration() { return this; } } }));
-mock.module('@gorhom/bottom-sheet', () => ({ BottomSheetModal: none, BottomSheetView: none, TouchableOpacity: none }));
+mock.module('react-native-reanimated', () => ({
+  default: { View: host('animated-view') },
+  Easing: { bezier: () => 0 },
+  Keyframe: class {
+    duration() {
+      return this;
+    }
+  },
+}));
+mock.module('@gorhom/bottom-sheet', () => ({
+  BottomSheetModal: none,
+  BottomSheetView: none,
+  TouchableOpacity: none,
+}));
 // The renderer stub reports the table surface it would hand to `MarkdownTable`.
 mock.module('react-native-markdown-display', () => ({
-  default: () => React.createElement('markdown', { surface: React.useContext(MarkdownSurfaceContext) }),
+  default: function MarkdownHost() {
+    return React.createElement('markdown', { surface: React.useContext(MarkdownSurfaceContext) });
+  },
   MarkdownIt: () => ({ use: () => ({}) }),
 }));
-mock.module('@expensify/react-native-live-markdown/src/MarkdownTextInput', () => ({ default: none }));
+mock.module('@expensify/react-native-live-markdown/src/MarkdownTextInput', () => ({
+  default: none,
+}));
 mock.module('expo-haptics', () => ({}));
 mock.module('expo-clipboard', () => ({}));
 mock.module('nativewind', () => ({ useColorScheme: () => ({ colorScheme: 'light' }) }));
-mock.module('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));
+mock.module('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0 }),
+}));
 mock.module('@/lib/icons', () => ({ CopyIcon: none }));
-mock.module('@/lib/utils/live-markdown-config', () => ({ markdownParser: noop, lightMarkdownStyle: {}, darkMarkdownStyle: {} }));
+mock.module('@/lib/utils/live-markdown-config', () => ({
+  markdownParser: noop,
+  lightMarkdownStyle: {},
+  darkMarkdownStyle: {},
+}));
 // Any theme token path resolves; the table test reads no colour value.
-const tokens = (): unknown => new Proxy(() => '#000', { get: (_t, key) => (key === Symbol.toPrimitive ? () => '#000' : tokens()) });
-mock.module('@/lib/utils/theme', () => ({ MOTION: { easing: { out: [0, 0, 1, 1] }, duration: { moderate: 200 } }, THEME: tokens(), withAlpha: (c: string) => c }));
-mock.module('@/lib/utils/fonts', () => ({ FONT_FAMILY: { regular: 'regular', medium: 'medium', semibold: 'semibold' } }));
+const tokens = (): unknown =>
+  new Proxy(() => '#000', {
+    get: (_t, key) => (key === Symbol.toPrimitive ? () => '#000' : tokens()),
+  });
+mock.module('@/lib/utils/theme', () => ({
+  MOTION: { easing: { out: [0, 0, 1, 1] }, duration: { moderate: 200 } },
+  THEME: tokens(),
+  withAlpha: (c: string) => c,
+}));
+mock.module('@/lib/utils/fonts', () => ({
+  FONT_FAMILY: { regular: 'regular', medium: 'medium', semibold: 'semibold' },
+}));
 mock.module('@/lib/logger', () => ({ log: { error: noop, warn: noop, info: noop } }));
 mock.module('@/components/kortix/sheet', () => ({ KortixBottomSheetModal: none }));
 mock.module('@/components/ui/button', () => ({ Button: none }));
@@ -64,9 +96,16 @@ mock.module('@kortix/shared', () => ({
   isMermaidCode: () => false,
   prepareMarkdownForMath: (s: string) => s,
 }));
-mock.module('@/components/markdown/code-block', () => ({ CodeBlock: none, fenceCode: String, fenceLanguage: String }));
+mock.module('@/components/markdown/code-block', () => ({
+  CodeBlock: none,
+  fenceCode: String,
+  fenceLanguage: String,
+}));
 mock.module('@/components/markdown/inline-code', () => ({ InlineCode: host('inline-code') }));
-mock.module('@/components/markdown/math', () => ({ BlockMath: none, InlineMath: host('inline-math') }));
+mock.module('@/components/markdown/math', () => ({
+  BlockMath: none,
+  InlineMath: host('inline-math'),
+}));
 mock.module('@/components/markdown/mermaid/MermaidBlock', () => ({ MermaidBlock: none }));
 mock.module('@/components/genui/genui-message-block', () => ({ GenuiMessageBlock: none }));
 mock.module('@/components/markdown/markdown-image', () => ({
@@ -74,14 +113,25 @@ mock.module('@/components/markdown/markdown-image', () => ({
   MarkdownImageGallery: none,
   MarkdownImagesContext: React.createContext(null),
 }));
-mock.module('@/lib/markdown/markdown-image', () => ({ groupImageBlocks: (blocks: string[]) => blocks.map((text, index) => ({ kind: 'markdown', index, text })), imageSourceKey: String }));
-mock.module('@/lib/utils/open-link', () => ({ openLink: async () => {}, openExternalLink: () => {} }));
+mock.module('@/lib/markdown/markdown-image', () => ({
+  groupImageBlocks: (blocks: string[]) =>
+    blocks.map((text, index) => ({ kind: 'markdown', index, text })),
+  imageSourceKey: String,
+}));
+mock.module('@/lib/utils/open-link', () => ({
+  openLink: async () => {},
+  openExternalLink: () => {},
+}));
 
 const appRequire = createRequire(import.meta.url);
-const libraryRoot = realpathSync(join(appRequire.resolve('react-native-markdown-display/package.json'), '..'));
-const MarkdownIt = createRequire(join(libraryRoot, 'package.json'))('markdown-it') as (o: { typographer: boolean }) => unknown;
+const libraryRoot = realpathSync(
+  join(appRequire.resolve('react-native-markdown-display/package.json'), '..')
+);
+const MarkdownIt = createRequire(join(libraryRoot, 'package.json'))('markdown-it') as (o: {
+  typographer: boolean;
+}) => unknown;
 
-type Ast = { type: string; children: Ast[] };
+type Ast = AstNode;
 let parser: (source: string, renderer: (nodes: Ast[]) => unknown, md: unknown) => Ast[];
 let MarkdownTable: typeof import('../markdown/markdown-table').MarkdownTable;
 let SelectableMarkdownText: typeof import('./selectable-markdown').SelectableMarkdownText;
@@ -90,7 +140,10 @@ let markdownPalette: typeof import('@/components/markdown/markdown-theme').markd
 let tree: ReactTestRenderer | undefined;
 
 beforeAll(async () => {
-  Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { value: true, configurable: true });
+  Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', {
+    value: true,
+    configurable: true,
+  });
   parser = (await import(join(libraryRoot, 'src/lib/parser.js'))).default;
   ({ MarkdownTable, MarkdownSurfaceContext } = await import('../markdown/markdown-table'));
   ({ SelectableMarkdownText } = await import('./selectable-markdown'));
@@ -99,209 +152,252 @@ beforeAll(async () => {
 afterEach(() => {
   act(() => tree?.unmount());
   tree = undefined;
+  fontScale = 1;
 });
 
-let renders = 0;
-// One palette for the render and the assertions: the stub THEME mints a new token per read.
 let palette: ReturnType<typeof markdownPalette>;
 
 function renderTable(markdown: string, surface?: string) {
-  const table = parser(markdown, (nodes) => nodes, MarkdownIt({ typographer: true })).find((n) => n.type === 'table');
+  const table = parser(markdown, (nodes) => nodes, MarkdownIt({ typographer: true })).find(
+    (n) => n.type === 'table'
+  );
   if (!table) throw new Error('no table in AST');
-  renders = 0;
   palette = markdownPalette(false);
   act(() => {
     tree = create(
-      <React.Profiler id="table" onRender={() => renders++}>
-        <MarkdownSurfaceContext.Provider value={surface}>
-          <MarkdownTable node={table as never} palette={palette} isDark={false} />
-        </MarkdownSurfaceContext.Provider>
-      </React.Profiler>,
+      <MarkdownSurfaceContext.Provider value={surface}>
+        <MarkdownTable node={table} palette={palette} isDark={false} />
+      </MarkdownSurfaceContext.Provider>
     );
   });
-  return tree!.root;
+  if (!tree) throw new Error('table did not mount');
+  return tree.root;
 }
 
-/** Renders the table and returns its rows: each row's style, cell Views and their text nodes. */
-function renderRows(markdown: string) {
-  const root = renderTable(markdown);
-  const rows = root.findAll((n) => n.type === 'view' && flatten(n.props.style).flexDirection === 'row');
-  return rows.map((row) =>
-    Object.assign(
-      row.children.map((cell) => {
-        const view = cell as (typeof rows)[number];
-        return { style: flatten(view.props.style), text: view.findByType('uitextview' as never) };
-      }),
-      { rowStyle: flatten(row.props.style) },
-    ),
+type Root = ReturnType<typeof renderTable>;
+const hosts = (root: Root, id: string) =>
+  root.findAll((n) => typeof n.type === 'string' && n.props.testID === id);
+const fields = (root: Root) =>
+  root.findAll((n) => String(n.type) === 'uitextview' && n.props.accessibilityLabel);
+function layout(root: Root, width: number) {
+  const frame = hosts(root, 'markdown-table')[0] ?? root.findAll((n) => String(n.type) === 'gh-scroll')[0];
+  act(() => frame.props.onLayout({ nativeEvent: { layout: { width } } }));
+}
+/** Native layout is an adapter: inject measured widths, not a second text-width estimator. */
+function measure(root: Root, widths: number[]) {
+  const probes = root.findAll((n) => String(n.type) === 'uitextview' && n.props.onLayout);
+  expect(probes).toHaveLength(widths.length);
+  act(() =>
+    probes.forEach((probe, i) =>
+      probe.props.onLayout({ nativeEvent: { layout: { width: widths[i] } } })
+    )
   );
 }
-
-const ALIGNED = [
-  '| Name | Status | Count |',
-  '|:-----|:------:|------:|',
-  '| `inline_code_value` | [a link](https://example.com) | 1 |',
-  `| ${'a very long cell that must wrap inside its column '.repeat(6)} | **bold** | 333 |`,
-].join('\n');
-
-test('every column is left-aligned, header included, even with GFM :---: and ---: markers', () => {
-  const rows = renderRows(ALIGNED);
-  expect(rows).toHaveLength(3);
-  for (const row of rows) {
-    expect(row.map((c) => flatten(c.text.props.style).textAlign)).toEqual(['left', 'left', 'left']);
-    expect(row.map((c) => c.style.alignItems)).toEqual(['flex-start', 'flex-start', 'flex-start']);
-  }
-});
-
-test('a table without alignment markers is left-aligned, with inline code, a link and bold', () => {
-  const rows = renderRows('| a | b |\n|---|---|\n| `x` | [l](https://example.com) |\n| **b** | plain |');
-  expect(rows).toHaveLength(3);
-  for (const row of rows) {
-    expect(row.map((c) => flatten(c.text.props.style).textAlign)).toEqual(['left', 'left']);
-  }
-  const body = rows[1][0].text;
-  expect(body.findAllByType('inline-code' as never)).toHaveLength(1);
-  expect(rows[1][1].text.findAllByType('uitextview' as never).filter((n) => n.props.accessibilityRole === 'link')).toHaveLength(1);
-});
-
-test('every cell in a column has the same whole-point width, header and body, and the long cell is capped', () => {
-  const rows = renderRows(ALIGNED);
-  const widths = [0, 1, 2].map((col) => rows.map((row) => row[col].style.width));
-  for (const column of widths) {
-    expect(Number.isInteger(column[0])).toBe(true);
-    expect(new Set(column).size).toBe(1);
-  }
-  // 240 (body text cap) + 2 * TABLE_CELL_PADDING_X, narrower columns stay narrower.
-  expect(widths[0][0] as number).toBeGreaterThan(240);
-  expect(widths[2][0] as number).toBeLessThan(widths[0][0] as number);
-  for (const row of rows) for (const cell of row) expect(cell.style.flexGrow).toBeUndefined();
-});
-
-test('a row with a missing cell still has every column, so the dividers stay in one line', () => {
-  const rows = renderRows('| a | b | c |\n|---|---|---|\n| 1 | 2 |\n| 1 | 2 | 3 |');
-  expect(rows.map((r) => r.length)).toEqual([3, 3, 3]);
-  for (const col of [0, 1, 2]) expect(new Set(rows.map((r) => r[col].style.width)).size).toBe(1);
-  expect(rows.map((r) => r[2].style.borderLeftWidth)).toEqual([0.5, 0.5, 0.5]);
-});
-
-test('the table draws a full grid: a rounded outer border, a divider above every row after the first and left of every column after the first', () => {
-  const root = renderTable(ALIGNED);
-  const frame = flatten(hostParent(root.findByType('gh-scroll' as never)).props.style);
-  expect(frame).toMatchObject({ borderWidth: 0.5, borderColor: palette.border, borderRadius: 6, overflow: 'hidden' });
-
-  const rows = renderRows(ALIGNED);
-  expect(rows.map((r) => r.rowStyle.borderTopWidth)).toEqual([0, 0.5, 0.5]);
-  for (const row of rows) {
-    expect(row.rowStyle.borderTopColor).toBe(palette.border);
-    expect(row.map((c) => c.style.borderLeftWidth)).toEqual([0, 0.5, 0.5]);
-    for (const cell of row) expect(cell.style.borderLeftColor).toBe(palette.border);
-  }
-});
-
-type Node = ReturnType<typeof renderTable>;
-/** The nearest host element above `node` (the stubs wrap every host in a function component). */
-function hostParent(node: Node): Node {
-  let parent = node.parent;
-  while (parent && typeof parent.type !== 'string') parent = parent.parent;
-  return parent!;
+function rows(root: Root) {
+  return root.findAll((n) => n.type === 'view' && flatten(n.props.style).flexDirection === 'row');
 }
+const WIDE =
+  '| Station | Dish | Target | Activity | Downlink | Band | Round trip |\n|---|---|---|---|---|---|---|\n| North | 12 m | Probe | Tracking a distant probe with a long activity description | 2 Mb/s | X | 12 min |\n| North | 34 m | Moon | | 4 kb/s | Ka | 2 s |';
+const COMPACT = '| Target | Downlink |\n|---|---|\n| Probe | 2 Mb/s |\n| Moon | 4 kb/s |';
 
-const fades = (root: ReturnType<typeof renderTable>) =>
-  ['left', 'right'].filter((side) => root.findAll((n) => n.props.testID === `table-fade-${side}` && typeof n.type === 'string').length > 0);
-
-function scrollTo(root: ReturnType<typeof renderTable>, x: number, content: number, viewport: number) {
-  act(() => {
-    root.findByType('gh-scroll' as never).props.onScroll({
-      nativeEvent: { contentOffset: { x, y: 0 }, contentSize: { width: content, height: 100 }, layoutMeasurement: { width: viewport, height: 100 } },
-    });
-  });
-}
-
-test('a table that fits its viewport shows no edge fade', () => {
-  const root = renderTable(ALIGNED);
-  const scroll = root.findByType('gh-scroll' as never);
-  act(() => {
-    scroll.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 300, height: 100 } } });
-    scroll.props.onContentSizeChange(300, 100);
-  });
-  expect(fades(root)).toEqual([]);
-});
-
-test('a wider table fades its right edge at the start, both edges mid-scroll, and only the left edge at the end', () => {
-  const root = renderTable(ALIGNED);
-  const scroll = root.findByType('gh-scroll' as never);
-  expect(scroll.props.scrollEventThrottle).toBe(16);
-  act(() => {
-    scroll.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 300, height: 100 } } });
-    scroll.props.onContentSizeChange(700, 100);
-  });
-  expect(fades(root)).toEqual(['right']);
-
-  scrollTo(root, 150, 700, 300);
-  expect(fades(root)).toEqual(['left', 'right']);
-
-  // Further frames that flip no edge do not re-render the table.
-  const before = renders;
-  scrollTo(root, 160, 700, 300);
-  scrollTo(root, 200, 700, 300);
-  expect(renders).toBe(before);
-
-  // An edge that flips re-renders only the fades: every cell keeps its native
-  // text view, so the pan does not stall on its first frame.
-  const textBefore = textRenders;
-  scrollTo(root, 400, 700, 300);
-  expect(fades(root)).toEqual(['left']);
-  expect(textRenders).toBe(textBefore);
-
-  scrollTo(root, 0, 700, 300);
-  expect(fades(root)).toEqual(['right']);
-});
-
-test('the fade is clipped by the frame, takes no touches, and fades the header row from the header colour', () => {
-  const root = renderTable(ALIGNED);
-  const scroll = root.findByType('gh-scroll' as never);
-  const header = root.findAll((n) => n.type === 'view' && flatten(n.props.style).flexDirection === 'row')[0];
-  act(() => {
-    header.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 700, height: 32 } } });
-    scroll.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 300, height: 100 } } });
-    scroll.props.onContentSizeChange(700, 100);
-  });
-  const fade = root.find((n) => n.props.testID === 'table-fade-right' && typeof n.type === 'string');
-  expect(hostParent(fade)).toBe(hostParent(scroll));
-  expect(fade.props.pointerEvents).toBe('none');
-  expect(flatten(fade.props.style)).toMatchObject({ position: 'absolute', right: 0, top: 0, bottom: 0, width: 24 });
-  const [headerFade, bodyFade] = fade.findAllByType('linear-gradient' as never);
-  expect(flatten(headerFade.props.style).height).toBe(32);
-  // Opaque at the edge (the last stop on the right side).
-  expect(headerFade.props.colors.at(-1)).toBe(palette.tableHeader);
-  expect(bodyFade.props.colors.at(-1)).toBe(palette.tableBody);
-});
-
-test('on another surface the frame fill and the body fades take that surface colour; the header fade keeps the header colour', () => {
-  const root = renderTable(ALIGNED, 'hsl(0 0% 7.8%)');
-  const scroll = root.findByType('gh-scroll' as never);
-  const header = root.findAll((n) => n.type === 'view' && flatten(n.props.style).flexDirection === 'row')[0];
-  act(() => {
-    header.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 700, height: 32 } } });
-    scroll.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 300, height: 100 } } });
-    scroll.props.onContentSizeChange(700, 100);
-  });
-  scrollTo(root, 150, 700, 300);
-  expect(flatten(hostParent(scroll).props.style).backgroundColor).toBe('hsl(0 0% 7.8%)');
-  for (const side of ['left', 'right']) {
-    const fade = root.find((n) => n.props.testID === `table-fade-${side}` && typeof n.type === 'string');
-    const [headerFade, bodyFade] = fade.findAllByType('linear-gradient' as never);
-    expect(headerFade.props.colors).toContain(palette.tableHeader);
-    expect(bodyFade.props.colors).toContain('hsl(0 0% 7.8%)');
-    expect(bodyFade.props.colors).not.toContain(palette.tableBody);
+test('overflowing rows expose every labeled value without horizontal scrolling', () => {
+  const root = renderTable(WIDE);
+  layout(root, 320);
+  const probes = root.findAll((n) => String(n.type) === 'uitextview' && n.props.onLayout);
+  if (probes.length > 0) {
+    measure(root, [44, 30, 40, 45, 50, 25, 55, 40, 30, 35, 560, 40, 10, 40, 40, 30, 35, 0, 40, 12, 20]);
   }
+  expect(root.findAll((n) => String(n.type) === 'gh-scroll')).toHaveLength(0);
+  expect(rows(root)).toHaveLength(0);
+  const labels = fields(root).map((field) => field.props.accessibilityLabel);
+  expect(labels).toEqual([
+    'Station: North',
+    'Dish: 12 m',
+    'Target: Probe',
+    'Activity: Tracking a distant probe with a long activity description',
+    'Downlink: 2 Mb/s',
+    'Band: X',
+    'Round trip: 12 min',
+    'Station: North',
+    'Dish: 34 m',
+    'Target: Moon',
+    'Activity: —',
+    'Downlink: 4 kb/s',
+    'Band: Ka',
+    'Round trip: 2 s',
+  ]);
+  expect(fields(root).filter((field) => field.props.accessibilityRole === 'header')).toHaveLength(
+    2
+  );
+  for (const field of fields(root)) expect(field.props.numberOfLines).toBeUndefined();
+});
+
+test('compact cells share aligned columns, including empty cells and GFM alignment markers', () => {
+  const root = renderTable('| Target | Downlink |\n|:---:|---:|\n| Probe | |\n| Moon | 4 kb/s |');
+  layout(root, 320);
+  measure(root, [40, 60, 35, 0, 35, 45]);
+  expect(root.findAll((n) => String(n.type) === 'gh-scroll')).toHaveLength(0);
+  const grid = rows(root);
+  expect(grid).toHaveLength(3);
+  const widths = grid.map((row) =>
+    row.children.map((cell) =>
+      typeof cell === 'string' ? 0 : Number(flatten(cell.props.style).width)
+    )
+  );
+  expect(widths[0]).toEqual(widths[1]);
+  expect(widths[1]).toEqual(widths[2]);
+  expect(widths[0].reduce<number>((sum, width) => sum + Number(width), 0)).toBe(319);
+  expect(fields(root).map((field) => field.props.accessibilityLabel)).toEqual([
+    'Target',
+    'Downlink',
+    'Target: Probe',
+    'Downlink: —',
+    'Target: Moon',
+    'Downlink: 4 kb/s',
+  ]);
+  for (const field of fields(root)) {
+    expect(flatten(field.props.style).textAlign).toBe('left');
+    expect(field.props.numberOfLines).toBeUndefined();
+  }
+});
+
+test('two columns with long content stack and become a table again when the container grows', () => {
+  const root = renderTable(COMPACT);
+  layout(root, 320);
+  measure(root, [40, 60, 280, 100, 35, 45]);
+  expect(rows(root)).toHaveLength(0);
+  layout(root, 600);
+  expect(rows(root)).toHaveLength(3);
+  layout(root, 300);
+  expect(rows(root)).toHaveLength(0);
+});
+
+test('streamed cell changes with stable AST keys remeasure in both directions', () => {
+  const root = renderTable(COMPACT);
+  layout(root, 320);
+  measure(root, [40, 60, 35, 45, 35, 45]);
+  expect(rows(root)).toHaveLength(3);
+  if (!tree) throw new Error('table did not mount');
+  const mounted = tree;
+  const original: AstNode = root.findByType(MarkdownTable).props.node;
+  // The shipped parser keys nodes by structural path, not their content.
+  // Preserve those keys even when running against an unpatched dependency install.
+  const changed = parser(
+    COMPACT.replace('Probe', 'A distant probe with a long target description'),
+    (nodes) => nodes,
+    MarkdownIt({ typographer: true })
+  ).find((node) => node.type === 'table');
+  if (!changed) throw new Error('no updated table in AST');
+  const preserveKeys = (node: AstNode, previous: AstNode) => {
+    node.key = previous.key;
+    node.children.forEach((child, index) => preserveKeys(child, previous.children[index]));
+  };
+  preserveKeys(changed, original);
+  const update = (node: AstNode) => act(() => mounted.update(
+    <MarkdownSurfaceContext.Provider value={undefined}>
+      <MarkdownTable node={node} palette={palette} isDark={false} />
+    </MarkdownSurfaceContext.Provider>
+  ));
+
+  update(changed);
+  layout(root, 320);
+  measure(root, [40, 60, 420, 45, 35, 45]);
+  expect(rows(root)).toHaveLength(0);
+  expect(fields(root).map((field) => field.props.accessibilityLabel)).toContain(
+    'Target: A distant probe with a long target description'
+  );
+  update(original);
+  layout(root, 320);
+  measure(root, [40, 60, 35, 45, 35, 45]);
+  expect(rows(root)).toHaveLength(3);
+  expect(fields(root).map((field) => field.props.accessibilityLabel)).toContain('Target: Probe');
+  update(structuredClone(original));
+  expect(rows(root)).toHaveLength(3);
+  expect(root.findAll((node) => String(node.type) === 'gh-scroll')).toHaveLength(0);
+  const emphasized = structuredClone(original);
+  const emphasize = (node: AstNode) => {
+    if (node.type === 'text' && node.content === 'Probe') node.type = 'strong';
+    node.children.forEach(emphasize);
+  };
+  emphasize(emphasized);
+  update(emphasized);
+  layout(root, 320);
+  measure(root, [40, 60, 38, 45, 35, 45]);
+  expect(rows(root)).toHaveLength(3);
+});
+
+test('the same compact content stacks when larger text no longer fits', () => {
+  fontScale = 2;
+  const root = renderTable(COMPACT);
+  layout(root, 220);
+  measure(root, [80, 120, 70, 90, 70, 90]);
+  expect(rows(root)).toHaveLength(0);
+  expect(fields(root).map((field) => field.props.accessibilityLabel)).toContain('Downlink: 4 kb/s');
+});
+
+test('measurement is hidden and non-interactive; repeated native callbacks do not duplicate fields', () => {
+  const root = renderTable(COMPACT, 'table-surface');
+  layout(root, 320);
+  const probe = root.findAll((n) => String(n.type) === 'gh-scroll')[0];
+  expect(probe.props.scrollEnabled).toBe(false);
+  expect(probe.props.pointerEvents).toBe('none');
+  expect(probe.props.accessibilityElementsHidden).toBe(true);
+  expect(probe.props.importantForAccessibility).toBe('no-hide-descendants');
+  expect(flatten(hosts(root, 'markdown-table')[0].props.style).backgroundColor).toBe(
+    'table-surface'
+  );
+  measure(root, [40, 60, 35, 45, 35, 45]);
+  expect(fields(root)).toHaveLength(6);
+});
+
+test('stacked cells keep inline code, links and emphasis, with a fallback for an unlabeled column', () => {
+  const root = renderTable(
+    '| | Value |\n|---|---|\n| `code` | [link](https://example.com) **bold** |\n| | |'
+  );
+  layout(root, 200);
+  measure(root, [0, 40, 60, 200, 0, 0]);
+  expect(fields(root).map((field) => field.props.accessibilityLabel)).toEqual([
+    '1: code',
+    'Value: link bold',
+    '1: —',
+    'Value: —',
+  ]);
+  expect(root.findAll((n) => String(n.type) === 'inline-code')).toHaveLength(1);
+  expect(
+    root.findAll((n) => String(n.type) === 'uitextview' && n.props.accessibilityRole === 'link')
+  ).toHaveLength(1);
+});
+
+test('header-only tables and empty row headings keep their fields', () => {
+  const root = renderTable('| First | Second |\n|---|---|\n| | 42 |');
+  layout(root, 100);
+  measure(root, [40, 50, 0, 20]);
+  expect(fields(root).map((field) => field.props.accessibilityLabel)).toEqual(['First: —', 'Second: 42']);
+  expect(fields(root).some((field) => field.props.accessibilityRole === 'header')).toBe(false);
+});
+
+test('a table with no body keeps its headers readable before and after measurement', () => {
+  const root = renderTable('| First | Second |\n|---|---|');
+  layout(root, 100);
+  expect(fields(root)).toHaveLength(2);
+  measure(root, [40, 50]);
+  expect(fields(root).map((field) => field.props.accessibilityLabel)).toEqual(['First: First', 'Second: Second']);
 });
 
 test('SelectableMarkdownText hands its surface to the tables inside it, and none by default', () => {
   act(() => {
-    tree = create(<SelectableMarkdownText isDark={false} surface="hsl(0 0% 7.8%)">{'| a |\n|---|\n| b |'}</SelectableMarkdownText>);
+    tree = create(
+      <SelectableMarkdownText isDark={false} surface="hsl(0 0% 7.8%)">
+        {'| a |\n|---|\n| b |'}
+      </SelectableMarkdownText>
+    );
   });
-  expect(tree!.root.findByType('markdown' as never).props.surface).toBe('hsl(0 0% 7.8%)');
-  act(() => tree!.update(<SelectableMarkdownText isDark={false}>{'| a |\n|---|\n| b |'}</SelectableMarkdownText>));
-  expect(tree!.root.findByType('markdown' as never).props.surface).toBeUndefined();
+  if (!tree) throw new Error('markdown did not mount');
+  const mounted = tree;
+  const surface = () => mounted.root.findAll((n) => String(n.type) === 'markdown')[0].props.surface;
+  expect(surface()).toBe('hsl(0 0% 7.8%)');
+  act(() => mounted.update(
+    <SelectableMarkdownText isDark={false}>{'| a |\n|---|\n| b |'}</SelectableMarkdownText>
+  ));
+  expect(surface()).toBeUndefined();
 });

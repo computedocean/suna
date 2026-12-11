@@ -1,18 +1,6 @@
-/**
- * The markdown table renderer, moved out of `selectable-markdown.tsx`
- * (KRTX-1292). Web: `border rounded-md` wrapper that scrolls horizontally,
- * `w-full` table in `text-sm`, `bg-muted` header, `px-4 py-2` cells. Mobile
- * draws the full grid (a divider between every row and every column), and
- * fades an edge while more columns lie past it. The frame holds the border, so
- * it stays put while the content scrolls.
- *
- * This module imports only leaf modules (`markdown-text`, lib) — the main
- * markdown module imports it, never the reverse.
- */
-import React, { createContext, memo, useCallback, useContext, useMemo, useRef, useState } from 'react';
-import { View } from 'react-native';
+import React, { createContext, useContext, useMemo, useState } from 'react';
+import { View, useWindowDimensions } from 'react-native';
 import { ScrollView as GHScrollView } from 'react-native-gesture-handler';
-import { LinearGradient } from 'expo-linear-gradient';
 
 import { InlineCode } from '@/components/markdown/inline-code';
 import { InlineMath } from '@/components/markdown/math';
@@ -20,14 +8,12 @@ import { MarkdownText } from '@/components/markdown/markdown-text';
 import { openExternalLink } from '@/lib/utils/open-link';
 import type { MarkdownPalette } from '@/components/markdown/markdown-theme';
 import { FONT_FAMILY } from '@/lib/utils/fonts';
-import { withAlpha } from '@/lib/utils/theme';
 import { MARKDOWN_BORDER_WIDTH, RADIUS, TYPE } from '@/lib/markdown/markdown-layout';
 import {
   nodeText,
   TABLE_CELL_PADDING_X,
   TABLE_CELL_PADDING_Y,
   fitColumnWidths,
-  tableColumnWidths,
   tableSections,
   type TableSection,
 } from '@/lib/markdown/table-layout';
@@ -107,167 +93,184 @@ function renderCellContent(cell: AstNode, isDark: boolean, palette: MarkdownPale
   });
 }
 
-/** Width of the fade at a table edge that has more columns past it. */
-const TABLE_FADE_WIDTH = 24;
-const TABLE_BORDER_WIDTH = MARKDOWN_BORDER_WIDTH;
-const TABLE_CONTENT = { minWidth: '100%' } as const;
+/** Native text measurement decides the mode; the estimate used by GenUI stays separate. */
+export function MarkdownTable({
+  node,
+  palette,
+  isDark,
+}: {
+  node: AstNode;
+  palette: MarkdownPalette;
+  isDark: boolean;
+}) {
+  const { fontScale } = useWindowDimensions();
+  // Parser keys follow structural paths, so text and inline formatting must also invalidate widths.
+  return (
+    <MeasuredTable key={`${fontScale}:${JSON.stringify(node)}`} node={node} palette={palette} isDark={isDark} />
+  );
+}
 
-export function MarkdownTable({ node, palette, isDark }: { node: AstNode; palette: MarkdownPalette; isDark: boolean }) {
+function MeasuredTable({
+  node,
+  palette,
+  isDark,
+}: {
+  node: AstNode;
+  palette: MarkdownPalette;
+  isDark: boolean;
+}) {
   const fill = useContext(MarkdownSurfaceContext) ?? palette.tableBody;
-  const [fade, setFade] = useState({ left: false, right: false });
-  const [headerHeight, setHeaderHeight] = useState(0);
   const [viewport, setViewport] = useState(0);
-  const scroll = useRef({ x: 0, content: 0, viewport: 0, left: false, right: false });
-  // Sets state only when an edge flips, not on every scroll frame.
-  const updateFade = useCallback(() => {
-    const s = scroll.current;
-    const left = s.x > 1;
-    const right = s.x + s.viewport < s.content - 1;
-    if (left === s.left && right === s.right) return;
-    s.left = left;
-    s.right = right;
-    setFade({ left, right });
-  }, []);
-
+  const [measured, setMeasured] = useState<Record<string, number>>({});
   const sections = useMemo(() => tableSections(node), [node]);
   const colCount = Math.max(0, ...sections.flatMap((s) => s.rows.map((r) => r.length)));
-  const colWidths = useMemo(
-    () => fitColumnWidths(tableColumnWidths(sections, colCount), viewport),
-    [sections, colCount, viewport],
+  const cells = sections.flatMap((s) => s.rows.flat());
+  const ready = cells.every((cell) => measured[cell.key] !== undefined);
+  const widths = Array.from({ length: colCount }, (_, col) =>
+    Math.ceil(
+      Math.max(0, ...sections.flatMap((s) => s.rows.map((row) => measured[row[col]?.key] ?? 0))) +
+        2 * TABLE_CELL_PADDING_X +
+        MARKDOWN_BORDER_WIDTH
+    )
   );
+  const fits = ready && viewport > 0 && widths.reduce((sum, width) => sum + width, 0) <= viewport;
+  const colWidths = fitColumnWidths(widths, viewport);
+  const body = sections.filter((section) => !section.isHeader);
+  const headers = sections.find((s) => s.isHeader)?.rows[0] ?? [];
+  const label = (col: number) => nodeText(headers[col]).trim() || String(col + 1);
+  const textStyle = { ...TYPE.sm, fontFamily: FONT_FAMILY.regular, color: palette.strong };
   if (colCount === 0) return <View />;
 
   return (
     <View
+      testID="markdown-table"
+      onLayout={(e) => setViewport(e.nativeEvent.layout.width - 2 * MARKDOWN_BORDER_WIDTH)}
       style={{
-        borderWidth: TABLE_BORDER_WIDTH,
+        borderWidth: MARKDOWN_BORDER_WIDTH,
         borderColor: palette.border,
         borderRadius: RADIUS.sm,
-        overflow: 'hidden',
         backgroundColor: fill,
-      }}
-    >
-      <GHScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={TABLE_CONTENT}
-        scrollEventThrottle={16}
-        onScroll={(e) => {
-          const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
-          Object.assign(scroll.current, { x: contentOffset.x, content: contentSize.width, viewport: layoutMeasurement.width });
-          updateFade();
-        }}
-        onContentSizeChange={(width) => {
-          scroll.current.content = width;
-          updateFade();
-        }}
-        onLayout={(e) => {
-          scroll.current.viewport = e.nativeEvent.layout.width;
-          setViewport(e.nativeEvent.layout.width);
-          updateFade();
-        }}
-      >
-        <TableGrid
-          sections={sections}
-          colWidths={colWidths}
-          palette={palette}
-          isDark={isDark}
-          onHeaderLayout={setHeaderHeight}
-        />
-      </GHScrollView>
-      {fade.left ? <TableEdgeFade side="left" headerHeight={headerHeight} header={palette.tableHeader} body={fill} /> : null}
-      {fade.right ? <TableEdgeFade side="right" headerHeight={headerHeight} header={palette.tableHeader} body={fill} /> : null}
-    </View>
-  );
-}
-
-/**
- * The cells. Memoized apart from the frame (KRTX-2879): an edge fade flips on
- * the first frame of a pan and at either end, and re-rendering every cell's
- * native text view then stalled the pan. Only the fades render on a flip.
- */
-const TableGrid = memo(function TableGrid({
-  sections,
-  colWidths,
-  palette,
-  isDark,
-  onHeaderLayout,
-}: {
-  sections: TableSection<AstNode>[];
-  colWidths: number[];
-  palette: MarkdownPalette;
-  isDark: boolean;
-  onHeaderLayout: (height: number) => void;
-}) {
-  let rowIndex = 0;
-  return (
-    <View style={{ flexGrow: 1 }}>
-      {sections.map((section, sIdx) =>
-        section.rows.map((cells, rIdx) => {
-          const divider = rowIndex++ > 0;
-          return (
-            <View
-              key={`${sIdx}-${rIdx}`}
-              // GFM has one header row: the fade paints its colour over that height.
-              onLayout={section.isHeader && rIdx === 0 ? (e) => onHeaderLayout(e.nativeEvent.layout.height) : undefined}
-              style={{
-                flexDirection: 'row',
-                borderTopWidth: divider ? TABLE_BORDER_WIDTH : 0,
-                borderTopColor: palette.border,
-                backgroundColor: section.isHeader ? palette.tableHeader : undefined,
-              }}
-            >
-              {cells.map((cell, cIdx) => (
-                <View
-                  key={cIdx}
+      }}>
+      {!ready && viewport > 0 ? (
+        // A horizontal content box gives text its intrinsic width on both native engines.
+        // It is invisible, non-interactive and absent from the accessibility tree.
+        <GHScrollView
+          horizontal
+          scrollEnabled={false}
+          pointerEvents="none"
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          style={{ position: 'absolute', height: 1, width: '100%', opacity: 0 }}>
+          {sections.flatMap((section) =>
+            section.rows.flatMap((row) =>
+              row.map((cell) => (
+                <MarkdownText
+                  key={cell.key}
                   style={{
-                    width: colWidths[cIdx],
-                    // Every column is left-aligned: GFM `:---:` / `---:` markers are
-                    // ignored, and Yoga places the text, sized to its content, at the left edge.
-                    alignItems: 'flex-start',
-                    borderLeftWidth: cIdx > 0 ? TABLE_BORDER_WIDTH : 0,
-                    borderLeftColor: palette.border,
-                    paddingHorizontal: TABLE_CELL_PADDING_X,
-                    paddingVertical: TABLE_CELL_PADDING_Y,
+                    ...textStyle,
+                    fontFamily: section.isHeader ? FONT_FAMILY.semibold : FONT_FAMILY.regular,
+                    fontWeight: section.isHeader ? '600' : '400',
                   }}
-                >
-                  <MarkdownText
-                    selectable
-                    numberOfLines={section.isHeader ? 1 : undefined}
-                    style={{
-                      fontFamily: section.isHeader ? FONT_FAMILY.semibold : FONT_FAMILY.regular,
-                      fontWeight: section.isHeader ? '600' : '400',
-                      fontSize: TYPE.sm.fontSize,
-                      lineHeight: TYPE.sm.lineHeight,
-                      color: palette.strong,
-                      textAlign: 'left',
-                    }}
-                  >
-                    {renderCellContent(cell, isDark, palette)}
-                  </MarkdownText>
-                </View>
-              ))}
-            </View>
-          );
-        }),
-      )}
-    </View>
-  );
-});
-
-/** A fade from the table's fill (opaque at the edge) to clear: the header colour over the header row, the body fill below. */
-function TableEdgeFade({ side, headerHeight, header, body }: { side: 'left' | 'right'; headerHeight: number; header: string; body: string }) {
-  const colors = (fill: string) => (side === 'left' ? [fill, withAlpha(fill, 0)] : [withAlpha(fill, 0), fill]) as [string, string];
-  return (
-    <View
-      testID={`table-fade-${side}`}
-      pointerEvents="none"
-      style={{ position: 'absolute', top: 0, bottom: 0, [side]: 0, width: TABLE_FADE_WIDTH }}
-    >
-      {headerHeight > 0 ? (
-        <LinearGradient colors={colors(header)} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={{ height: headerHeight }} />
+                  onLayout={(e) => {
+                    const width = e.nativeEvent.layout.width;
+                    setMeasured((previous) =>
+                      previous[cell.key] === width ? previous : { ...previous, [cell.key]: width }
+                    );
+                  }}>
+                  {renderCellContent(cell, isDark, palette)}
+                </MarkdownText>
+              ))
+            )
+          )}
+        </GHScrollView>
       ) : null}
-      <LinearGradient colors={colors(body)} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={{ flex: 1 }} />
+      {fits
+        ? sections.flatMap((section, sIdx) =>
+            section.rows.map((row, rIdx) => (
+              <View
+                key={`${sIdx}-${rIdx}`}
+                style={{
+                  flexDirection: 'row',
+                  borderTopWidth: sIdx + rIdx > 0 ? MARKDOWN_BORDER_WIDTH : 0,
+                  borderTopColor: palette.border,
+                  backgroundColor: section.isHeader ? palette.tableHeader : undefined,
+                }}>
+                {Array.from({ length: colCount }, (_, col) => (
+                  <View
+                    key={col}
+                    style={{
+                      width: colWidths[col],
+                      alignItems: 'flex-start',
+                      borderLeftWidth: col > 0 ? MARKDOWN_BORDER_WIDTH : 0,
+                      borderLeftColor: palette.border,
+                      paddingHorizontal: TABLE_CELL_PADDING_X,
+                      paddingVertical: TABLE_CELL_PADDING_Y,
+                    }}>
+                    <MarkdownText
+                      selectable
+                      accessibilityRole={section.isHeader ? 'header' : undefined}
+                      accessibilityLabel={
+                        section.isHeader
+                          ? label(col)
+                          : `${label(col)}: ${nodeText(row[col]) || '—'}`
+                      }
+                      style={{
+                        ...textStyle,
+                        fontFamily: section.isHeader ? FONT_FAMILY.semibold : FONT_FAMILY.regular,
+                        fontWeight: section.isHeader ? '600' : '400',
+                        textAlign: 'left',
+                        maxWidth: '100%',
+                      }}>
+                      {row[col] && nodeText(row[col]) ? renderCellContent(row[col], isDark, palette) : '—'}
+                    </MarkdownText>
+                  </View>
+                ))}
+              </View>
+            ))
+          )
+        : (body.length ? body : sections)
+            .flatMap((section, sIdx) =>
+              section.rows.map((row, rIdx) => (
+                <View
+                  key={`${sIdx}-${rIdx}`}
+                  style={{
+                    padding: TABLE_CELL_PADDING_X,
+                    gap: TABLE_CELL_PADDING_Y,
+                    borderTopWidth: sIdx + rIdx > 0 ? MARKDOWN_BORDER_WIDTH : 0,
+                    borderTopColor: palette.border,
+                  }}>
+                  {Array.from({ length: colCount }, (_, col) => (
+                    <MarkdownText
+                      key={col}
+                      selectable
+                      accessibilityRole={
+                        col === 0 && nodeText(row[0]).trim() ? 'header' : undefined
+                      }
+                      accessibilityLabel={`${label(col)}: ${nodeText(row[col]) || '—'}`}
+                      style={{
+                        ...textStyle,
+                        maxWidth: '100%',
+                        fontFamily:
+                          col === 0 && nodeText(row[0]).trim()
+                            ? FONT_FAMILY.semibold
+                            : FONT_FAMILY.regular,
+                      }}>
+                      <MarkdownText
+                        style={{
+                          fontFamily: FONT_FAMILY.medium,
+                          fontWeight: '500',
+                          color: palette.muted,
+                        }}>
+                        {label(col)}:{' '}
+                      </MarkdownText>
+                      {row[col] && nodeText(row[col])
+                        ? renderCellContent(row[col], isDark, palette)
+                        : '—'}
+                    </MarkdownText>
+                  ))}
+                </View>
+              ))
+            )}
     </View>
   );
 }
