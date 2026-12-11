@@ -162,6 +162,31 @@ export function governanceForDaemon<T extends { compiled_governance: string | nu
   return { ...descriptor, compiled_governance: null, compiled_governance_etag: null };
 }
 
+/**
+ * Declared in the descriptor request by a daemon that reads the descriptor's
+ * `view` and cuts the releases kept on its disk to it (kortixd
+ * services/config-provider/descriptor.ts `CONFIG_VIEW_CAPABILITY`, PR7b).
+ */
+export const CONFIG_VIEW_CAPABILITY = 'config.view.v1';
+
+/**
+ * Who answers the view of a view-mode descriptor (Drive-style Access Plan
+ * A5.2): `descriptor` (the daemon declared {@link CONFIG_VIEW_CAPABILITY}: the
+ * answer carries `view: { key }`, a new object, the cached descriptor
+ * untouched), `restart` (an older daemon keeps every release it ran on its
+ * disk: the caller queues a new box, trap T31), or `none` (not view mode: the
+ * answer is the descriptor as before).
+ */
+export function viewForDaemon<T extends object>(
+  descriptor: T,
+  view: Pick<ConfigView, 'key'> | null,
+  capabilities: readonly string[],
+): { answer: T & { view?: { key: string } }; viewBy: 'descriptor' | 'restart' | 'none' } {
+  if (!view) return { answer: descriptor, viewBy: 'none' };
+  if (capabilities.includes(CONFIG_VIEW_CAPABILITY)) return { answer: { ...descriptor, view: { key: view.key } }, viewBy: 'descriptor' };
+  return { answer: descriptor, viewBy: 'restart' };
+}
+
 /** `kortix.config_releases.variant` is `varchar(255)`. */
 export const LEDGER_VARIANT_MAX_LENGTH = 255;
 

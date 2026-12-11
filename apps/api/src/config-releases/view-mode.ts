@@ -25,3 +25,17 @@ import { pathAccessSeedOf } from '../iam/path-access';
 export function viewModeOn(project: { metadata?: unknown }): boolean {
   return resolveFeatureFlag(project.metadata, 'path_access') && pathAccessSeedOf(project.metadata) !== null;
 }
+
+/** Both switches on for a project: what {@link viewModePossible} asks the registry. */
+const BOTH_ON = { experimental: { config_volume: true, path_access: true } };
+
+/**
+ * Can `path_access` resolve on for any project of this platform? False when
+ * an operator turned it off for every project (`KORTIX_PATH_ACCESS=off`) or
+ * `config_volume`, which it requires, is unavailable (no Platinum key, its
+ * own kill switch). Then no workspace is in view mode, and a caller skips the
+ * read of a project row. Pure: no query.
+ */
+export function viewModePossible(): boolean {
+  return resolveFeatureFlag(BOTH_ON, 'path_access');
+}

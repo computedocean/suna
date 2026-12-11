@@ -196,6 +196,15 @@ export interface ConfigReleaseDescriptor {
   agent_repoint: ConfigReleaseAgentRepoint | null;
   /** v3 only, attached per request by the descriptor route. */
   snapshot?: ConfigReleaseSnapshot | null;
+  /**
+   * The session's view (Drive-style Access Plan A5.2): its key names the set of
+   * config paths the session may read (config-releases/view.ts). Attached per
+   * request by the descriptor route, in view mode only, and only for a daemon
+   * that declares `config.view.v1` (`viewForDaemon`, desired.ts). When the key
+   * changes, the daemon cuts every release kept on its disk to the files this
+   * release lists. Absent in every other answer, as before view mode.
+   */
+  view?: { key: string };
 }
 
 /**

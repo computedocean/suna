@@ -13,7 +13,10 @@
 //      come in line (`followAssignment`), and with Bots on, the boxes that hold
 //      the own folder of an agent whose grant lapsed (`onAgentGrantChange`). A
 //      box's mounts are decided when they are planned, so a lapsed grant
-//      reaches a running box here, within a tick.
+//      reaches a running box here, within a tick. A lapsed config grant to an
+//      agent, or a lapsed role of one, converges its project's running boxes
+//      onto their views, in view mode (`followConfigView`, Drive-style Access
+//      Plan A5.2, trap T26).
 //
 // It does NOT delete the row. The grant stays visible in the audit trail as an
 // expired assignment until it is removed deliberately.
@@ -34,7 +37,7 @@
 
 import { sql } from 'drizzle-orm';
 import { db } from '../shared/db';
-import { type AssignmentRow, auditAssignmentExpired, followAssignment, listAssignmentsByIds } from './assignments';
+import { type AssignmentRow, auditAssignmentExpired, configViewProjectOf, followAssignment, followConfigView, listAssignmentsByIds } from './assignments';
 import { invalidateIamCacheForPolicyPrincipal } from './cache-invalidation';
 
 /**
@@ -81,11 +84,16 @@ export async function runGrantExpirySweepOnce(): Promise<void> {
   // A lapsed grant took its right away: the boxes that hold the project folder
   // in its scope follow now, once per scope, reading past any cached decision.
   const scopes = new Map<string, AssignmentRow>();
+  // A lapsed config grant to an agent, or a lapsed role of one: its view narrows (Drive-style Access Plan A5.2, trap T26). Once per project.
+  const views = new Set<string>();
   for (const row of assignments) {
     await invalidateIamCacheForPolicyPrincipal(row.principalType, row.principalId);
     if (row.objectType === null) scopes.set(row.scopeType === 'project' && row.scopeId ? row.scopeId : row.accountId, row);
+    const view = configViewProjectOf(row);
+    if (view) views.add(view);
   }
   for (const row of scopes.values()) await followAssignment(row);
+  for (const projectId of views) followConfigView(projectId);
   // A lapsed grant on an agent: with Bots (`kortix_bot`) on, the running boxes
   // of its project drop that agent's own folder (/drives/agent) now, as a
   // revoke does (drives/agent-folder.ts `onAgentGrantChange`, never throws).

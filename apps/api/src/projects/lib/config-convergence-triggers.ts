@@ -39,6 +39,7 @@ import { servedConfigVolumeHead } from './config-volume-head';
 import { isUuid } from '../../shared/validate';
 import { projectsView } from '../../workspaces/rows';
 import { errorMessage } from '../../shared/error-message';
+import { viewModeOn, viewModePossible } from '../../config-releases/view-mode';
 
 export const BASE_MOVE_WINDOW_MS = 30_000;
 export const MAX_SESSIONS_PER_BASE_MOVE = 200;
@@ -223,6 +224,12 @@ export async function listRunningSessionsOfProject(projectId: string, limit: num
 }
 
 let triggers: ConvergenceTriggers | null = null;
+
+/** Tests: forget every fan-out window, so the next change of a project fans out at once. */
+export function __resetConvergenceTriggersForTests(): void {
+  triggers = null;
+}
+
 function productionTriggers(): ConvergenceTriggers {
   triggers ??= createConvergenceTriggers({
     converge: (sessionId) => convergeSessionConfig(sessionId, undefined, { schedule: 'trigger', refreshRepo: false }),
@@ -324,17 +331,135 @@ export function notifyConfigSourceSwitched(projectId: string, context: string): 
   fanOutConfigChange(projectId, context, { publish: 'always' });
 }
 
+/** What {@link createConfigViewNotifier} reads and starts; the production wiring is {@link notifyConfigViewChanged}. */
+export interface ConfigViewNotifierDeps {
+  /** Can any workspace of this platform be in view mode (`viewModePossible`, no query)? */
+  possible: () => boolean;
+  /** The project row's `metadata`, or null when the project does not exist. */
+  loadProject: (projectId: string) => Promise<{ metadata: unknown } | null>;
+  /** The config volume head that serves the workspace, or null when git serves it (`servedConfigVolumeHead`). */
+  servedHead: (project: { projectId: string; metadata: unknown }) => Promise<string | null>;
+  /** Drop the desired release here and on every other API process (`invalidateDesiredRelease`). */
+  invalidate: (projectId: string) => void;
+  /** Converge every running session of the project (`ConvergenceTriggers.versionSaved`). */
+  fanOut: (projectId: string, context: string) => void;
+  /** PR7d: publish each agent's view head. A no-op until then ({@link scheduleViewHeadPublish}). */
+  publishViewHeads: (projectId: string) => void;
+}
+
+/**
+ * What one notice of a view change did: `view-mode` (the workspace is in view
+ * mode: every step ran), `switched` (the `path_access` switch: every step ran,
+ * whatever the mode), `not-view-mode` (one read of the project row, nothing
+ * else: no grant decides a box's config there), `not-possible` (no workspace
+ * of the platform can be in view mode: no read at all).
+ */
+export type ConfigViewNotice = 'view-mode' | 'switched' | 'not-view-mode' | 'not-possible';
+
+/**
+ * Who reads the config changed with no new config version (Drive-style Access
+ * Plan A5.2): a config grant to an agent was made, removed or lapsed, a role
+ * on an agent's service account changed, or `path_access` was switched. In
+ * view mode each session's box holds its agent's view (config-releases/view.ts),
+ * so a running box must take the new view now, not at its next turn:
+ *
+ * 1. drop the desired release here and on every other API process;
+ * 2. converge every running session of the project, through the window, cap
+ *    and queue of a new config version (`versionSaved`): one fan-out at the
+ *    first change, one trailing fan-out per {@link BASE_MOVE_WINDOW_MS}, at
+ *    most {@link MAX_SESSIONS_PER_BASE_MOVE} sessions (trap T34: the rest take
+ *    it at their 60 s box tick). Each box asks its descriptor, which computes
+ *    the session's view of now;
+ * 3. PR7d's view heads ({@link scheduleViewHeadPublish}, a no-op today).
+ *
+ * No view memo is dropped: the API reads a view's facts on every load
+ * (config-releases/view.ts `loadConfigView`).
+ *
+ * Not view mode (`path_access` off, the workspace not seeded, or git serves
+ * it): nothing runs after the one read of the project row, so a grant written
+ * with the flag off (a seeded workspace keeps its grants in line) moves no box.
+ * When no workspace of the platform can be in view mode (`viewModePossible`:
+ * `KORTIX_PATH_ACCESS=off`, or no config volume), not even that read.
+ * `switched`: the `path_access` switch itself, after its write: every session
+ * moves between its view and today's release, so every step runs whatever the
+ * mode is now, with no read.
+ */
+export function createConfigViewNotifier(deps: ConfigViewNotifierDeps) {
+  return async (projectId: string, context: string, opts: { switched?: boolean } = {}): Promise<ConfigViewNotice> => {
+    if (!opts.switched) {
+      if (!deps.possible()) return 'not-possible';
+      const project = await deps.loadProject(projectId);
+      if (!project || !viewModeOn(project) || !(await deps.servedHead({ projectId, metadata: project.metadata }))) return 'not-view-mode';
+    }
+    deps.invalidate(projectId);
+    deps.fanOut(projectId, context);
+    deps.publishViewHeads(projectId);
+    return opts.switched ? 'switched' : 'view-mode';
+  };
+}
+
+/**
+ * PR7d (Drive-style Access Plan A5.2 step 4): publish each agent's view head
+ * (`kortix.config_view_heads`), so a box boots on its view with no API call.
+ * Until PR7d there is no view head: a box in view mode asks the descriptor
+ * route, which computes the view of now. PR7d calls `schedulePublish` here.
+ */
+export function scheduleViewHeadPublish(projectId: string): void {
+  void projectId;
+}
+
+let viewNotifier: ReturnType<typeof createConfigViewNotifier> | null = null;
+/** Tests: what each notice of {@link notifyConfigViewChanged} did. Null in production. */
+let viewNoticeRecorder: ((projectId: string, notice: ConfigViewNotice) => void) | null = null;
+
+export function __recordConfigViewNoticesForTests(recorder: ((projectId: string, notice: ConfigViewNotice) => void) | null): void {
+  viewNoticeRecorder = recorder;
+}
+
+/**
+ * The project row as the config triggers read it: its default branch and
+ * metadata. One statement, the same for every trigger.
+ */
+async function projectOfTrigger(projectId: string): Promise<{ defaultBranch: string | null; metadata: unknown } | null> {
+  const [project] = await db
+    .select({ defaultBranch: projectsView.defaultBranch, metadata: projectsView.metadata })
+    .from(projectsView)
+    .where(eq(projectsView.projectId, projectId))
+    .limit(1);
+  return project ?? null;
+}
+
+/**
+ * {@link createConfigViewNotifier} on the production triggers. Never throws,
+ * never waits: a failure is a log line. Call it after the write commits: the
+ * fan-out reads the grants (iam/assignments.ts `followAssignment` queues it
+ * for the commit).
+ */
+export function notifyConfigViewChanged(projectId: string, context: string, opts: { switched?: boolean } = {}): void {
+  try {
+    viewNotifier ??= createConfigViewNotifier({
+      possible: () => viewModePossible(),
+      loadProject: (id) => projectOfTrigger(id),
+      servedHead: (project) => servedConfigVolumeHead(project),
+      invalidate: (id) => invalidateDesiredRelease(id),
+      fanOut: (id, ctx) => productionTriggers().versionSaved(id, ctx),
+      publishViewHeads: (id) => scheduleViewHeadPublish(id),
+    });
+    void viewNotifier(projectId, context, opts)
+      .then((notice) => viewNoticeRecorder?.(projectId, notice))
+      .catch((error: unknown) => logger.warn('[projects] config view change trigger failed', { project_id: projectId, context, error: errorMessage(error) }));
+  } catch {
+    // A trigger must never fail the write that changed who reads the config.
+  }
+}
+
 /** The steps of {@link notifyConfigVersionSaved} and {@link notifyConfigSourceSwitched}. Never throws, never waits. */
 function fanOutConfigChange(projectId: string, context: string, opts: { publish: 'when-volume' | 'always'; versionId?: string }): void {
   try {
     invalidateDesiredRelease(projectId);
     productionTriggers().versionSaved(projectId, context);
     void (async () => {
-      const [project] = await db
-        .select({ defaultBranch: projectsView.defaultBranch, metadata: projectsView.metadata })
-        .from(projectsView)
-        .where(eq(projectsView.projectId, projectId))
-        .limit(1);
+      const project = await projectOfTrigger(projectId);
       if (!project?.defaultBranch) return;
       const served = await servedConfigVolumeHead({ projectId, metadata: project.metadata });
       if (served || opts.publish === 'always') {

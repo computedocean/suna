@@ -1,7 +1,7 @@
 /**
  * Integration test (real Postgres, the real Drive routes, Platinum faked at
  * `fetch`): sharing a config tree path while `path_access` is on
- * (Drive-style Access Plan A2.5, AD18, T7, T15; A2.7 for `/Project`).
+ * (Drive-style Access Plan A2.5, AD18, T7; A2.7 for `/Project`).
  *
  * `PUT /v1/drives/:id/access` on `/Agents`, `/Skills`, `/Config` or a path
  * below them writes a config grant (`object_type = 'config'`, never a Files
@@ -13,8 +13,9 @@
  *   of the account (400 `grantee_not_in_workspace`);
  * - `GET …/access` lists the config grants on the path and above it, and the
  *   role rule as `generalAccess`; a principal that cannot see the path gets 404;
- * - `DELETE …/access/:grantId` removes a config grant, except the one that
- *   gives a seeded agent its read at the path (409 `agent_view_follows_release`).
+ * - `DELETE …/access/:grantId` removes a config grant, the one that gives a
+ *   seeded agent its read at the path too (T15 is gone with A5.2: the agent's
+ *   running sessions take their narrower view, integration-config-view-revocation).
  * With `path_access` on, `/Project` is shared like any folder; off, it is
  * refused as before. Every fixture is synthetic.
  */
@@ -255,7 +256,7 @@ describe('a grantee must reach the workspace (400 grantee_not_in_workspace)', ()
 });
 
 describe('removing a config grant', () => {
-  test("a person's grant → 204; the grant that holds a seeded agent's read → 409 agent_view_follows_release; a write above a read → 204", async () => {
+  test("a person's grant → 204; the grant that holds a seeded agent's read → 204 (no 409 since A5.2); a write above a read → 204", async () => {
     const { w, put, get, del } = await sharing();
     const member = await person(w, { actions: READS_FILES });
     const { grantId } = (await put(w, { path: '/Skills/triage', principalType: 'user', principalId: member.userId, level: 'write' })).body as { grantId: string };
@@ -265,13 +266,13 @@ describe('removing a config grant', () => {
     const grants = ((await get(w, '/Skills')).body as unknown as Access).grants;
     const drafterSkills = grants.find((g) => g.path === '/Skills' && g.label === 'drafter')!;
     expect(drafterSkills.level).toBe('read');
-    const refused = await del(w, drafterSkills.grantId);
-    expect([refused.status, refused.body.code]).toEqual([409, 'agent_view_follows_release']);
-    expect((await configRows(w)).some((r) => r.who === 'agent:drafter' && r.path === '/Skills')).toBe(true);
-
-    // drafter keeps /Skills read, so a write on a skill folder goes.
+    // A write on a skill folder above the read goes.
     const raised = (await put(w, { path: '/Skills/triage', principalType: 'agent', principalId: 'drafter', level: 'write' })).body as { grantId: string };
     expect((await del(w, raised.grantId)).status).toBe(204);
+
+    // The grant that holds drafter's read on /Skills goes too: its running sessions converge onto the narrower view.
+    expect((await del(w, drafterSkills.grantId)).status).toBe(204);
+    expect((await configRows(w)).some((r) => r.who === 'agent:drafter' && r.path === '/Skills')).toBe(false);
 
     // A person who only writes there cannot remove it.
     const writer = await person(w, { actions: READS_FILES });

@@ -108,10 +108,12 @@
  *
  * After the save: store the compile record of the new version, record the
  * path index (the writer's author and message replace what a path-index fill
- * recorded first), then `notifyConfigVersionSaved` and the steps a merge's
- * moved base runs that read the config (`afterConfigVersionSaved`: template
- * prebuilds, pi package bundles, the connector reconcile). A failure here is
- * logged and never undoes the save. A `noop` answer (the change equals the head) writes
+ * recorded first), start the steps a merge's moved base runs that read the
+ * config (`afterConfigVersionSaved`: template prebuilds, pi package bundles,
+ * the connector reconcile), keep the config grants in line (`path_access`
+ * on, or a seeded workspace), then `notifyConfigVersionSaved`: after the
+ * grants, so the boxes converge onto views that hold them (trap T36). A
+ * failure here is logged and never undoes the save. A `noop` answer (the change equals the head) writes
  * nothing; the outcome says so (`noop: true`).
  *
  * `guard` (volume only): the paths the change relies on without naming them,
@@ -877,6 +879,8 @@ async function applyToVolume(
         await afterSave(cv, result, record, planned, manifestPath, opts);
         // `path_access` on, or a seeded workspace with it off: the config grants follow what the change added, removed or renamed (A2.3, AD19, T16).
         if (loadPrincipal && access) await keepGrantsAfterSave(cv, result.version.id, project, actor, opts, loadPrincipal, access, { planned, atBase, before, compiled, manifestPath });
+        // After the grants (trap T36): the fan-out reads each box's view, so one notice carries the version and its grants.
+        notifyConfigVersionSaved(cv.projectId!, result.version.id, 'config-change');
       }
       return { ...result, noop: result.version.id === on.id };
     }
@@ -1775,7 +1779,7 @@ function validationRefusal(compiled: CompiledVersion): ConfigChangeRefused | nul
   return verdict.valid ? null : invalid(verdict.issues);
 }
 
-/** The after-save steps: the compile record, the path index, the notify, the steps that read the config. Each failure is logged; none undoes the save. */
+/** The after-save steps: the compile record, the path index, the steps that read the config. Each failure is logged; none undoes the save. The caller sends the notice after the grants (T36). */
 async function afterSave(
   cv: ConfigVolume,
   result: ConfigChangeApplied,
@@ -1797,7 +1801,7 @@ async function afterSave(
   await recordVersionPaths(projectId, version.id, changedPaths(planned), version.author, version.message, new Date(version.created_at), { replaceAttribution: true }).catch(
     log('recording the path index'),
   );
-  notifyConfigVersionSaved(projectId, version.id, 'config-change');
+  // The notice of the version (`notifyConfigVersionSaved`) follows the grants the save keeps in line, in the caller (T36).
   // What a merge's moved base runs that reads the config (P4.5): template prebuilds, pi package bundles, the connector reconcile.
   void import('../lib/config-version-effects')
     .then(({ afterConfigVersionSaved }) => afterConfigVersionSaved(projectId, version.id, changedPaths(planned)))

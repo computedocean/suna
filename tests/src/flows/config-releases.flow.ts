@@ -2897,3 +2897,92 @@ flow(
   },
 );
 
+// ── CFG-19 — a config grant removed in Files narrows a running session's view ─
+const VIEW_DRIVES = 'GET /v1/drives';
+const VIEW_ACCESS = '/v1/drives/:driveId/access';
+const VIEW_GRANT = '/v1/drives/:driveId/access/:grantId';
+/** What a kortixd with PR7b declares: it cuts the releases kept on its disk to the descriptor's view. */
+const VIEW_DAEMON = { accept: ['config-release-v3'], capabilities: ['agent-config.env-gz.v1', 'config.view.v1'] };
+/** A kortixd before PR7b: it keeps every release it ran (T31). */
+const OLD_DAEMON = { accept: ['config-release-v3'], capabilities: ['agent-config.env-gz.v1'] };
+/** CFG-18's config, with `alpha` reading files: the seed gives it read on `/Skills`, and its view lists every skill. */
+const REVOKE_FILES: Record<string, string> = {
+  ...VIEW_FILES,
+  'kortix.yaml': VIEW_MANIFEST.replace('    kortix_permissions: [workspace.gitops.read]\n    skills: [research]', '    kortix_permissions: [workspace.gitops.read, workspace.file.read]\n    skills: [research]'),
+};
+
+flow(
+  'CFG-19',
+  {
+    domain: 'config-releases',
+    requires: ['database', 'configVolume'],
+    timeoutMs: 240_000,
+    routes: [MINT, DESCRIPTOR, VIEW_IMPORT, VIEW_FEATURES, VIEW_DRIVES, `GET ${VIEW_ACCESS}`, `DELETE ${VIEW_GRANT}`, ...GIT_PROXY],
+  },
+  async (ctx) => {
+    const fixture = await setup(ctx);
+    const operator = asPlatformAdmin(ctx);
+    const owner = ctx.client.as(ctx.P.OWNER);
+    type ViewDescriptor = Descriptor & { view?: { key: string } };
+    const box = async (session: SessionToken, body: unknown): Promise<ViewDescriptor> => {
+      const r = await fixture.descriptor(session.secret, session.sessionId, body);
+      if (r.status !== 200) throw new Error(`descriptor: expected 200, got ${r.status}: ${JSON.stringify(r.body)}`);
+      return r.body;
+    };
+    const files = (d: Descriptor) => (d.files ?? []).map(([path]) => path);
+    const boxMetadata = async (sessionId: string) =>
+      (await fixture.db.query(`SELECT metadata FROM kortix.session_sandboxes WHERE session_id = $1`, [sessionId])).rows[0]?.metadata ?? {};
+    let driveId = '';
+    let grantId = '';
+    try {
+      await ctx.step('the config (alpha, which reads files, with skill research; beta with skill vault) is imported into a config volume; config_volume on, then path_access on (the seed)', async () => {
+        if (!REVOKE_FILES['kortix.yaml']!.includes('workspace.file.read')) throw new Error('the manifest edit did not apply');
+        await fixture.commit(REVOKE_FILES, 'cfg-19: two agents, two skills');
+        (await operator.post('/v1/admin/api/projects/:id/config-volume/import', undefined, { params: { id: fixture.projectId } })).status(200).body().has('$.status', 'imported');
+        await setFeatureAsOperator(ctx, fixture.projectId, 'config_volume', true);
+        await setFeatureAsOperator(ctx, fixture.projectId, 'path_access', true);
+      });
+
+      const alpha = await fixture.mint({ agentName: 'alpha' });
+      await ctx.step("OWNER reads /Skills's access in Files → the seed's grant of the agent alpha there", async () => {
+        driveId = (await owner.get('/v1/drives', { query: { projectId: fixture.projectId } })).status(200).json<{ drives: Array<{ driveId: string }> }>().drives[0]!.driveId;
+        const access = (await owner.get(VIEW_ACCESS, { params: { driveId }, query: { path: '/Skills' } }))
+          .status(200)
+          .json<{ grants: Array<{ grantId: string; path: string; principalType: string; label: string; level: string }> }>();
+        const seeded = access.grants.find((g) => g.path === '/Skills' && g.principalType === 'agent' && g.label === 'alpha');
+        if (!seeded || seeded.level === 'none') throw new Error(`alpha's grant on /Skills: ${JSON.stringify(access.grants)}`);
+        grantId = seeded.grantId;
+      });
+
+      let before: ViewDescriptor = {} as never;
+      await ctx.step("alpha's box, a daemon that declares config.view.v1 → a descriptor with view.key (64 hex) that lists skills/vault/SKILL.md", async () => {
+        before = await box(alpha, VIEW_DAEMON);
+        if (!/^[0-9a-f]{64}$/.test(before.view?.key ?? '')) throw new Error(`view: ${JSON.stringify(before.view)}`);
+        if (!files(before).includes('skills/vault/SKILL.md')) throw new Error(`files: ${files(before).join(',')}`);
+      });
+
+      await ctx.step("OWNER removes alpha's grant on /Skills → 204 (no 409 agent_view_follows_release: the view follows it)", async () => {
+        (await owner.del(VIEW_GRANT, { params: { driveId, grantId } })).status(204);
+      });
+
+      let after: ViewDescriptor = {} as never;
+      await ctx.step("alpha's box asks again (its convergence) → a new view.key and a new release_id, without skills/vault/SKILL.md", async () => {
+        after = await box(alpha, VIEW_DAEMON);
+        if (!/^[0-9a-f]{64}$/.test(after.view?.key ?? '') || after.view!.key === before.view!.key) throw new Error(`view: ${JSON.stringify({ before: before.view, after: after.view })}`);
+        if (after.release_id === before.release_id) throw new Error('the release did not change');
+        if (files(after).includes('skills/vault/SKILL.md')) throw new Error(`files: ${files(after).join(',')}`);
+      });
+
+      await ctx.step("a daemon without config.view.v1 → the same release with no view key; the box row records the view it was given and queues no new box (created after the seed)", async () => {
+        const old = await box(alpha, OLD_DAEMON);
+        if ('view' in old) throw new Error(`an older daemon got a view: ${JSON.stringify(old.view)}`);
+        if (old.release_id !== after.release_id) throw new Error(`release ${old.release_id}, expected ${after.release_id}`);
+        const metadata = await boxMetadata(alpha.sessionId);
+        if (metadata.configViewKey !== after.view!.key || 'configViewRestartQueuedAt' in metadata) throw new Error(`box metadata: ${JSON.stringify(metadata)}`);
+      });
+    } finally {
+      await setFeatureAsOperator(ctx, fixture.projectId, 'path_access', null).catch(() => undefined);
+      await fixture.cleanup();
+    }
+  },
+);

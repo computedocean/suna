@@ -40,10 +40,12 @@ import { projectsApp } from '../projects/lib/app';
 import { callerKortixSessionId } from '../middleware/caller-session';
 import { sandboxTokenMayActOnSession } from '../projects/lib/sandbox-token-session';
 import { repositoryAccessFromSessionMetadata } from '../projects/lib/session-sandbox-metadata';
+import { pathAccessSeedOf } from '../iam/path-access';
+import { logger } from '../lib/logger';
 import { isUuid } from '../shared/validate';
 import { db } from '../shared/db';
 import { archiveQueryVariant, buildConfigRelease, CONFIG_RELEASE_FORMAT_V2, CONFIG_RELEASE_FORMAT_V3, type ConfigReleaseFormat } from './builder';
-import { BaseRefUnresolvedError, governanceForDaemon, resolveDesiredRelease } from './desired';
+import { BaseRefUnresolvedError, governanceForDaemon, resolveDesiredRelease, viewForDaemon } from './desired';
 import { notePublishedTip } from './publish';
 import { ownerMayUseAgent, repointSessionAgentToDeclaredDefault } from './repoint';
 import { serveConfigArchive, serveVolumeArchive } from './serve-archive';
@@ -191,6 +193,30 @@ async function sandboxSession(
   };
 }
 
+/**
+ * A view-mode descriptor answered to a daemon without `config.view.v1`: record
+ * the view on the box's sandbox row and, when the box holds files of another
+ * view, queue its replacement at its next idle (projects/lib/view-purge-restart.ts,
+ * trap T31). Never fails the answer.
+ */
+async function followOldDaemonView(c: Context, project: ProjectRow, sessionId: string, key: string): Promise<void> {
+  const sandboxId = c.get('sandboxId') as string | undefined;
+  const seed = pathAccessSeedOf(project.metadata);
+  if (!sandboxId || !seed) return;
+  try {
+    // Loaded on use: projects/surface reaches back here through the session code.
+    const { noteOldDaemonView, scheduleViewPurgeReplacement } = await import('../projects/surface');
+    if (await noteOldDaemonView({ sandboxId, sessionId, projectId: project.projectId, key, seededAt: new Date(seed.at) })) {
+      scheduleViewPurgeReplacement(sandboxId);
+    }
+  } catch (error) {
+    logger.warn('[config-releases] could not queue the replacement of a box that keeps files of another view', {
+      session_id: sessionId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
 export function registerConfigReleaseRoutes(): void {
   // POST /v1/projects/:projectId/sessions/:sessionId/config-release
   projectsApp.openapi(
@@ -326,7 +352,11 @@ export function registerConfigReleaseRoutes(): void {
             ? await configReleaseSnapshot(project, baseRef, descriptor.source_commit)
             : null;
         }
-        return c.json(isDaemon ? governanceForDaemon(descriptor, capabilities) : descriptor);
+        if (!isDaemon) return c.json(descriptor);
+        // View mode: a daemon that cuts its kept releases gets the view's key; an older one keeps them all, and its box is replaced (T31).
+        const { answer, viewBy } = viewForDaemon(governanceForDaemon(descriptor, capabilities), desired.view, capabilities);
+        if (viewBy === 'restart' && desired.view) await followOldDaemonView(c, project, sessionId, desired.view.key);
+        return c.json(answer);
       } catch (error) {
         if (error instanceof BaseRefUnresolvedError) return c.json({ error: error.message }, 409);
         throw error;

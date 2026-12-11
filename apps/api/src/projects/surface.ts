@@ -231,7 +231,7 @@ export { isSpawnAncestor, loadVisibleSession, loadVisibleSessionsForList, sessio
 // sessions at once (accounts/data-boundary-sessions.ts).
 export { authorizeProjectAccess, loadProjectRow } from './lib/project-access';
 // Sharing a config tree path from the Drive access routes (Drive-style Access Plan A2.5).
-export { configGrantById, configGranteeInWorkspace, configShareView, removalDropsAgentRead, shareConfigPath, unshareConfigGrant } from './config-share';
+export { configGrantById, configGranteeInWorkspace, configShareView, shareConfigPath, unshareConfigGrant } from './config-share';
 export { resolveHandlerAgent } from './lib/handler-agent';
 export { callerHasManagerStanding } from './lib/session-visibility';
 export { sessionHoldsLiveTurn } from './session-lifecycle/inbox-admission';
@@ -445,7 +445,8 @@ export { agentFilePath } from './agent-files';
 // The config write gates with `path_access` on (Drive-style Access Plan PR4): the connector access route's.
 export { heldBodyOf, isVolumeVersion, routeRefusalOf, saveConfigChange, systemConfigWriter, type ConfigSaveResult, type ConfigWriterContext, type ConfigWriterRef } from './lib/config-save';
 export { HELD_CHANGE_RESPONSE } from './lib/held-change-response';
-export { notifyConfigSourceSwitched } from './lib/config-convergence-triggers';
+export { notifyConfigSourceSwitched, notifyConfigViewChanged } from './lib/config-convergence-triggers';
+export { noteOldDaemonView, scheduleViewPurgeReplacement } from './lib/view-purge-restart';
 // The config in the Files tree while `path_access` is on (Drive-style Access Plan A2.1; consumed by drives/routes.ts).
 export {
   CONFIG_TREE_PATH_INVALID_CODE,

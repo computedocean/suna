@@ -217,7 +217,7 @@ export function driveLimitRefusal(error: unknown): DriveLimitRefusal | null {
  * - `grantee_not_in_workspace` (400): the person does not reach the workspace, or the team is not one of the account.
  * - `config_path_follows_agent` (400): a path in `/Config/agents` takes the access of its agent's file; share that.
  * - `project_folder_not_shareable`: 400 on a share in `/Project` while `path_access` is off (it follows repository access); 409 on a move of a shared folder into `/Project`.
- * - `agent_view_follows_release` (409): the grant gives an agent its read of the config; lower it to read instead.
+ * - `agent_view_follows_release` (409): from an API before 2026-12-11 only: the grant gave an agent its read of the config. The API now removes it, and the agent's running sessions take their narrower view.
  * - `files_reserved_name_taken` (409): a top-level Drive name looks like `Agents`, `Skills` or `Config` (`folders` names them).
  * - `files_move_crosses_config` (409): nothing moves between the config tree and the rest of Files.
  * - `config_tree_folder_needs_file` (400): a config folder exists through its files; save a file in it.

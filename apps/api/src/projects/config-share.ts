@@ -24,9 +24,11 @@
  *   and the role rule as "general access", computed per request and never
  *   stored (like `/Project`): who holds the path's write action gets write
  *   (manage in `/Agents`), everyone else with project access reads it.
- * - Removing an agent's grant that would leave the agent below read at the
- *   path is refused (409 `agent_view_follows_release`, T15): a session reads
- *   the config of its release, which ignores a read revoke until A5.
+ * - Removing a grant is never refused for what it takes from an agent (T15
+ *   is gone with A5.2): in view mode each session's box holds its agent's
+ *   view, read from the grants of now, and a grant written or removed for an
+ *   agent converges its running boxes (`notifyConfigViewChanged`, through
+ *   iam/assignments.ts `followAssignment`).
  */
 import type { Actor } from '../iam/actor';
 import { PROJECT_ACTIONS } from '../iam/actions';
@@ -43,7 +45,6 @@ import {
   configRoleRuleLevel,
   configShareLevel,
   configTreeWriteAction,
-  grantLevel,
   levelTreeOf,
   listConfigGrants,
   loadConfigPrincipal,
@@ -216,20 +217,7 @@ export async function configGrantById(projectId: string, grantId: string): Promi
   return grant?.grantId && grant.source !== undefined ? (grant as ConfigGrantRow) : null;
 }
 
-/**
- * T15: removing agent grant `grant` would leave its agent below read at the
- * grant's path. Only on a seeded workspace, where the agent's grants are its
- * whole level; before the seed its live rule reads every path.
- */
-export async function removalDropsAgentRead(projectId: string, grant: ConfigGrantRow): Promise<boolean> {
-  if (grant.principalType !== 'agent') return false;
-  const row = await loadProjectRow(projectId);
-  if (!row || pathAccessSeedOf(row.metadata) === null) return false;
-  const own = (await listConfigGrants(projectId)).filter((g) => g.principalType === 'agent' && g.principalId === grant.principalId);
-  return grantLevel(own, grant.path) !== 'none' && grantLevel(own.filter((g) => g.grantId !== grant.grantId), grant.path) === 'none';
-}
-
-/** Remove config grant `grantId`. The caller checked who may and T15. */
+/** Remove config grant `grantId`. The caller checked who may. */
 export async function unshareConfigGrant(accountId: string, projectId: string, grantId: string): Promise<void> {
   await withConfigGrantLock(projectId, () => removeConfigGrant(accountId, grantId));
 }

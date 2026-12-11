@@ -23,6 +23,7 @@ import { refreshRunningThreadNotes } from '../drives/space-folders';
 import {
   makeConfigExportDue,
   notifyConfigSourceSwitched,
+  notifyConfigViewChanged,
   reconcileEventSubscriptionsFromCatalog,
   recordChangeRequestLifecycleOn,
   recordChannelsReenabled,
@@ -73,6 +74,14 @@ const TOGGLE_EFFECTS: Partial<Record<FeatureFlagKey, ToggleEffect>> = {
     if (!unchanged) notifyConfigSourceSwitched(projectId, 'feature-flag:config_volume');
     if (projectFolderMade(metadata)) await enforceDriveMounts({ projectId });
     if (!unchanged && resolveFeatureFlag(metadata, 'config_volume')) await makeConfigExportDue(projectId);
+  },
+  // On or off (Drive-style Access Plan A5.2): the switch seeds each agent's grants before its write
+  // (write.ts `splitBeforePathAccessOn`), and a session's box moves between its agent's view and
+  // today's release. Every running session converges now, whatever the mode after the write; a write
+  // that leaves the effective state as it was moves nothing.
+  path_access: async ({ projectId, metadata, previousMetadata }) => {
+    const unchanged = previousMetadata !== undefined && resolveFeatureFlag(previousMetadata, 'path_access') === resolveFeatureFlag(metadata, 'path_access');
+    if (!unchanged) notifyConfigViewChanged(projectId, 'feature-flag:path_access', { switched: true });
   },
   // Bots v1: a primary agent's session mounts its own folder at /drives/agent only while the
   // flag is on (drives/agent-folder.ts). Running sessions gain or lose it now, not at next boot.
