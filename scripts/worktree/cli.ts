@@ -1231,18 +1231,33 @@ function diskGuard(cmd: 'create' | 'start'): void {
   sub(fix);
 }
 
-function readCrontab(): string | null {
+/** How long a `crontab` call may take. macOS can hold it behind a permission prompt for ever. */
+const CRONTAB_TIMEOUT_MS = 15_000;
+/** Why the schedule was left alone when `crontab` did not answer. */
+const CRONTAB_STUCK = `crontab did not answer in ${CRONTAB_TIMEOUT_MS / 1000} s (on macOS a permission prompt may be waiting); the schedule is unchanged`;
+
+/**
+ * The user's crontab: its text, `''` when they have none, `null` without a
+ * `crontab` binary, `undefined` when it could not be read (a hang or another
+ * error). Never write a crontab after `undefined`: that would drop the
+ * user's own lines.
+ */
+function readCrontab(): string | null | undefined {
   if (!which('crontab')) return null;
-  const r = sh(['crontab', '-l']);
+  const r = sh(['crontab', '-l'], { timeoutMs: CRONTAB_TIMEOUT_MS });
+  if (r.ok) return r.stdout;
   // `crontab -l` exits 1 with "no crontab for <user>" when there is none.
-  return r.ok ? r.stdout : '';
+  if (!r.timedOut && /no crontab/i.test(r.stderr)) return '';
+  return undefined;
 }
-function writeCrontab(text: string): boolean {
+/** Installs `text` as the crontab. `null` when it worked, else why not. */
+function writeCrontab(text: string): string | null {
   const tmp = joinPath(WT_HOME, 'crontab.tmp');
   writeFileSync(tmp, text);
-  const r = sh(['crontab', tmp]);
+  const r = sh(['crontab', tmp], { timeoutMs: CRONTAB_TIMEOUT_MS });
   rmSync(tmp, { force: true });
-  return r.ok;
+  if (r.ok) return null;
+  return r.timedOut ? CRONTAB_STUCK : `crontab write failed${r.stderr.trim() ? `: ${r.stderr.trim()}` : ''}`;
 }
 
 const KORTIX_HOME_DIR = dirname(WT_HOME);
@@ -1317,10 +1332,13 @@ function ensureSchedule(force: boolean): { changed: string[]; error?: string; sc
   if (!existsSync(BUNDLE)) return { changed, scheduler };
   const target = scheduleTarget();
   if (scheduler === 'cron') {
-    const tab = readCrontab() ?? '';
+    const read = readCrontab();
+    if (read === undefined) return { changed, error: `could not read the crontab: ${CRONTAB_STUCK}`, scheduler };
+    const tab = read ?? '';
     const line = cronLine(target);
     if (currentCronLine(tab) !== line) {
-      if (!writeCrontab(withCronLine(tab, line))) return { changed, error: 'crontab write failed', scheduler };
+      const failed = writeCrontab(withCronLine(tab, line));
+      if (failed) return { changed, error: failed, scheduler };
       changed.push('cron line every 15 min installed');
     }
   } else if (scheduler === 'loop') {
@@ -1358,7 +1376,11 @@ async function cmdAutoclean(a: Args) {
     writeFileSync(SCHEDULE_OFF, new Date().toISOString() + '\n');
     writeFileSync(LOOP_GEN, 'off\n');
     const tab = readCrontab();
-    if (tab !== null && hasCronLine(tab) && !writeCrontab(withoutCronLine(tab))) die('crontab write failed');
+    if (tab === undefined) die(`could not read the crontab: ${CRONTAB_STUCK}`);
+    if (typeof tab === 'string' && hasCronLine(tab)) {
+      const failed = writeCrontab(withoutCronLine(tab));
+      if (failed) die(failed);
+    }
     ok('autoclean schedule removed: no cron line, and a running loop exits at its next tick (≤ 15 min)');
     sub(`create/start no longer reinstall it · ${pc.cyan('pnpm worktree autoclean --install-cron')} turns it back on`);
     return;

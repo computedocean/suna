@@ -1,18 +1,26 @@
 import { spawnSync, spawn } from 'bun';
 
-export interface ShResult { code: number; stdout: string; stderr: string; ok: boolean; }
+/** `timedOut`: `timeoutMs` passed and the command was killed (SIGTERM); `ok` is then false. */
+export interface ShResult { code: number; stdout: string; stderr: string; ok: boolean; timedOut: boolean; }
 
-export function sh(cmd: string[], opts: { cwd?: string; env?: Record<string, string> } = {}): ShResult {
+/**
+ * Runs a command and waits for it. `timeoutMs` bounds the wait for a command
+ * that can block on something no agent can answer, such as macOS holding
+ * `crontab <file>` behind a permission prompt.
+ */
+export function sh(cmd: string[], opts: { cwd?: string; env?: Record<string, string>; timeoutMs?: number } = {}): ShResult {
   const r = spawnSync(cmd, {
     cwd: opts.cwd,
     env: opts.env ? { ...process.env, ...opts.env } : process.env,
     stdout: 'pipe', stderr: 'pipe',
+    ...(opts.timeoutMs ? { timeout: opts.timeoutMs } : {}),
   });
   return {
-    code: r.exitCode,
+    code: r.exitCode ?? -1,
     stdout: r.stdout?.toString() ?? '',
     stderr: r.stderr?.toString() ?? '',
     ok: r.exitCode === 0,
+    timedOut: r.exitedDueToTimeout === true,
   };
 }
 
