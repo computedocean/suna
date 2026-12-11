@@ -1,15 +1,18 @@
 // The computer link on the preview proxy: the daemon's `/kortix/link` socket.
 //
 // A person's computer (the computer agent) dials
-// `/v1/p/<external id>/8000/kortix/link?ticket=…` with its machine credential,
-// `Authorization: Bearer kortix_tnl_…` and `X-Tunnel-Id`. That credential is a
-// preview principal on exactly that path and port and nowhere else; no other
-// credential reaches that path. The socket is forwarded with the signed user
-// context of the machine's owner (the daemon checks it and its own ticket).
+// `/v1/p/<external id>/8000/kortix/link` with its machine credential,
+// `Authorization: Bearer kortix_tnl_…` and `X-Tunnel-Id`, and the daemon's
+// ticket in `X-Kortix-Daemon-Ticket`. Nothing rides the URL (CASA ADA 2.1.1).
+// That credential is a preview principal on exactly that path and port and
+// nowhere else; no other credential reaches that path. The socket is forwarded
+// with the signed user context of the machine's owner and the daemon's ticket,
+// both in headers (the daemon checks both).
 //
 // Wire contract: packages/api-contract/src/computer-link.ts.
 
 import { COMPUTER_LINK_PATH } from '@kortix/api-contract/computer-link';
+import { KORTIX_DAEMON_TICKET_HEADER } from '@kortix/api-contract/websocket-auth';
 import { auditLinkSocket, authorizeComputerLinkSocket } from '../computer-link/service';
 import { loadLinkMachine } from '../computer-link/store';
 import { logger } from '../lib/logger';
@@ -52,6 +55,8 @@ export async function prepareComputerLinkUpgrade(input: {
   remainingPath: string;
   search: string;
   credential: { token: string; tunnelId: string | null };
+  /** The daemon's ticket, from `X-Kortix-Daemon-Ticket`. The daemon refuses the link without it. */
+  daemonTicket?: string | null;
 }): Promise<Prepared> {
   const canonical = canonicalProxyPath(input.remainingPath, true);
   if (input.port !== COMPUTER_LINK_PORT || canonical === null || pathnameOf(canonical) !== COMPUTER_LINK_PATH) {
@@ -79,9 +84,10 @@ export async function prepareComputerLinkUpgrade(input: {
     return NOT_THIS_COMPUTER;
   }
 
-  // The daemon reads its own ticket; our credentials never reach it.
+  // The daemon reads its own ticket from a header (below). The URL carries no
+  // credential: ws-proxy.ts refuses the upgrade before it gets here.
   const query = new URLSearchParams(input.search);
-  for (const own of ['token', 'preview_ticket', 'public_share', 'wake']) query.delete(own);
+  for (const own of ['token', 'ticket', 'ws_ticket', 'preview_ticket', 'public_share', 'wake']) query.delete(own);
   const queryString = query.toString() ? `?${query.toString()}` : '';
 
   // The owner's principal, never sandbox-authored, never session-bound: the
@@ -130,7 +136,7 @@ export async function prepareComputerLinkUpgrade(input: {
     data: {
       type: 'preview-ws',
       url: upstream.url,
-      headers: upstream.headers,
+      headers: input.daemonTicket ? { ...upstream.headers, [KORTIX_DAEMON_TICKET_HEADER]: input.daemonTicket } : upstream.headers,
       ingress: { sandboxId: input.sandboxId, port: COMPUTER_LINK_PORT },
       accessCheck,
       // No `onTerminalInput`: link traffic never keeps the sandbox awake.

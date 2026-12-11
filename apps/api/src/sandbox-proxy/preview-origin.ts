@@ -14,7 +14,10 @@
  *      hostname the browser used. Bun.serve dispatches here before Hono, which
  *      cannot route on a Host header.
  *   2. Auth comes from the signed cookie (preview-session.ts) when present, and
- *      otherwise from a one-shot `?token=` / `?public_share=` that mints one.
+ *      otherwise from a one-shot `?preview_ticket=` (a 60-second single-use
+ *      code, never the session token) or a share link's `?public_share=` that
+ *      mints one, or from an `Authorization` header. A session token in the
+ *      URL (`?token=`) authenticates nothing (CASA ADA 2.1.1).
  *      A browser can attach neither a header nor a query parameter to
  *      `fetch('/api')` from inside the app, so a cookie is the only credential
  *      that survives to the second request — including the WebSocket handshake.
@@ -503,11 +506,11 @@ export async function handlePreviewOriginRequest(
   bindPreviewResource(session.sandboxId, target.port);
 
   // Get the credential out of the URL on ANY navigation that still carries one,
-  // not just the one that minted the cookie. The client appends `?token=` on
-  // every render, so an iframe that remounts re-lands the JWT in
-  // `location.search` — where same-origin code written by the agent can read
-  // it, and where it reaches history and same-origin Referers. Bouncing once to
-  // the clean URL is cheap and idempotent.
+  // not just the one that minted the cookie. An older client appends `?token=`
+  // on every render (it no longer authenticates), so an iframe that remounts
+  // re-lands it in `location.search` — where same-origin code written by the
+  // agent can read it, and where it reaches history and same-origin Referers.
+  // Bouncing once to the clean URL is cheap and idempotent.
   const carriedInUrl = CREDENTIAL_PARAMS.some((p) => url.searchParams.has(p));
   if (carriedInUrl && isDocumentNavigation(req) && (req.method === 'GET' || req.method === 'HEAD')) {
     const clean = new URL(url);

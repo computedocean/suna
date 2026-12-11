@@ -12,7 +12,7 @@
  * `triggers.ts`) rather than reading the module-global "active runtime" —
  * a caller keyed to a specific sandbox instance must talk to THAT instance.
  */
-import { authorizeSandboxWebSocketUrl } from '../session/preview-auth';
+import { authorizeSandboxWebSocket, type SandboxWebSocketTarget } from '../session/preview-auth';
 import { stripTrailingSlashes } from '../../platform/strings';
 import { sandboxBaseUrl, sandboxRequest } from './sandbox-request';
 
@@ -82,11 +82,12 @@ export function removeKortixPty(baseUrl: string, ptyId: string): Promise<void> {
 }
 
 /**
- * WebSocket URL for a terminal's live stream — same http→ws conversion and
- * mixed-content upgrade the OpenCode-backed terminal used, pointed at
- * `/kortix/pty`. A browser WebSocket cannot set a header, so the URL carries a
- * single-use `?ws_ticket=` (`authorizeSandboxWebSocketUrl`), never the session
- * token. Resolve it once per dial: a ticket opens one socket.
+ * What to dial for a terminal's live stream: the URL (same http→ws conversion
+ * and mixed-content upgrade the OpenCode-backed terminal used, pointed at
+ * `/kortix/pty`) and the subprotocols that carry a single-use ticket
+ * (`authorizeSandboxWebSocket`). The URL carries no credential (CASA ADA
+ * 2.1.1). Dial `new WebSocket(target.url, target.protocols)`, and resolve it
+ * once per dial: a ticket opens one socket.
  *
  * `opts.wake` marks the attach as USER-INITIATED (the panel opened, or a person
  * pressed a control). A parked sandbox refuses the upgrade with 503, which the
@@ -98,29 +99,46 @@ export function removeKortixPty(baseUrl: string, ptyId: string): Promise<void> {
  * marker on its retries until the attach opens, and drops it after that. A
  * socket that later drops because the box parked must not resurrect it.
  */
-export async function getKortixPtyWebSocketUrl(
+export async function getKortixPtyWebSocket(
   ptyId: string,
   baseUrl: string,
   opts?: { wake?: boolean },
+): Promise<SandboxWebSocketTarget> {
+  const connectUrl = `${ptySocketBase(baseUrl)}/kortix/pty/${encodeURIComponent(ptyId)}/connect`;
+  return authorizeSandboxWebSocket(opts?.wake ? `${connectUrl}?wake=1` : connectUrl);
+}
+
+/**
+ * @deprecated Use `getKortixPtyWebSocket(ptyId, baseUrl, opts)` and dial
+ * `new WebSocket(target.url, target.protocols)`. The API refuses every
+ * credential in a WebSocket URL with 426 (CASA ADA 2.1.1), so this name
+ * rejects. Kept permanently.
+ */
+export async function getKortixPtyWebSocketUrl(
+  _ptyId: string,
+  _baseUrl: string,
+  _opts?: { wake?: boolean },
 ): Promise<string> {
+  throw new Error(
+    'getKortixPtyWebSocketUrl: the Kortix API refuses a credential in a WebSocket URL. ' +
+      'Use getKortixPtyWebSocket(ptyId, baseUrl) and dial new WebSocket(target.url, target.protocols).',
+  );
+}
+
+/** The `ws:`/`wss:` base of a runtime URL; `wss:` on an https page, which blocks `ws:` as mixed content. */
+function ptySocketBase(baseUrl: string): string {
   const base = sandboxBaseUrl(baseUrl);
-  const wsBase = (() => {
-    try {
-      const parsed = new URL(base);
-      if (parsed.protocol === 'https:') parsed.protocol = 'wss:';
-      else if (parsed.protocol === 'http:') parsed.protocol = 'ws:';
-      // Browsers block ws:// from an https page (mixed content) — force wss:
-      // in that case rather than fail a deployment-only combination.
-      if (typeof window !== 'undefined' && window.location.protocol === 'https:' && parsed.protocol === 'ws:') {
-        parsed.protocol = 'wss:';
-      }
-      return stripTrailingSlashes(parsed.toString());
-    } catch {
-      return base.replace('https://', 'wss://').replace('http://', 'ws://');
+  try {
+    const parsed = new URL(base);
+    if (parsed.protocol === 'https:') parsed.protocol = 'wss:';
+    else if (parsed.protocol === 'http:') parsed.protocol = 'ws:';
+    if (typeof window !== 'undefined' && window.location.protocol === 'https:' && parsed.protocol === 'ws:') {
+      parsed.protocol = 'wss:';
     }
-  })();
-  const connectUrl = `${wsBase}/kortix/pty/${encodeURIComponent(ptyId)}/connect`;
-  return authorizeSandboxWebSocketUrl(opts?.wake ? `${connectUrl}?wake=1` : connectUrl);
+    return stripTrailingSlashes(parsed.toString());
+  } catch {
+    return base.replace('https://', 'wss://').replace('http://', 'ws://');
+  }
 }
 
 // ── Attach-side rules, shared by every host that owns a PTY socket ─────────

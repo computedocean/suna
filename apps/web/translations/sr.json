@@ -23418,6 +23418,7 @@
     "disconnected": "Веза са прегледачем је прекинута",
     "disconnectFailed": "Није могуће прекинути везу са прегледачем. Покушајте поново.",
     "updateFailed": "Није могуће сачувати измену. Покушајте поново.",
+    "updateRequired": "Kortix u Chrome-u je zastareo u ovom pregledaču. Agenti ne mogu da ga koriste dok se ne ažurira. Chrome ga ažurira u roku od nekoliko sati. Da ga ažurirate odmah, otvorite chrome://extensions, uključite režim za programere i kliknite na Ažuriraj.",
     "loadFailed": "Није могуће учитати твоје прегледаче.",
     "retry": "Покушајте поново",
     "access": {

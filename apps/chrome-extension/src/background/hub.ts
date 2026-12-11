@@ -74,7 +74,7 @@ export class Hub {
   }
 
   private async start(frame: AttachFrame) {
-    const { type: _t, consent: _c, ticket: _k, ...rest } = frame;
+    const { type: _t, consent: _c, ...rest } = frame;
     const a = new Attachment({ ...rest, groupId: -1 }, this.env);
     this.all.set(frame.attachmentId, a);
     await this.persist();

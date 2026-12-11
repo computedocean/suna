@@ -1010,13 +1010,13 @@ describe('resolvePreviewWsUpstream', () => {
     expect(after.ok).toBe(true);
   });
 
-  test('the resolved upstream is a ws:// URL carrying the auth headers and the signed context', async () => {
+  test('the resolved upstream is a ws:// URL; the auth headers and the signed context ride headers only', async () => {
     upstreamAuthHeaders = { [KORTIX_USER_CONTEXT_HEADER]: 'signed-ctx', authorization: 'Bearer svc-key' };
     ingress = {
       url: 'http://sandbox.local',
       headers: {},
       queryToken: { name: 'pv', value: 'tok' },
-      websocket: { userContextQueryParam: 'user_ctx', queryDefaults: { tier: 'free' } },
+      websocket: { queryDefaults: { tier: 'free' } },
     };
     // ingressTargetUrl only injects the provider token when the CLIENT's query
     // already names that parameter (the anti-shadowing rule); an ordinary query
@@ -1024,7 +1024,7 @@ describe('resolvePreviewWsUpstream', () => {
     const plain = await resolvePreviewWsUpstream(wsArgs({ queryString: '?foo=1' }));
     expect(plain).toEqual({
       ok: true,
-      url: 'ws://sandbox.local/kortix/pty/term-1?foo=1&user_ctx=signed-ctx&tier=free',
+      url: 'ws://sandbox.local/kortix/pty/term-1?foo=1&tier=free',
       headers: { [KORTIX_USER_CONTEXT_HEADER]: 'signed-ctx', authorization: 'Bearer svc-key' },
       accessCheck: expect.any(Function),
     });
@@ -1032,7 +1032,7 @@ describe('resolvePreviewWsUpstream', () => {
     const shadowed = await resolvePreviewWsUpstream(wsArgs({ queryString: '?pv=client' }));
     expect(shadowed).toEqual({
       ok: true,
-      url: 'ws://sandbox.local/kortix/pty/term-1?pv=tok&pv=client&user_ctx=signed-ctx&tier=free',
+      url: 'ws://sandbox.local/kortix/pty/term-1?pv=tok&pv=client&tier=free',
       headers: { [KORTIX_USER_CONTEXT_HEADER]: 'signed-ctx', authorization: 'Bearer svc-key' },
       accessCheck: expect.any(Function),
     });

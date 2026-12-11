@@ -23418,6 +23418,7 @@
     "disconnected": "Navigateur déconnecté",
     "disconnectFailed": "Impossible de déconnecter le navigateur. Réessayez.",
     "updateFailed": "Impossible d’enregistrer la modification. Réessayez.",
+    "updateRequired": "Kortix dans Chrome n'est plus à jour dans ce navigateur. Les agents ne peuvent pas l'utiliser avant sa mise à jour. Chrome le met à jour en quelques heures. Pour le mettre à jour maintenant, ouvrez chrome://extensions, activez le mode développeur et cliquez sur Mettre à jour.",
     "loadFailed": "Impossible de charger vos navigateurs.",
     "retry": "Réessayer",
     "access": {

@@ -7,20 +7,30 @@
 // upgrade has to happen at the `Bun.serve()` level.
 //
 // This module:
-//   1. authenticates the upgrade. A browser cannot set an Authorization header
-//      on a WebSocket, so it dials with a single-use `?ws_ticket=` minted by
-//      `POST /v1/p/ws-ticket` (ws-ticket.ts). A native client (the CLI) sends
-//      `Authorization: Bearer`. `?token=` is deprecated: see below.
+//   1. authenticates the upgrade. No credential is ever read from the URL
+//      (CASA ADA 2.1.1). A browser cannot set an Authorization header on a
+//      WebSocket, so it offers its single-use ticket from `POST /v1/p/ws-ticket`
+//      (ws-ticket.ts) as a `Sec-WebSocket-Protocol` entry
+//      (`@kortix/api-contract/websocket-auth`). A native client (the CLI) sends
+//      `Authorization: Bearer`. An upgrade with a credential in its URL is
+//      refused with 426 `client_update_required`.
 //   2. resolves the upstream WS URL + headers (provider preview link + service
-//      key + signed user-context), and
+//      key + signed user-context + the daemon's own ticket), and
 //   3. pipes bytes both ways once Bun upgrades the client socket.
 //
 // Every terminal uses the daemon's own PTY, `/kortix/pty/{id}/connect` on 8000.
 // ════════════════════════════════════════════════════════════════════════════
 
+import {
+  KORTIX_DAEMON_TICKET_HEADER,
+  KORTIX_WS_PROTOCOL,
+  parseKortixWebSocketProtocols,
+  WS_URL_CREDENTIAL_PARAMS,
+  webSocketUrlCredentialParams,
+} from '@kortix/api-contract/websocket-auth';
 import { authenticatePreviewPrincipalDetailed } from './preview-auth';
 import { bindPreviewResource, bindPreviewSession, previewActorFields } from './preview-audit';
-import { redeemWsTicket, WS_TICKET_PARAM } from './ws-ticket';
+import { redeemWsTicket } from './ws-ticket';
 import { bindAuditPrincipal } from '../shared/audit-scope';
 import { bearerToken } from '../shared/bearer-token';
 import { resolvePreviewWsUpstream } from './forward';
@@ -53,11 +63,20 @@ import { refusesNonComputerLink } from './computer-link-path';
  */
 export const PREVIEW_WS_KEEPALIVE_MS = 25_000;
 
+/** The sandbox daemon's port: the only upstream the daemon's own ticket is passed to. */
+const DAEMON_PORT = 8000;
+
 /** Per-connection state stashed on the upgraded socket's `data`. */
 export interface PreviewWsData {
   type: 'preview-ws';
   url: string;
   headers: Record<string, string>;
+  /**
+   * The subprotocol the API selects in its 101 answer: `kortix.v1` when the
+   * client offered it. A browser fails a socket whose answer names no protocol
+   * after it offered some, and the ticket protocols are never echoed.
+   */
+  protocol?: string;
   /** Cache identity for refreshing a refused upstream handshake. */
   ingress?: { sandboxId: string; port: number };
   // Populated in the `open` handler once the upstream socket exists.
@@ -175,30 +194,57 @@ export function matchPreviewWsPath(
   return { sandboxId, port, remainingPath: m[3] || '/' };
 }
 
+/** Why an upgrade was refused: the HTTP status, a message, and a machine-readable code when there is one. */
+export type PreviewWsRefusal = { ok: false; status: number; message: string; code?: string };
+
+/**
+ * The answer to an upgrade that carries a credential in its URL. Only a client
+ * built before the credentials moved to headers sends one: desktop, CLI and
+ * Chrome extension builds from before this change. 426 and the code tell a
+ * current client what happened; an old browser client sees only a failed
+ * socket, so the CLI and the extension are also told at their next REST call or
+ * control-socket sign-in (`cli-min-version.ts`, `chrome/ws.ts`).
+ */
+export function credentialInUrlRefusal(params: readonly string[]): PreviewWsRefusal {
+  return {
+    ok: false,
+    status: 426,
+    code: 'client_update_required',
+    message:
+      `This Kortix app sent a credential in the WebSocket URL (${params.join(', ')}). ` +
+      'This server accepts credentials only in headers. Update the app: kortix update for the CLI, ' +
+      'chrome://extensions → Update for Kortix in Chrome, Kortix → Check for Updates for the desktop app.',
+  };
+}
+
 /**
  * Authenticate + resolve everything needed to upgrade a preview WS.
  * On success returns the `data` payload to hand to `server.upgrade`.
  * On failure returns an HTTP status + message for the caller to respond with.
  *
+ * No credential is read from the URL. An upgrade whose query carries any of
+ * `WS_URL_CREDENTIAL_PARAMS` (`token`, `ws_ticket`, `ticket`, …) is refused
+ * with 426 before anything else is read, so a URL credential can never open a
+ * socket, even next to a valid header credential.
+ *
  * Credentials, first match wins:
- *   1. `?ws_ticket=` — a browser socket (PTY, voice, Chrome bridge). Single-use,
- *      60 s, bound to this sandbox and port. A ticket that fails refuses the
- *      upgrade; it never falls through to another credential.
- *   2. `Authorization: Bearer` — a native client (the CLI port proxy).
- *   3. `?token=` — DEPRECATED (CASA ADA 2.1.1: a session token in a URL).
- *      Still accepted for clients already installed: desktop builds, CLI and
- *      Chrome extension versions from before the ticket. The access log and
- *      Sentry redact it (lib/redact-url-secrets.ts), and it is stripped before
- *      the upstream. No new client may send it.
+ *   1. A computer's machine credential (`Authorization: Bearer kortix_tnl_…`):
+ *      the daemon's link path only.
+ *   2. `Sec-WebSocket-Protocol: kortix.v1, kortix.ws-ticket.<ticket>` — a browser
+ *      socket (PTY, voice, Chrome bridge). Single-use, 60 s, bound to this
+ *      sandbox and port. A ticket that fails refuses the upgrade; it never
+ *      falls through to another credential.
+ *   3. `Authorization: Bearer` — a native client (the CLI port proxy and shell).
+ *
+ * The daemon's own ticket (Chrome bridge, computer link) arrives as
+ * `kortix.daemon-ticket.<ticket>` or `X-Kortix-Daemon-Ticket`, and goes to the
+ * daemon in `X-Kortix-Daemon-Ticket`.
  */
 export async function preparePreviewWsUpgrade(
   url: URL,
-  /** The upgrade's headers: `Authorization` for a native client, or a computer's machine credential. */
+  /** The upgrade's headers: `Sec-WebSocket-Protocol` for a browser, `Authorization` for a native client or a computer. */
   headers?: Headers,
-): Promise<
-  | { ok: true; data: PreviewWsData }
-  | { ok: false; status: number; message: string }
-> {
+): Promise<{ ok: true; data: PreviewWsData } | PreviewWsRefusal> {
   const match = matchPreviewWsPath(url.pathname);
   if (!match) return { ok: false, status: 404, message: 'not a preview route' };
 
@@ -207,16 +253,34 @@ export async function preparePreviewWsUpgrade(
   // caller; this names the sandbox, so the owner sees who opened it.
   bindPreviewResource(sandboxId, port);
 
+  const inUrl = webSocketUrlCredentialParams(url.searchParams);
+  if (inUrl.length > 0) return credentialInUrlRefusal(inUrl);
+
+  const offered = parseKortixWebSocketProtocols(headers?.get('sec-websocket-protocol'));
+  const daemonTicket = offered.daemonTicket ?? (headers?.get(KORTIX_DAEMON_TICKET_HEADER)?.trim() || null);
+  // Selected only when offered: a native client that offers nothing gets no protocol back.
+  const protocol = offered.offered ? KORTIX_WS_PROTOCOL : undefined;
+
   // A computer's machine credential (`computer-link-socket.ts`): the daemon's
   // link path on 8000 only, refused as an invalid token anywhere else.
   const computer = computerCredentialOf(headers);
   if (computer) {
-    return prepareComputerLinkUpgrade({ sandboxId, port, remainingPath, search: url.search, credential: computer });
+    const prepared = await prepareComputerLinkUpgrade({
+      sandboxId,
+      port,
+      remainingPath,
+      search: url.search,
+      credential: computer,
+      daemonTicket,
+    });
+    return prepared.ok && protocol ? { ok: true, data: { ...prepared.data, protocol } } : prepared;
   }
 
-  const ticket = url.searchParams.get(WS_TICKET_PARAM);
-  if (ticket !== null) {
-    const session = redeemWsTicket(ticket, sandboxId, port);
+  if (offered.wsTicket !== null) {
+    // A browser that sends a ticket and does not offer the protocol the API
+    // selects would fail its own handshake; say why instead.
+    if (!protocol) return { ok: false, status: 400, message: `offer the ${KORTIX_WS_PROTOCOL} subprotocol with the ticket` };
+    const session = redeemWsTicket(offered.wsTicket, sandboxId, port);
     if (!session) return { ok: false, status: 401, message: 'unauthorized' };
     bindAuditPrincipal(
       previewActorFields({
@@ -236,15 +300,12 @@ export async function preparePreviewWsUpgrade(
       callerSessionId: session.callerSessionId,
       sandboxAuthored: session.sandboxAuthored,
       adminMfaVerified: session.adminMfaVerified === true,
+      daemonTicket,
+      protocol,
     });
   }
 
-  /** @deprecated `?token=`: see the credential order above. */
-  const legacyQueryToken = url.searchParams.get('token');
-  const principal = await authenticatePreviewPrincipalDetailed(
-    bearerToken(headers?.get('Authorization')) ?? legacyQueryToken,
-    sandboxId,
-  );
+  const principal = await authenticatePreviewPrincipalDetailed(bearerToken(headers?.get('Authorization')), sandboxId);
   if (!principal) return { ok: false, status: 401, message: 'unauthorized' };
 
   return resolveUpgradeForPrincipal({
@@ -256,14 +317,17 @@ export async function preparePreviewWsUpgrade(
     callerSessionId: principal.sessionId,
     sandboxAuthored: principal.sandboxAuthored,
     adminMfaVerified: principal.adminMfaVerified,
+    daemonTicket,
+    protocol,
   });
 }
 
 /**
  * Upgrade a WebSocket that arrived on a preview ORIGIN.
  *
- * The path form authenticates with `?ws_ticket=` because a browser has nowhere
- * else to put a credential. An app on its own origin does not have that option at all: it
+ * The path form authenticates with a ticket in `Sec-WebSocket-Protocol`
+ * because a browser has nowhere else to put a credential. An app on its own
+ * origin does not have that option at all: it
  * writes `new WebSocket('/hmr')`, and neither a header nor a query parameter is
  * reachable from that call — which is exactly why the origin proxy issues a
  * cookie. WebSocket handshakes are ordinary HTTP requests and carry it.
@@ -274,10 +338,7 @@ export async function preparePreviewWsUpgrade(
 export async function preparePreviewHostWsUpgrade(
   req: Request,
   url: URL,
-): Promise<
-  | { ok: true; data: PreviewWsData }
-  | { ok: false; status: number; message: string }
-> {
+): Promise<{ ok: true; data: PreviewWsData } | PreviewWsRefusal> {
   const resolved = resolvePreviewRequest(req, url);
   if (!resolved) return { ok: false, status: 404, message: 'not a preview host' };
   if (!resolved.verified) return { ok: false, status: 403, message: 'unsigned preview host' };
@@ -331,10 +392,11 @@ async function resolveUpgradeForPrincipal(input: {
   sandboxAuthored: boolean;
   /** A browser session at aal2 (the ticket's or cookie's claim): the admin override. */
   adminMfaVerified: boolean;
-}): Promise<
-  | { ok: true; data: PreviewWsData }
-  | { ok: false; status: number; message: string }
-> {
+  /** The daemon's own ticket (Chrome bridge): passed to the daemon port in `X-Kortix-Daemon-Ticket`. */
+  daemonTicket?: string | null;
+  /** The subprotocol to select in the 101 answer. */
+  protocol?: string;
+}): Promise<{ ok: true; data: PreviewWsData } | PreviewWsRefusal> {
   const { sandboxId, port, remainingPath, userId, callerSessionId } = input;
 
   // The daemon's link socket belongs to a person's computer alone.
@@ -346,18 +408,14 @@ async function resolveUpgradeForPrincipal(input: {
   // the port the client addressed.
   const upstreamPort = port;
 
-  // Strip our own auth credentials before forwarding — the daemon
-  // authenticates the upstream leg through the provider ingress headers, not
-  // our query params.
+  // The daemon authenticates the upstream leg through the provider ingress
+  // headers. A credential never reaches this point in the query (refused
+  // above); the names are dropped anyway, so none can ever be forwarded.
   const upstreamQuery = new URLSearchParams(input.search);
   // `wake=1` is OUR resume signal (see shouldWakeStoppedSandboxForWsAttach) and
   // means nothing to the daemon — strip it with the credentials.
   const wakeRequested = upstreamQuery.get('wake') === '1';
-  upstreamQuery.delete('token');
-  upstreamQuery.delete(WS_TICKET_PARAM);
-  upstreamQuery.delete('preview_ticket');
-  upstreamQuery.delete('public_share');
-  upstreamQuery.delete('wake');
+  for (const own of [...WS_URL_CREDENTIAL_PARAMS, 'public_share', 'wake']) upstreamQuery.delete(own);
   const queryString = upstreamQuery.toString() ? `?${upstreamQuery.toString()}` : '';
 
   try {
@@ -378,10 +436,16 @@ async function resolveUpgradeForPrincipal(input: {
     if (!upstream.ok) {
       return { ok: false, status: upstream.status, message: upstream.message };
     }
+    // The daemon reads its own ticket from a header, never from the URL. Only
+    // the daemon port gets it: an app on another port never sees it.
+    const upstreamHeaders = input.daemonTicket && upstreamPort === DAEMON_PORT
+      ? { ...upstream.headers, [KORTIX_DAEMON_TICKET_HEADER]: input.daemonTicket }
+      : upstream.headers;
     return {
       ok: true,
       data: {
-        type: 'preview-ws', url: upstream.url, headers: upstream.headers,
+        type: 'preview-ws', url: upstream.url, headers: upstreamHeaders,
+        ...(input.protocol ? { protocol: input.protocol } : {}),
         ingress: { sandboxId, port: upstreamPort },
         accessCheck: upstream.accessCheck,
         onTerminalInput: upstream.onTerminalInput,

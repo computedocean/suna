@@ -164,8 +164,8 @@ gates the control. pi lists `session.subagents`, `session.compact`,
 ### 9. Terminal (PTY)  ✅
 Kortix-native (`core/runtime/pty.ts`), independent of the agent runtime — daemon
 `/kortix/pty` (`list/create/update/remove`) + `WS /kortix/pty/:id/connect?token=`
-→ `getKortixPtyWebSocketUrl`. Hooks: `useRuntimePtyList`, `useCreatePty`,
-`useRemovePty`, `useUpdatePty`, `getPtyWebSocketUrl`.
+→ `getKortixPtyWebSocket` (URL + ticket subprotocols; `getKortixPtyWebSocketUrl` is deprecated and rejects). Hooks: `useRuntimePtyList`, `useCreatePty`,
+`useRemovePty`, `useUpdatePty`, `getPtyWebSocket`.
 
 ### 10. Workspace files (the sandbox's `/workspace` directory)  ✅ (client) · 🟡 (hooks)
 Daemon-direct, full 12-op client in the SDK root (`core/files/client.ts`; the session handle binds it as `s.files.*`):

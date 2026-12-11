@@ -1,6 +1,6 @@
 'use client';
 
-import { authorizeSandboxWebSocketUrl, getSandboxUrlForExternalId, probePreviewPort } from '@kortix/sdk';
+import { authorizeSandboxWebSocket, getSandboxUrlForExternalId, probePreviewPort } from '@kortix/sdk';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { CallAudio } from './call-audio';
@@ -146,12 +146,13 @@ export function useVoiceCall(sessionId: string, sandboxId: string) {
     };
 
     const dial = async (again: boolean) => {
-      // A fresh single-use ticket per dial: a ticket opens one socket. A failed
-      // mint dials bare; the API refuses it and the close below counts the drop.
+      // A fresh single-use ticket per dial, offered as a subprotocol: a ticket
+      // opens one socket. A failed mint dials bare; the API refuses it and the
+      // close below counts the drop.
       const bare = voiceCallSocketUrl(portUrl, { session: sessionId, redial: again, securePage: location.protocol === 'https:' });
-      const socketUrl = await authorizeSandboxWebSocketUrl(bare).catch(() => bare);
+      const target = await authorizeSandboxWebSocket(bare).catch(() => ({ url: bare, protocols: [] as string[] }));
       if (disposed) return;
-      const opened = new WebSocket(socketUrl);
+      const opened = new WebSocket(target.url, target.protocols);
       opened.binaryType = 'arraybuffer';
       socket = opened;
       opened.onmessage = onMessage;

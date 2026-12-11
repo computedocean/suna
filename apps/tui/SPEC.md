@@ -105,7 +105,7 @@ apps/tui/
     features/
       sidebar/               account switcher, project switcher, session list (grouped by day, children indented)
       session/               transcript, turn, part renderers, composer, pickers, prompts (question/permission), error banner
-      terminal/              PTY panel over `getKortixPtyWebSocketUrl` + EmbeddedTerminal
+      terminal/              PTY panel over `getKortixPtyWebSocket` + EmbeddedTerminal
       login/                 host picker + PAT paste + validate + save
       files/                 sandbox file browser (session files)
       review/                change requests + diff viewer
@@ -291,7 +291,7 @@ Composer:
 ### 5.4 Terminal panel (`features/terminal`)
 
 - `Alt+T` toggles. Creates or reuses a PTY via the SDK PTY functions
-  (`useCreatePty`/`useRuntimePtyList`, `getPtyWebSocketUrl`).
+  (`useCreatePty`/`useRuntimePtyList`, `getPtyWebSocket`).
 - Bytes flow into `<embedded-terminal>` (OpenTUI's VT parser renderable) and
   keystrokes flow back over the WebSocket. Resize sends the PTY size.
 - Header: "Connect from your machine" hint with the exact `kortix sessions
@@ -369,7 +369,7 @@ The full list is generated: `pnpm --filter @kortix/tui keymap` (README
 | sessions list | `useProjectSessions` |
 | session | `useSession` |
 | models/agents | fields of `useSession`; `useSessionModelSelection`, `useProjectModels` |
-| PTY | `useRuntimePtyList`, `useCreatePty`, `getPtyWebSocketUrl` |
+| PTY | `useRuntimePtyList`, `useCreatePty`, `getPtyWebSocket` |
 | files | `kortix.session(pid,sid).files` |
 | review | `useChangeRequests` |
 | apps | `useProjectApps` |

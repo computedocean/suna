@@ -1679,17 +1679,11 @@ export class PlatinumProvider implements SandboxProvider {
       // reload the live half may be the standby, and matching only 4096 would
       // send it upstream unrewritten (see shared/opencode-ports).
       effectivePort: isOpencodePort(request.port) || ptyWebsocket ? AGENT_PORT : request.port,
-      // Platinum's edge drops custom headers on a WebSocket upgrade, so every
-      // daemon socket (PTY, the Kortix in Chrome bridge) carries the signed user
-      // context in the query instead.
-      websocket: ptyWebsocket
-        ? {
-            userContextQueryParam: '__kortix_user_context',
-            queryDefaults: { cursor: '0' },
-          }
-        : request.transport === 'websocket' && request.port === AGENT_PORT
-          ? { userContextQueryParam: '__kortix_user_context' }
-          : undefined,
+      // Every daemon socket (PTY, the Kortix in Chrome bridge, the computer
+      // link) carries the signed user context in its header: Platinum's edge
+      // forwards client headers on a WebSocket upgrade (platinum #3509). It is
+      // never a query parameter (CASA ADA 2.1.1).
+      ...(ptyWebsocket ? { websocket: { queryDefaults: { cursor: '0' } } } : {}),
     };
   }
 

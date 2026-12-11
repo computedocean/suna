@@ -25,7 +25,7 @@ const confirmed = Boolean(
 );
 const withDb = confirmed ? describe : describe.skip;
 
-const info = { brand: 'Chrome', os: 'macOS', profileLabel: 'Work', extensionVersion: '1.0.0' };
+const info = { brand: 'Chrome', os: 'macOS', profileLabel: 'Work', extensionVersion: '1.0.2' };
 const ticket = 'dGlja2V0LWZvci10ZXN0cw';
 
 async function connect(userId: string) {
@@ -87,6 +87,18 @@ withDb('browser service', () => {
     await releaseChrome({ sessionId: 's-always', attachmentId: result.attachmentId });
     expect((await getAttachment(result.attachmentId))?.status).toBe('ended');
     expect((await listChromeConnectionDtos(owner))[0].activeSessions).toEqual([]);
+  });
+
+  // CASA ADA 2.1.1: an extension before 1.0.2 dials its bridge with a
+  // credential in the URL, which the API refuses. The attach says "update"
+  // before any attachment row exists, and the settings list says the same.
+  test('an extension older than the minimum: attach → chrome_update_required, the list says updateRequired', async () => {
+    const owner = crypto.randomUUID();
+    await upsertConnection({ userId: owner, accountId: crypto.randomUUID(), chromeId: null, info: { ...info, extensionVersion: '1.0.1' }, relayOwnerId: 'test' });
+    expect(await errorCode(attach(owner, 's-old'))).toBe('chrome_update_required');
+    const found = (await db.execute(sql`select 1 from kortix.chrome_attachments where session_id = 's-old'`)) as unknown as unknown[];
+    expect(found).toHaveLength(0);
+    expect((await listChromeConnectionDtos(owner))[0].updateRequired).toBe(true);
   });
 
   test('release from another session is ignored', async () => {
@@ -190,7 +202,9 @@ withDb('browser service', () => {
     registerSocket(b.chromeId, ws);
     const result = await attach(owner, 's-revoke');
     expect(JSON.parse(sent[0])).toMatchObject({ type: 'attach', attachmentId: result.attachmentId, consent: false });
-    expect(JSON.parse(sent[0]).bridgePath).toContain('/8000/kortix/chrome/bridge?ticket=');
+    // CASA ADA 2.1.1: the daemon's ticket travels beside the path, never in it.
+    expect(JSON.parse(sent[0]).bridgePath).toMatch(/\/8000\/kortix\/chrome\/bridge$/);
+    expect(JSON.parse(sent[0]).ticket).toBe(ticket);
     expect(await deleteChromeConnection(owner, b.chromeId)).toBe(true);
     unregisterSocket(b.chromeId, ws);
     expect(closed).not.toBeNull();

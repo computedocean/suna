@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { redactSentryRequestSecrets, redactUrlSecrets } from './redact-url-secrets';
+import { redactSentryRequestHeaders, redactSentryRequestSecrets, redactUrlSecrets } from './redact-url-secrets';
 
 const TICKET = 'Zm9vYmFyYmF6cXV4c2VjcmV0dGlja2V0dmFsdWU';
 const LIVE = `/v1/projects/p/artifacts/a/live?ticket=${TICKET}`;
@@ -75,5 +75,43 @@ describe('URL secret redaction', () => {
     for (const query_string of [{ ticket: TICKET }, [['ticket', TICKET]]]) {
       expect(JSON.stringify(redactSentryRequestSecrets({ request: { url: LIVE, query_string } }))).not.toContain(TICKET);
     }
+  });
+});
+
+describe('Sentry request header redaction', () => {
+  // CASA ADA 2.1.1: a WebSocket's credentials ride headers. The headers are
+  // the credential now, so an error report must not carry them either.
+  test('every credential header is filtered, in any case; other headers stay', () => {
+    const event = {
+      request: {
+        headers: {
+          Authorization: 'Bearer kortix_pat_x',
+          cookie: 'a=b',
+          'Sec-WebSocket-Protocol': `kortix.v1, kortix.ws-ticket.${TICKET}`,
+          'x-kortix-daemon-ticket': TICKET,
+          'X-Kortix-User-Context': 'signed',
+          'x-kortix-token': 't',
+          'X-API-Key': 'k',
+          'user-agent': 'kortix-cli/0.18.7',
+        },
+      },
+    };
+    const out = redactSentryRequestHeaders(event);
+    expect(out.request.headers).toEqual({
+      Authorization: '[Filtered]',
+      cookie: '[Filtered]',
+      'Sec-WebSocket-Protocol': '[Filtered]',
+      'x-kortix-daemon-ticket': '[Filtered]',
+      'X-Kortix-User-Context': '[Filtered]',
+      'x-kortix-token': '[Filtered]',
+      'X-API-Key': '[Filtered]',
+      'user-agent': 'kortix-cli/0.18.7',
+    });
+    expect(JSON.stringify(out)).not.toContain(TICKET);
+  });
+
+  test('an event without request headers passes unchanged', () => {
+    expect(redactSentryRequestHeaders({ message: 'x' })).toEqual({ message: 'x' });
+    expect(redactSentryRequestHeaders(null)).toBeNull();
   });
 });

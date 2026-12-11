@@ -11,7 +11,7 @@ describe('voiceCallSocketUrl', () => {
     expect(url.host).toBe('api.example.test');
     expect(url.pathname).toBe('/v1/p/sbx-fixture/6902/stream');
     expect(url.searchParams.get('session')).toBe('ses-fixture');
-    // The dial adds a single-use ticket (`authorizeSandboxWebSocketUrl`), never the session token.
+    // The dial offers a single-use ticket as a subprotocol (`authorizeSandboxWebSocket`); the URL carries no credential.
     expect(url.searchParams.has('token')).toBe(false);
     expect(url.searchParams.has('greet')).toBe(false);
   });

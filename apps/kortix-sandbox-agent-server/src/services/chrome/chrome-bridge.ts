@@ -11,6 +11,7 @@
  */
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import type { Server, ServerWebSocket } from 'bun'
+import { KORTIX_DAEMON_TICKET_HEADER } from '@kortix/api-contract/websocket-auth'
 import { KORTIX_USER_CONTEXT_HEADER, verifyKortixUserContext } from '@/lib/kortix-api/kortix-user-context'
 import { sandboxRelayContext } from '@/lib/kortix-api/relay-context'
 import { logger } from '@/lib/log/logger'
@@ -47,8 +48,6 @@ export const NO_CHROME_REASON = 'No browser attached. Run: kortix chrome use'
 const DIAL_TIMEOUT_MS = 30_000
 const PING_MS = 20_000
 const STALE_MS = 60_000
-
-const USER_CONTEXT_QUERY_PARAM = '__kortix_user_context'
 
 export interface BridgeWsData {
   chromeBridge: true
@@ -297,15 +296,17 @@ export function createChromeBridge(opts: BridgeOptions = {}) {
     return { attached: bridge !== null, chrome, clients: clients.size, cdpPort: cdpServer?.port ?? CDP_PORT }
   }
 
-  /** Validate a bridge dial: signed user context plus the current ticket. */
+  /**
+   * Validate a bridge dial: signed user context plus the current ticket, both
+   * in headers, never the URL (CASA ADA 2.1.1). The API moves the extension's
+   * `kortix.daemon-ticket.<ticket>` subprotocol into the ticket header.
+   */
   function prepareUpgrade(req: Request, sandboxToken: string | undefined): { ok: true } | { ok: false; response: Response } {
     const deny = (status: number, body: Json) => ({ ok: false as const, response: Response.json(body, { status }) })
     if (!sandboxToken) return deny(503, { error: 'daemon not configured', detail: 'KORTIX_TOKEN unset' })
-    const url = new URL(req.url)
-    const header = req.headers.get(KORTIX_USER_CONTEXT_HEADER) ?? url.searchParams.get(USER_CONTEXT_QUERY_PARAM)
-    const auth = verifyKortixUserContext(header, sandboxToken)
+    const auth = verifyKortixUserContext(req.headers.get(KORTIX_USER_CONTEXT_HEADER), sandboxToken)
     if (!auth.ok) return deny(401, { error: 'unauthorized', reason: auth.reason })
-    const presented = url.searchParams.get('ticket')
+    const presented = req.headers.get(KORTIX_DAEMON_TICKET_HEADER)
     if (!ticket || !presented || !safeEqual(presented, ticket)) {
       return deny(403, { error: 'invalid or expired browser ticket', code: 'chrome_bad_ticket' })
     }

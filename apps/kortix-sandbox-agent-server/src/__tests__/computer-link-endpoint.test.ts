@@ -10,6 +10,7 @@ import {
   COMPUTER_LINK_MAX_FRAME,
   COMPUTER_LINK_PATH,
   COMPUTER_LINK_TICKET,
+  COMPUTER_LINK_TICKET_HEADER,
   COMPUTER_STATUS_PATH,
   COMPUTER_STREAM_WINDOW,
   ComputerFrameKind,
@@ -85,8 +86,8 @@ class FakeComputer {
   echoStreams = false
 
   constructor(port: number, ticket: string, ctx: string | null = userContext()) {
-    this.ws = new WebSocket(`ws://127.0.0.1:${port}${COMPUTER_LINK_PATH}?ticket=${encodeURIComponent(ticket)}`, {
-      headers: ctx ? { [KORTIX_USER_CONTEXT_HEADER]: ctx } : {},
+    this.ws = new WebSocket(`ws://127.0.0.1:${port}${COMPUTER_LINK_PATH}`, {
+      headers: { [COMPUTER_LINK_TICKET_HEADER]: ticket, ...(ctx ? { [KORTIX_USER_CONTEXT_HEADER]: ctx } : {}) },
     } as unknown as string[])
     this.ws.binaryType = 'arraybuffer'
     this.opened = new Promise((resolve, reject) => {
@@ -293,8 +294,8 @@ describe('the link endpoint', () => {
   test('a dial needs the signed user context and the current ticket', async () => {
     startDaemon()
     // No ticket was minted yet: every ticket is wrong.
-    const before = await fetch(`http://127.0.0.1:${daemon.port}${COMPUTER_LINK_PATH}?ticket=${'a'.repeat(43)}`, {
-      headers: { upgrade: 'websocket', connection: 'Upgrade', [KORTIX_USER_CONTEXT_HEADER]: userContext() },
+    const before = await fetch(`http://127.0.0.1:${daemon.port}${COMPUTER_LINK_PATH}`, {
+      headers: { upgrade: 'websocket', connection: 'Upgrade', [KORTIX_USER_CONTEXT_HEADER]: userContext(), [COMPUTER_LINK_TICKET_HEADER]: 'a'.repeat(43) },
     })
     expect(before.status).toBe(403)
 
@@ -305,14 +306,24 @@ describe('the link endpoint', () => {
     expect(posts[0]!.authorization).toBe(`Bearer ${TEST_SANDBOX_TOKEN}`)
     expect(posts[0]!.userAgent).toBeTruthy()
 
-    const upgrade = (query: string, ctx: string | null) =>
+    const upgrade = (presented: string | null, ctx: string | null, query = '') =>
       fetch(`http://127.0.0.1:${daemon.port}${COMPUTER_LINK_PATH}${query}`, {
-        headers: { upgrade: 'websocket', connection: 'Upgrade', 'sec-websocket-version': '13', 'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==', ...(ctx ? { [KORTIX_USER_CONTEXT_HEADER]: ctx } : {}) },
+        headers: {
+          upgrade: 'websocket',
+          connection: 'Upgrade',
+          'sec-websocket-version': '13',
+          'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==',
+          ...(presented ? { [COMPUTER_LINK_TICKET_HEADER]: presented } : {}),
+          ...(ctx ? { [KORTIX_USER_CONTEXT_HEADER]: ctx } : {}),
+        },
       })
-    expect((await upgrade(`?ticket=${ticket}`, null)).status).toBe(401)
-    expect((await upgrade(`?ticket=${ticket}`, signTestUserContext({ userId: 'u', sandboxId: 's', sandboxRole: 'owner' }, 'another-token'))).status).toBe(401)
-    expect((await upgrade(`?ticket=${'b'.repeat(43)}`, userContext())).status).toBe(403)
-    expect((await upgrade('', userContext())).status).toBe(403)
+    expect((await upgrade(ticket, null)).status).toBe(401)
+    expect((await upgrade(ticket, signTestUserContext({ userId: 'u', sandboxId: 's', sandboxRole: 'owner' }, 'another-token'))).status).toBe(401)
+    expect((await upgrade('b'.repeat(43), userContext())).status).toBe(403)
+    expect((await upgrade(null, userContext())).status).toBe(403)
+    // CASA ADA 2.1.1: a ticket or a user context in the URL is never read.
+    expect((await upgrade(null, userContext(), `?ticket=${ticket}`)).status).toBe(403)
+    expect((await upgrade(ticket, null, `?__kortix_user_context=${encodeURIComponent(userContext())}`)).status).toBe(401)
 
     const computer = new FakeComputer(daemon.port, ticket)
     await computer.opened
@@ -325,8 +336,8 @@ describe('the link endpoint', () => {
   test('the newest ticket and the one before it are accepted, an older one is not', async () => {
     startDaemon()
     const status = (ticket: string) =>
-      fetch(`http://127.0.0.1:${daemon.port}${COMPUTER_LINK_PATH}?ticket=${ticket}`, {
-        headers: { upgrade: 'websocket', connection: 'Upgrade', 'sec-websocket-version': '13', 'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==', [KORTIX_USER_CONTEXT_HEADER]: userContext() },
+      fetch(`http://127.0.0.1:${daemon.port}${COMPUTER_LINK_PATH}`, {
+        headers: { upgrade: 'websocket', connection: 'Upgrade', 'sec-websocket-version': '13', 'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==', [KORTIX_USER_CONTEXT_HEADER]: userContext(), [COMPUTER_LINK_TICKET_HEADER]: ticket },
       }).then((res) => res.status)
     // Each link that closes leaves the next need to ask again, with a fresh ticket.
     for (let i = 0; i < 3; i++) {

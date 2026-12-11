@@ -3,7 +3,7 @@
 import { Shim, type ShimHost, type TabInfo } from './shim';
 import { acquire, release } from './pool';
 import { getToken } from './auth';
-import { authorizedBridgeUrl } from './bridge-url';
+import { authorizedBridge, type BridgeDial } from './bridge-url';
 import { getStored } from './state';
 import type { AttachmentRecord, ChromeConnection, TabScope } from './types';
 
@@ -62,15 +62,15 @@ export class Attachment {
     const token = await getToken();
     const { apiUrl } = await getStored();
     if (!token || !apiUrl) return this.end('error');
-    // A fresh single-use ticket per dial, never the token in the URL.
-    let url: string;
+    // A fresh single-use ticket per dial, in a subprotocol; no credential in the URL.
+    let dial: BridgeDial;
     try {
-      url = await authorizedBridgeUrl(apiUrl, this.rec.bridgePath, token);
+      dial = await authorizedBridge(apiUrl, this.rec.bridgePath, this.rec.ticket, token);
     } catch {
       return this.redial();
     }
     if (this.ended) return;
-    const ws = new WebSocket(url);
+    const ws = new WebSocket(dial.url, dial.protocols);
     this.ws = ws;
     ws.onopen = () => {
       this.retries = 0;

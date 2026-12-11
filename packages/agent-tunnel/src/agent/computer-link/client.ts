@@ -1,15 +1,18 @@
 /**
  * The computer's end of one session's computer link.
  *
- * Dials `<runtimeUrl as ws(s)>/kortix/link?ticket=<ticket>` with this
- * machine's credential, sends the hello, then answers the sandbox's requests
- * until the link is no longer wanted. The wire is `src/shared/computer-link.ts`.
+ * Dials `<runtimeUrl as ws(s)>/kortix/link` with this machine's credential in
+ * `Authorization` and the link ticket in `COMPUTER_LINK_TICKET_HEADER`, sends
+ * the hello, then answers the sandbox's requests until the link is no longer
+ * wanted. No credential goes in the URL (CASA ADA 2.1.1). The wire is
+ * `src/shared/computer-link.ts`.
  *
  * | Event | What the link does |
  * | --- | --- |
  * | the link drops, or a dial fails | redials after 300 ms × attempt, at most 5 s |
  * | HTTP 503 at the upgrade (the sandbox is stopped) | backs off 1 s, doubling, to 30 s; stops after 5 min |
  * | HTTP 401, 403 or 404 at the upgrade | stops: the session or ticket is gone |
+ * | HTTP 426 at the upgrade | stops: the server refuses this build, update it |
  * | close 4409 (a newer link of the session) | stops |
  * | close 4400 (the daemon refused the hello) | stops |
  * | no request for `COMPUTER_LINK_IDLE_MS` | closes with 1000 `idle` and stops |
@@ -30,6 +33,7 @@ import {
   COMPUTER_LINK_MAX_IO,
   COMPUTER_LINK_PATH,
   COMPUTER_LINK_PING_MS,
+  COMPUTER_LINK_TICKET_HEADER,
   COMPUTER_LINK_VERSION,
   ComputerFrameKind,
   decodeComputerFrame,
@@ -71,12 +75,12 @@ export function stoppedSandboxDelay(attempt: number): number {
   return Math.min(STOPPED_FIRST_MS * 2 ** Math.min(Math.max(0, attempt - 1), 20), STOPPED_CAP_MS);
 }
 
-export function linkDialUrl(runtimeUrl: string, ticket: string): string {
+/** The link's socket URL. It carries no credential: the ticket goes in `COMPUTER_LINK_TICKET_HEADER`. */
+export function linkDialUrl(runtimeUrl: string): string {
   const url = new URL(runtimeUrl);
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
   url.pathname = `${url.pathname.replace(/\/+$/, '')}${COMPUTER_LINK_PATH}`;
   url.search = '';
-  url.searchParams.set('ticket', ticket);
   url.hash = '';
   return url.toString();
 }
@@ -307,6 +311,7 @@ export class ComputerLinkClient {
   private headers(): Record<string, string> {
     return {
       Authorization: `Bearer ${this.options.token}`,
+      [COMPUTER_LINK_TICKET_HEADER]: this.target.ticket,
       'X-Tunnel-Id': this.options.tunnelId,
       'User-Agent': this.options.userAgent,
     };
@@ -341,7 +346,7 @@ export class ComputerLinkClient {
       return;
     }
     this.setState('connecting');
-    const url = linkDialUrl(this.target.runtimeUrl, this.target.ticket);
+    const url = linkDialUrl(this.target.runtimeUrl);
     const generation = ++this.generation;
     let socket: LinkSocketLike;
     try {
@@ -416,6 +421,10 @@ export class ComputerLinkClient {
     if (this.stopped || generation !== this.generation) return;
     if (status === 401 || status === 403 || status === 404) {
       this.stop(`the session or its ticket is gone (HTTP ${status})`);
+      return;
+    }
+    if (status === 426) {
+      this.stop('this Kortix build is too old for the server: update it (HTTP 426)');
       return;
     }
     if (status === 503) {

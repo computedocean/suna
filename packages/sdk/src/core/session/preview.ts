@@ -97,13 +97,12 @@ export function isSubdomainPreviewUrl(candidateUrl: string): boolean {
   }
 }
 
-/** Append a one-shot `?token` to a (subdomain) preview URL. */
-export function appendPreviewToken(previewUrl: string, token: string): string {
-  try {
-    const u = new URL(previewUrl);
-    u.searchParams.set('token', token);
-    return u.toString();
-  } catch {
-    return previewUrl;
-  }
+/**
+ * @deprecated Use `authorizePreviewUrl(previewUrl)`, which trades the token for
+ * a one-time `?preview_ticket`. A token never goes in a URL (CASA ADA 2.1.1):
+ * the preview origin ignores `?token=`, so this returns `previewUrl` as it is.
+ * Kept permanently.
+ */
+export function appendPreviewToken(previewUrl: string, _token: string): string {
+  return previewUrl;
 }

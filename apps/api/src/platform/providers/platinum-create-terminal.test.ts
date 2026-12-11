@@ -103,20 +103,16 @@ test('routeIngress() sends Kortix-native PTY websockets through the authenticate
     path: '/kortix/pty/kpty_test/connect',
   })).toEqual({
     effectivePort: 8000,
-    websocket: {
-      userContextQueryParam: '__kortix_user_context',
-      queryDefaults: { cursor: '0' },
-    },
+    websocket: { queryDefaults: { cursor: '0' } },
   });
 });
 
-test('routeIngress() carries the signed user context on every daemon websocket, not only PTY', async () => {
+test('routeIngress() never puts the signed user context in a daemon websocket URL', async () => {
   const p = await makeProvider();
-  // The Kortix in Chrome bridge: the edge drops headers on an upgrade, so kortixd
-  // only sees the user context in the query.
+  // CASA ADA 2.1.1: the edge forwards headers on an upgrade, so the context
+  // rides X-Kortix-User-Context only.
   expect(p.routeIngress({ port: 8000, transport: 'websocket', path: '/kortix/chrome/bridge' })).toEqual({
     effectivePort: 8000,
-    websocket: { userContextQueryParam: '__kortix_user_context' },
   });
   // HTTP to the daemon and websockets to an app port stay as they were.
   expect(p.routeIngress({ port: 8000, transport: 'http', path: '/kortix/chrome/status' }).websocket).toBeUndefined();

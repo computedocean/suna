@@ -35,6 +35,11 @@ const EVENT_HEARTBEAT_MS = 15_000
  * the connection.
  */
 const EVENT_STREAM_MAX_QUEUED_FRAMES = 1_000
+/**
+ * The query name an API before 2026-12 put the signed user context in. Never
+ * read as a credential (CASA ADA 2.1.1); `chrome.ts` still treats its presence
+ * as a relayed request, so an old relay never reaches the owner's browser.
+ */
 export const KORTIX_USER_CONTEXT_QUERY_PARAM = '__kortix_user_context'
 
 function bearerToken(header: string | undefined): string | null {
@@ -55,8 +60,7 @@ function authorize(cfg: Config, c: Context): AuthOutcome {
     }
   }
   if (bearerToken(c.req.header('Authorization')) === cfg.sandboxToken) return { ok: true }
-  const header = c.req.header(KORTIX_USER_CONTEXT_HEADER) ?? c.req.query(KORTIX_USER_CONTEXT_QUERY_PARAM)
-  const auth = verifyKortixUserContext(header, cfg.sandboxToken)
+  const auth = verifyKortixUserContext(c.req.header(KORTIX_USER_CONTEXT_HEADER), cfg.sandboxToken)
   if (!auth.ok) {
     logger.warn('[kortix-runtime] reject', { reason: auth.reason })
     return {

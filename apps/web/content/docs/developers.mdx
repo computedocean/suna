@@ -3104,7 +3104,7 @@ take a different credential or protocol than a plain bearer call:
 | Surface | Use instead |
 |---|---|
 | The session runtime under `/v1/p/<external_id>/8000/kortix/runtime/*`: prompts, the event stream, files, and the transcript of a running session. The path takes the sandbox's external id at the provider, not the `session_id`. Read it from `sandbox_url` in `kortix sessions info <session_id> --json` (after `/v1/p/`), or from `sandboxId` in the SDK's `ensureReady()`. | The SDK session handle, `kortix.session(projectId, sessionId)`. See [Sessions from code](/docs/developers#sessions-from-code). |
-| A WebSocket to a sandbox port, `wss://<Kortix API>/v1/p/<external_id>/<port>/…`. A browser cannot set `Authorization` on a WebSocket, and a token in a URL reaches logs and history. Send `POST /v1/p/ws-ticket` with your bearer and `{"sandbox_id": "<external_id>", "port": <port>}`, then dial with `?ws_ticket=<ticket>` within 60 seconds. A ticket opens one socket. A client that can set headers sends `Authorization: Bearer` on the upgrade instead. | `authorizeSandboxWebSocketUrl(url)` in the SDK. See [Files and previews](/docs/developers#files-and-previews). |
+| A WebSocket to a sandbox port, `wss://<Kortix API>/v1/p/<external_id>/<port>/…`. A browser cannot set `Authorization` on a WebSocket, and a credential in a URL reaches logs and history. Send `POST /v1/p/ws-ticket` with your bearer and `{"sandbox_id": "<external_id>", "port": <port>}`, then dial within 60 seconds with the subprotocols `kortix.v1` and `kortix.ws-ticket.<ticket>`: `new WebSocket(url, ["kortix.v1", "kortix.ws-ticket." + ticket])`. The API selects `kortix.v1`. A ticket opens one socket. A client that can set headers sends `Authorization: Bearer` on the upgrade instead. An upgrade with a credential in its URL (`token`, `ws_ticket`, `ticket`, `access_token`, `preview_ticket`) gets `426` with `code: "client_update_required"`. | `authorizeSandboxWebSocket(url)` in the SDK. See [Files and previews](/docs/developers#files-and-previews). |
 | SCIM 2.0 under `/scim/v2/accounts/<account_id>`. It takes a `kortix_scim_` token, not a personal key. | [Single sign-on and directory sync](/docs/guide#single-sign-on-and-directory-sync) |
 | Inbound trigger webhooks, `POST /v1/webhooks/workspaces/<workspace_id>/<slug>` (the older `/v1/webhooks/projects/<workspace_id>/<slug>` answers the same, permanently). They authenticate with the trigger secret, not a Kortix token: send an HMAC signature (`X-Kortix-Signature` or `X-Hub-Signature-256`), `X-Kortix-Token`, or `Authorization: Bearer <secret>`. A GitHub repository webhook works as GitHub sends it: point it at the URL with the trigger secret as its secret. | [Webhooks](/docs/guide#triggers) |
 | App events and App runs: `POST …/apps/<app_id>/events`, `POST` and `DELETE …/apps/<app_id>/runs`. They take the App's `KORTIX_APP_TOKEN`, not a Kortix token. | [App events](/docs/guide#triggers) |
@@ -6494,12 +6494,15 @@ const direct = s.sandboxPortUrl(3000); // the authenticated API proxy URL, for a
 const ports = await s.previews(); // the ports the runtime exposes
 ```
 
-A WebSocket to a sandbox port cannot send an `Authorization` header from a browser. Never put the token in its URL. `authorizeSandboxWebSocketUrl(url)` trades the token for a 60-second ticket that opens one socket to that sandbox and port, and returns the URL to dial. Call it once per connection attempt:
+A WebSocket to a sandbox port cannot send an `Authorization` header from a browser. The API refuses a credential in a WebSocket URL with `426`. `authorizeSandboxWebSocket(url)` trades the token for a 60-second ticket that opens one socket to that sandbox and port. It returns the URL and the subprotocols that carry the ticket. Call it once per connection attempt:
 
 ```ts
 const socketUrl = s.sandboxPortUrl(3000).replace(/^http/, 'ws') + '/ws';
-const socket = new WebSocket(await authorizeSandboxWebSocketUrl(socketUrl));
+const { url, protocols } = await authorizeSandboxWebSocket(socketUrl);
+const socket = new WebSocket(url, protocols);
 ```
+
+`authorizeSandboxWebSocketUrl` and `getKortixPtyWebSocketUrl` are deprecated. They reject, because no URL form of the credential opens a socket.
 
 See [Computers](/docs/guide#computers) for ports and previews.
 

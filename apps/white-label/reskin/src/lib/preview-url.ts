@@ -8,8 +8,8 @@ import { authHeaders, getSessionToken } from './session';
  * Wrapper mode's preview URLs for the session browser (`UiProvider
  * resolvePreviewUrl`). Lumen Workspace's origin is not the Kortix backend, and the
  * browser holds only Lumen Workspace's own session, so `POST /api/preview-url` resolves
- * the URL on the server and appends a project-scoped preview token. The Lumen Workspace
- * session token never appears in a frame URL.
+ * the URL on the server and adds a 60-second single-use preview ticket. No token
+ * appears in a frame URL (CASA ADA 2.1.1).
  */
 export const resolveWrapperPreviewUrl: UiPreviewUrlResolver = async ({ projectId, sessionId, port, path, url }) => {
   const target = port > 0 ? { preview: { port, path } } : { targetUrl: url };

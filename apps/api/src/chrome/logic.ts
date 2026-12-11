@@ -6,6 +6,31 @@
 /** A browser is online when its last ping is newer than this. */
 export const ONLINE_WINDOW_MS = 75_000;
 /**
+ * The first Kortix in Chrome that offers its bridge credentials as
+ * subprotocols. An older build puts them in the bridge URL, which the API
+ * refuses with 426 (CASA ADA 2.1.1), so its bridge can never open.
+ */
+export const CHROME_EXTENSION_MIN_VERSION = '1.0.2';
+
+/** A Chrome extension version is `major.minor[.patch[.build]]`; Chrome compares it part by part. */
+function versionParts(version: string): number[] | null {
+  if (!/^\d+(\.\d+){0,3}$/.test(version)) return null;
+  return version.split('.').map(Number);
+}
+
+/** True when this extension version is older than `CHROME_EXTENSION_MIN_VERSION`, or unknown. */
+export function chromeExtensionUpdateRequired(version: string | null): boolean {
+  const have = version ? versionParts(version) : null;
+  const need = versionParts(CHROME_EXTENSION_MIN_VERSION)!;
+  if (!have) return true;
+  for (let i = 0; i < Math.max(have.length, need.length); i++) {
+    const a = have[i] ?? 0;
+    const b = need[i] ?? 0;
+    if (a !== b) return a < b;
+  }
+  return false;
+}
+/**
  * How long an attach waits for the person to answer in Chrome. The protocol
  * says 120 s; Cloudflare cuts a request at 100 s with a 524, so the API answers
  * 408 first, at 90 s.
@@ -49,6 +74,8 @@ export interface ChromeDto {
   accessMode: AccessMode;
   tabScope: TabScope;
   online: boolean;
+  /** The extension is older than `CHROME_EXTENSION_MIN_VERSION`: no agent can use it until it updates. */
+  updateRequired: boolean;
   lastSeenAt: string | null;
   createdAt: string;
   activeSessions: ActiveSession[];
@@ -75,6 +102,7 @@ export function toChromeDto(row: ChromeRow, activeSessions: ActiveSession[] = []
     accessMode: row.accessMode as AccessMode,
     tabScope: row.tabScope as TabScope,
     online: isOnline(row, now),
+    updateRequired: chromeExtensionUpdateRequired(row.extensionVersion),
     lastSeenAt: row.lastSeenAt ? row.lastSeenAt.toISOString() : null,
     createdAt: row.createdAt.toISOString(),
     activeSessions,
@@ -90,6 +118,7 @@ export type ChromeErrorCode =
   | 'chrome_access_off'
   | 'chrome_denied'
   | 'chrome_consent_timeout'
+  | 'chrome_update_required'
   | 'chrome_panel_forbidden'
   | 'chrome_panel_no_email';
 
@@ -117,6 +146,12 @@ const ERRORS: Record<ChromeErrorCode, { status: 403 | 404 | 408 | 409; error: st
   chrome_consent_timeout: {
     status: 408,
     error: 'Nobody answered the prompt in Chrome within 90 seconds. Ask the user to approve it, then retry.',
+  },
+  chrome_update_required: {
+    status: 409,
+    error:
+      'Kortix in Chrome on this browser is too old for this server and must update. Chrome updates it within a few hours. ' +
+      'To update now: open chrome://extensions, turn on Developer mode, and click Update. Ask the user to update it, then retry.',
   },
   chrome_panel_forbidden: {
     status: 403,

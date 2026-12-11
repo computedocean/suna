@@ -418,6 +418,7 @@ describe('session/preview', () => {
 
   it('isSubdomainPreviewUrl + appendPreviewToken', () => {
     expect(isSubdomainPreviewUrl('http://p3000-sbx1.localhost:8008/')).toBe(true);
-    expect(appendPreviewToken('http://p3000-sbx1.localhost:8008/', 'TK')).toContain('token=TK');
+    // CASA ADA 2.1.1: a token never goes in a URL; the preview origin ignores `?token=`.
+    expect(appendPreviewToken('http://p3000-sbx1.localhost:8008/', 'TK')).toBe('http://p3000-sbx1.localhost:8008/');
   });
 });

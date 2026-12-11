@@ -79,7 +79,7 @@ const web = Bun.serve({
 const frames: any[] = [];
 let control: any, bridge: any;
 const issuedWsTickets = new Set<string>();
-const bridgeDials: string[] = [];
+const bridgeDials: Array<{ search: string; protocols: string[] }> = [];
 const clients = new Map<string, any>();
 const panelSessionCalls: string[] = [];
 const chromeRow: Record<string, unknown> = {};
@@ -89,7 +89,7 @@ const api = Bun.serve<{ kind: string }>({
   fetch(req, srv) {
     const u = new URL(req.url);
     if (u.pathname === '/v1/chrome/ws' && srv.upgrade(req, { data: { kind: 'control' } })) return;
-    // The bridge dials with a single-use WebSocket ticket, never the token in its URL (CASA ADA 2.1.1).
+    // The bridge offers a single-use WebSocket ticket and kortixd's ticket as subprotocols; its URL carries no credential (CASA ADA 2.1.1).
     if (u.pathname === '/v1/p/ws-ticket' && req.method === 'POST') {
       if (req.headers.get('authorization') !== 'Bearer test') return Response.json({ error: 'Unauthorized' }, { status: 401 });
       return req.json().then((body: any) => {
@@ -100,10 +100,14 @@ const api = Bun.serve<{ kind: string }>({
       });
     }
     if (u.pathname.endsWith('/kortix/chrome/bridge')) {
-      bridgeDials.push(u.search);
-      const wsTicket = u.searchParams.get('ws_ticket') ?? '';
-      if (u.searchParams.has('token') || !issuedWsTickets.delete(wsTicket) || u.searchParams.get('ticket') !== 'T1') return new Response('no', { status: 401 });
-      if (srv.upgrade(req, { data: { kind: 'bridge' } })) return;
+      const offered = (req.headers.get('sec-websocket-protocol') ?? '').split(',').map((p) => p.trim());
+      bridgeDials.push({ search: u.search, protocols: offered });
+      // As the API does: a credential in the URL is refused with 426.
+      if (['token', 'ws_ticket', 'ticket', 'access_token', 'preview_ticket'].some((n) => u.searchParams.has(n))) return new Response('update', { status: 426 });
+      const wsTicket = offered.find((p) => p.startsWith('kortix.ws-ticket.'))?.slice('kortix.ws-ticket.'.length) ?? '';
+      const daemonTicket = offered.find((p) => p.startsWith('kortix.daemon-ticket.'))?.slice('kortix.daemon-ticket.'.length);
+      if (!offered.includes('kortix.v1') || !issuedWsTickets.delete(wsTicket) || daemonTicket !== 'T1') return new Response('no', { status: 401 });
+      if (srv.upgrade(req, { data: { kind: 'bridge' }, headers: { 'Sec-WebSocket-Protocol': 'kortix.v1' } })) return;
     }
     if (u.pathname === '/v1/chrome/connections/b1' && req.method === 'PATCH') {
       return req.json().then((body) => { Object.assign(chromeRow, body); return Response.json(chromeRow); });
@@ -237,10 +241,15 @@ try {
   check('control: chromeId stored from auth_ok', true);
 
   control.send(JSON.stringify({ type: 'attach', attachmentId: 'a1', sessionId: 's1', sessionTitle: 'Smoke test', projectId: 'p1',
-    projectName: 'Smoke project', bridgePath: '/v1/p/x/8000/kortix/chrome/bridge?ticket=T1', ticket: 'T1', consent: false }));
+    projectName: 'Smoke project', bridgePath: '/v1/p/x/8000/kortix/chrome/bridge', ticket: 'T1', consent: false }));
   await until('attached frame', () => frames.find((f) => f.type === 'attached' && f.attachmentId === 'a1'));
   check('attach: bridge dialed, `attached` sent', !!bridge);
-  check('bridge: dialed with a single-use ws_ticket, never the token', bridgeDials.length > 0 && bridgeDials.every((q) => q.includes('ws_ticket=') && !q.includes('token=')), JSON.stringify(bridgeDials));
+  check(
+    'bridge: tickets in Sec-WebSocket-Protocol, no credential in the URL, never the token',
+    bridgeDials.length > 0 &&
+      bridgeDials.every((d) => d.search === '' && d.protocols[0] === 'kortix.v1' && d.protocols.some((p) => p.startsWith('kortix.ws-ticket.')) && d.protocols.includes('kortix.daemon-ticket.T1') && !d.protocols.some((p) => p.includes('test'))),
+    JSON.stringify(bridgeDials),
+  );
   check('bridge: hello frame sent', frames.some((f) => f.bridge?.hello?.tabScope === 'own'));
 
   const url = `http://127.0.0.1:${web.port}/form.html`;
@@ -350,7 +359,7 @@ try {
 
   // Consent: Allow, then Deny.
   const attachFrame = (id: string) => ({ type: 'attach', attachmentId: id, sessionId: `s-${id}`, sessionTitle: `Consent ${id}`, projectId: 'p1',
-    projectName: 'Smoke project', bridgePath: '/v1/p/x/8000/kortix/chrome/bridge?ticket=T1', ticket: 'T1', consent: true });
+    projectName: 'Smoke project', bridgePath: '/v1/p/x/8000/kortix/chrome/bridge', ticket: 'T1', consent: true });
   const consentPage = async (id: string) => {
     const t = await until(`consent window ${id}`, async () => (await targets()).find((x) => x.url.includes(`consent.html?id=${id}`)));
     const c = await Cdp.open(t.webSocketDebuggerUrl);
@@ -397,7 +406,7 @@ try {
   await sleep(300);
   frames.length = 0;
   control.send(JSON.stringify({ type: 'attach', attachmentId: 'a3', sessionId: 's3', sessionTitle: 'All tabs', projectId: 'p1',
-    projectName: 'Smoke project', bridgePath: '/v1/p/x/8000/kortix/chrome/bridge?ticket=T1', ticket: 'T1', consent: false }));
+    projectName: 'Smoke project', bridgePath: '/v1/p/x/8000/kortix/chrome/bridge', ticket: 'T1', consent: false }));
   await until('attached a3', () => frames.find((f) => f.type === 'attached' && f.attachmentId === 'a3'));
   opened = true;
   r = await ab('tab', 'list');
@@ -435,7 +444,7 @@ try {
     const id = `d${+deniedFirst}`;
     frames.length = 0;
     control.send(JSON.stringify({ type: 'attach', attachmentId: id, sessionId: `s-${id}`, sessionTitle: 'Denied tab', projectId: 'p1',
-      projectName: 'Smoke project', bridgePath: '/v1/p/x/8000/kortix/chrome/bridge?ticket=T1', ticket: 'T1', consent: false }));
+      projectName: 'Smoke project', bridgePath: '/v1/p/x/8000/kortix/chrome/bridge', ticket: 'T1', consent: false }));
     await until(`attached ${id}`, () => frames.find((f) => f.type === 'attached' && f.attachmentId === id));
     opened = true;
     r = await ab('tab', 'list');
@@ -481,7 +490,7 @@ try {
     return Cdp.open(t.webSocketDebuggerUrl);
   };
   control.send(JSON.stringify({ type: 'attach', attachmentId: 'a4', sessionId: 's4', sessionTitle: 'Panel test', projectId: 'p4',
-    projectName: 'Smoke project', bridgePath: '/v1/p/x/8000/kortix/chrome/bridge?ticket=T1', ticket: 'T1', consent: false }));
+    projectName: 'Smoke project', bridgePath: '/v1/p/x/8000/kortix/chrome/bridge', ticket: 'T1', consent: false }));
   await until('attached a4', () => frames.find((f) => f.type === 'attached' && f.attachmentId === 'a4'));
   // The panel's window shows a readable page: the new chat's tab chip.
   await sw!.eval(`chrome.tabs.create({ url: '${webOrigin}/form.html?user=panel', active: true })`);
@@ -515,7 +524,7 @@ try {
   // Act: the page handed the tab to s5 before s5 attached; the attach puts the tab in s5's tabs.
   await until('handed tab stored', async () => (await sw!.eval(`chrome.storage.session.get('handedTabs').then((v) => v.handedTabs?.s5 ?? 0)`)) || undefined);
   control.send(JSON.stringify({ type: 'attach', attachmentId: 'a5', sessionId: 's5', sessionTitle: 'Act test', projectId: 'p5',
-    projectName: 'Smoke project', bridgePath: '/v1/p/x/8000/kortix/chrome/bridge?ticket=T1', ticket: 'T1', consent: false }));
+    projectName: 'Smoke project', bridgePath: '/v1/p/x/8000/kortix/chrome/bridge', ticket: 'T1', consent: false }));
   await until('attached a5', () => frames.find((f) => f.type === 'attached' && f.attachmentId === 'a5'));
   const a5Tabs = await sw!.eval(`chrome.storage.session.get('attachments').then((v) => JSON.stringify(v.attachments.find((a) => a.attachmentId === 'a5')?.tabIds ?? []))`);
   check('panel Act: the handed tab joins the session that attaches', JSON.parse(a5Tabs).includes(tabMsg.tab.id), a5Tabs);
@@ -558,7 +567,7 @@ try {
   // F1: a confirm() the agent opens must not deadlock agent-browser.
   frames.length = 0;
   control.send(JSON.stringify({ type: 'attach', attachmentId: 'a5', sessionId: 's4', sessionTitle: 'Dialogs and tabs', projectId: 'p1',
-    projectName: 'Smoke project', bridgePath: '/v1/p/x/8000/kortix/chrome/bridge?ticket=T1', ticket: 'T1', consent: false }));
+    projectName: 'Smoke project', bridgePath: '/v1/p/x/8000/kortix/chrome/bridge', ticket: 'T1', consent: false }));
   await until('attached a5', () => frames.find((f) => f.type === 'attached' && f.attachmentId === 'a5'));
   opened = true;
   r = await ab('open', `${url}?dialog=1`);

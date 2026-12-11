@@ -160,6 +160,7 @@ export const sdkBoundaryConfig = {
                 'getClient',
                 'createKortixPty',
                 'getKortixPtyWebSocketUrl',
+                'getKortixPtyWebSocket',
                 'removeKortixPty',
               ],
               message: 'Use the session-scoped @kortix/sdk facade or @kortix/sdk/react.',

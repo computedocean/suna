@@ -222,6 +222,35 @@ describe('connect', () => {
     expect(h.last().binaryType).toBe('arraybuffer');
   });
 
+  // CASA ADA 2.1.1: a browser carries the ticket in Sec-WebSocket-Protocol,
+  // so connectUrl may answer a URL plus the subprotocols to offer.
+  test('a connectUrl that answers a target opens the socket with its protocols', async () => {
+    const opened: Array<{ url: string; protocols: string[] | undefined }> = [];
+    setup({
+      connectUrl: async (input) => ({ url: `ws://daemon/connect?${input.query}`, protocols: ['kortix.v1', 'kortix.ws-ticket.T'] }),
+      openSocket: (url, protocols) => {
+        opened.push({ url, protocols });
+        return new FakeSocket(url);
+      },
+    });
+    await flush();
+    expect(opened).toHaveLength(1);
+    expect(opened[0]!.protocols).toEqual(['kortix.v1', 'kortix.ws-ticket.T']);
+    expect(opened[0]!.url.startsWith('ws://daemon/connect?')).toBe(true);
+  });
+
+  test('a connectUrl that answers a string opens the socket with no protocols', async () => {
+    const opened: Array<string[] | undefined> = [];
+    setup({
+      openSocket: (url, protocols) => {
+        opened.push(protocols);
+        return new FakeSocket(url);
+      },
+    });
+    await flush();
+    expect(opened).toEqual([undefined]);
+  });
+
   test('writes nothing and sends nothing before the start message', async () => {
     const h = setup();
     await flush();

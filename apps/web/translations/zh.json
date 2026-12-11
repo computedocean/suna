@@ -23418,6 +23418,7 @@
     "disconnected": "浏览器已断开",
     "disconnectFailed": "无法断开浏览器。请重试。",
     "updateFailed": "无法保存更改。请重试。",
+    "updateRequired": "此浏览器中的 Kortix in Chrome 版本过旧。更新之前，智能体无法使用它。Chrome 会在几小时内自动更新。如需立即更新，请打开 chrome://extensions，开启开发者模式，然后点击“更新”。",
     "loadFailed": "无法加载你的浏览器。",
     "retry": "重试",
     "access": {

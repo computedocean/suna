@@ -2,8 +2,9 @@
  * POST /v1/p/ws-ticket — trade a bearer credential for a WebSocket ticket.
  *
  * The caller (a browser PTY terminal, a voice call, the Chrome bridge) then
- * dials `/v1/p/{sandbox_id}/{port}/…?ws_ticket=<ticket>` instead of putting its
- * session token in the URL (`../ws-ticket.ts`). The access rule is the one the
+ * dials `/v1/p/{sandbox_id}/{port}/…` with `Sec-WebSocket-Protocol:
+ * kortix.v1, kortix.ws-ticket.<ticket>`. Neither its session token nor the
+ * ticket is ever in a URL (`../ws-ticket.ts`). The access rule is the one the
  * upgrade itself applies: the credential must open this sandbox.
  */
 import { createRoute, z } from '@hono/zod-openapi';
@@ -36,8 +37,10 @@ previewWsTicket.openapi(
     tags: ['preview'],
     summary: 'Exchange a bearer credential for a 60-second, single-use WebSocket ticket for one sandbox port',
     description:
-      'A browser cannot set Authorization on a WebSocket. Dial `/v1/p/{sandbox_id}/{port}/…?ws_ticket=<ticket>` ' +
-      'within 60 seconds; the ticket opens one socket to that sandbox and port only.',
+      'A browser cannot set Authorization on a WebSocket. Within 60 seconds, dial `/v1/p/{sandbox_id}/{port}/…` ' +
+      'with `new WebSocket(url, ["kortix.v1", "kortix.ws-ticket." + ticket])`: the ticket travels in the ' +
+      '`Sec-WebSocket-Protocol` header and opens one socket to that sandbox and port only. ' +
+      'An upgrade with a credential in its URL (`ws_ticket`, `token`, `ticket`) is refused with 426 `client_update_required`.',
     ...auth,
     request: {
       body: {

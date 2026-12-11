@@ -1,5 +1,14 @@
-import { describe, expect, test } from 'bun:test';
-import { ptyMutationOverrides } from './use-runtime-pty';
+import { describe, expect, mock, test } from 'bun:test';
+
+mock.module('../core/http/auth', () => ({
+  authenticatedFetch: async () => new Response('[]'),
+  getAuthToken: async () => 'test-token',
+}));
+mock.module('../core/http/api-client', () => ({
+  backendApi: { post: async () => ({ success: true, data: { ticket: 'react-ticket' } }) },
+}));
+
+const { getPtyWebSocket, getPtyWebSocketUrl, ptyMutationOverrides } = await import('./use-runtime-pty');
 import { isPtyQueryEnabled, resolvePtyServerUrl } from './pty-query-state';
 
 describe('PTY runtime independence', () => {
@@ -38,5 +47,22 @@ describe('ptyMutationOverrides', () => {
     const overrides = ptyMutationOverrides({ onError: (e) => seen.push(e) });
     overrides.onError?.('boom');
     expect(seen).toEqual(['boom']);
+  });
+});
+
+// CASA ADA 2.1.1: the React helper dials like the core one: the credential
+// rides Sec-WebSocket-Protocol, never the URL.
+describe('getPtyWebSocket', () => {
+  const SERVER = 'https://api.example.test/v1/p/sbx_1/8000';
+
+  test('answers the attach URL and the ticket subprotocols', async () => {
+    expect(await getPtyWebSocket('kpty_1', SERVER, { wake: true })).toEqual({
+      url: 'wss://api.example.test/v1/p/sbx_1/8000/kortix/pty/kpty_1/connect?wake=1',
+      protocols: ['kortix.v1', 'kortix.ws-ticket.react-ticket'],
+    });
+  });
+
+  test('the deprecated URL form rejects with the replacement', async () => {
+    await expect(getPtyWebSocketUrl('kpty_1', SERVER)).rejects.toThrow('getPtyWebSocket');
   });
 });

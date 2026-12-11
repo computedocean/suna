@@ -16,6 +16,7 @@ import {
   type ComputerHello,
   type ComputerLinkOpen,
   type ComputerRequest,
+  COMPUTER_LINK_TICKET_HEADER,
 } from '../../shared/computer-link';
 import { ComputerAnswers, type ComputerSystem } from './answer';
 import {
@@ -168,16 +169,18 @@ describe('the hello', () => {
     expect(parseComputerHello(windows)).not.toBeNull();
   });
 
-  test('the dial URL is the runtime URL as ws(s) with the link path and the ticket', () => {
-    expect(linkDialUrl('https://api.kortix.com/v1/p/ext-1/8000', TICKET)).toBe(`wss://api.kortix.com/v1/p/ext-1/8000/kortix/link?ticket=${TICKET}`);
-    expect(linkDialUrl('http://127.0.0.1:8008/v1/p/ext-1/8000/', TICKET)).toBe(`ws://127.0.0.1:8008/v1/p/ext-1/8000/kortix/link?ticket=${TICKET}`);
+  // CASA ADA 2.1.1: no credential in the URL. The ticket travels in
+  // COMPUTER_LINK_TICKET_HEADER; the API refuses `?ticket=` with 426.
+  test('the dial URL is the runtime URL as ws(s) with the link path, and carries no ticket', () => {
+    expect(linkDialUrl('https://api.kortix.com/v1/p/ext-1/8000')).toBe('wss://api.kortix.com/v1/p/ext-1/8000/kortix/link');
+    expect(linkDialUrl('http://127.0.0.1:8008/v1/p/ext-1/8000/?ticket=old')).toBe('ws://127.0.0.1:8008/v1/p/ext-1/8000/kortix/link');
   });
 });
 
 // ── The wire, against a real socket ─────────────────────────────────────────
 
 describe('the link against a fake daemon', () => {
-  test('dials with the ticket and the machine headers, then sends the hello first', async () => {
+  test('dials with the ticket and the machine credential in headers, none in the URL, then sends the hello first', async () => {
     const daemon = fakeDaemon();
     servers.push(daemon.server);
     const states: LinkState[] = [];
@@ -185,7 +188,8 @@ describe('the link against a fake daemon', () => {
     await until(() => daemon.conns[0]?.frames.length === 1);
     const conn = daemon.conns[0]!;
     expect(conn.url.pathname).toBe('/v1/p/ext-1/8000/kortix/link');
-    expect([...conn.url.searchParams.entries()]).toEqual([['ticket', TICKET]]);
+    expect(conn.url.search).toBe('');
+    expect(conn.headers[COMPUTER_LINK_TICKET_HEADER.toLowerCase()]).toBe(TICKET);
     expect(conn.headers.authorization).toBe(`Bearer ${TOKEN}`);
     expect(conn.headers['x-tunnel-id']).toBe(TUNNEL);
     expect(conn.headers['user-agent']).toBe('kortix-agent-tunnel/0.0.0-test');
@@ -559,8 +563,13 @@ describe('redial and stop rules', () => {
     const { c, timers, last } = manualClient(502);
     c.start();
     expect(FakeSocket.made).toHaveLength(1);
-    expect(last().url).toBe(`wss://api.example.com/v1/p/ext-1/8000/kortix/link?ticket=${TICKET}`);
-    expect(last().headers).toEqual({ Authorization: `Bearer ${TOKEN}`, 'X-Tunnel-Id': TUNNEL, 'User-Agent': 'kortix-agent-tunnel/0.0.0-test' });
+    expect(last().url).toBe('wss://api.example.com/v1/p/ext-1/8000/kortix/link');
+    expect(last().headers).toEqual({
+      Authorization: `Bearer ${TOKEN}`,
+      [COMPUTER_LINK_TICKET_HEADER]: TICKET,
+      'X-Tunnel-Id': TUNNEL,
+      'User-Agent': 'kortix-agent-tunnel/0.0.0-test',
+    });
     last().open();
     expect(decodeComputerFrame(last().sent[0]!)!.kind).toBe(ComputerFrameKind.HELLO);
     last().drop();
@@ -594,10 +603,22 @@ describe('redial and stop rules', () => {
       await flush();
       timers.advance(60_000);
       expect(FakeSocket.made).toHaveLength(1);
-      expect(probes).toEqual([`https://api.example.com/v1/p/ext-1/8000/kortix/link?ticket=${TICKET}`]);
+      expect(probes).toEqual(['https://api.example.com/v1/p/ext-1/8000/kortix/link']);
       expect(states.at(-1)).toEqual(['stopped', `the session or its ticket is gone (HTTP ${status})`]);
     });
   }
+
+  // 426: the server refuses this build (`client_update_required`). A redial
+  // cannot fix it, so the link stops and says to update.
+  test('HTTP 426 at the upgrade stops the link and says to update', async () => {
+    const { c, timers, states, last } = manualClient(426);
+    c.start();
+    last().fail();
+    await flush();
+    timers.advance(60_000);
+    expect(FakeSocket.made).toHaveLength(1);
+    expect(states.at(-1)).toEqual(['stopped', 'this Kortix build is too old for the server: update it (HTTP 426)']);
+  });
 
   test('a stopped sandbox (503) backs off to 30 s and gives up after 5 min, never asking to wake it', async () => {
     const { c, timers, states, last } = manualClient(503);
@@ -621,7 +642,10 @@ describe('redial and stop rules', () => {
     expect(waits.slice(0, 7)).toEqual([1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000]);
     expect(states.at(-1)).toEqual(['stopped', 'the sandbox is stopped']);
     expect(timers.t - 1_000_000).toBeLessThanOrEqual(5 * 60_000 + 30_000);
-    for (const socket of FakeSocket.made) expect(new URL(socket.url).search).toBe(`?ticket=${TICKET}`);
+    for (const socket of FakeSocket.made) {
+      expect(new URL(socket.url).search).toBe('');
+      expect(socket.headers[COMPUTER_LINK_TICKET_HEADER]).toBe(TICKET);
+    }
   });
 
   test('requests keep the link; no request for the idle window closes it', async () => {
@@ -665,7 +689,8 @@ describe('redial and stop rules', () => {
     c.refresh(target('https://api.example.com/v1/p/ext-1/8000', TICKET_2));
     expect(FakeSocket.made).toHaveLength(2);
     expect(FakeSocket.made[0]!.closedWith?.code).toBe(1000);
-    expect(new URL(last().url).searchParams.get('ticket')).toBe(TICKET_2);
+    expect(last().headers[COMPUTER_LINK_TICKET_HEADER]).toBe(TICKET_2);
+    expect(new URL(last().url).search).toBe('');
   });
 
   test('a wake dials at once, whatever the backoff', async () => {

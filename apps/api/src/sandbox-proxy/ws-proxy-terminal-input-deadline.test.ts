@@ -117,7 +117,8 @@ afterEach(() => {
 async function openSocket(opts: { token?: string; port?: number; path?: string; openUpstream?: boolean } = {}) {
   const { token = PERSON_JWT, port = 8000, path = '/kortix/pty/kpty_1/connect', openUpstream = true } = opts;
   const prepared = await preparePreviewWsUpgrade(
-    new URL(`http://api.test/v1/p/${sandboxId}/${port}${path}?token=${token}&v=2`),
+    new URL(`http://api.test/v1/p/${sandboxId}/${port}${path}?v=2`),
+    new Headers({ Authorization: `Bearer ${token}` }),
   );
   if (!prepared.ok) throw new Error(`upgrade refused: ${prepared.status} ${prepared.message}`);
   const toClient: unknown[] = [];

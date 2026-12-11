@@ -105,14 +105,15 @@ const REAL_TIMERS: PtyTimers = {
 
 export interface PtySessionOptions {
   /**
-   * Resolve the socket URL for this attempt. `wake: true` marks a
+   * Resolve what this attempt dials: the URL and the subprotocols that carry
+   * its single-use ticket (`getPtyWebSocket`). `wake: true` marks a
    * USER-INITIATED attach, which is the only kind the API resumes a parked
-   * sandbox for (`getKortixPtyWebSocketUrl`). A background retry must not
-   * resurrect a box nobody asked for, so the flag is armed on `start()` /
-   * `reconnectNow()` and consumed by the first successful open.
+   * sandbox for. A background retry must not resurrect a box nobody asked
+   * for, so the flag is armed on `start()` / `reconnectNow()` and consumed by
+   * the first successful open.
    */
-  resolveUrl(options: { wake: boolean }): Promise<string>;
-  openSocket(url: string): PtySocket;
+  resolveUrl(options: { wake: boolean }): Promise<string | { url: string; protocols: string[] }>;
+  openSocket(url: string, protocols?: string[]): PtySocket;
   /** Sanitized terminal output, ready for `EmbeddedTerminalRenderable.write`. */
   onOutput(text: string): void;
   onState(state: PtySessionState): void;
@@ -239,9 +240,9 @@ export class PtySession {
     this.hadError = false;
     const wake = this.wakeArmed;
 
-    let url: string;
+    let target: string | { url: string; protocols: string[] };
     try {
-      url = await this.options.resolveUrl({ wake });
+      target = await this.options.resolveUrl({ wake });
     } catch (error) {
       if (this.isStale(generation)) return;
       this.options.onError?.(error);
@@ -252,7 +253,8 @@ export class PtySession {
 
     let socket: PtySocket;
     try {
-      socket = this.options.openSocket(url);
+      socket =
+        typeof target === 'string' ? this.options.openSocket(target) : this.options.openSocket(target.url, target.protocols);
     } catch (error) {
       this.options.onError?.(error);
       this.scheduleRetry(errorMessage(error));

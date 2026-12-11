@@ -10,8 +10,14 @@ export type AttachFrame = {
   type: 'attach'; attachmentId: string; sessionId: string; sessionTitle: string; projectId: string;
   projectName: string; bridgePath: string; ticket: string; consent: boolean;
 };
-/** Persisted in chrome.storage.session so a worker restart re-dials the bridge. */
-export type AttachmentRecord = Omit<AttachFrame, 'type' | 'consent' | 'ticket'> & { groupId: number; tabIds?: number[]; paused?: boolean };
+/**
+ * Persisted in chrome.storage.session so a worker restart re-dials the bridge.
+ * `ticket` is kortixd's bridge ticket, offered as a subprotocol; a record saved
+ * by an older build has none and holds it in `bridgePath` instead.
+ */
+export type AttachmentRecord = Omit<AttachFrame, 'type' | 'consent' | 'ticket'> & {
+  ticket?: string; groupId: number; tabIds?: number[]; paused?: boolean;
+};
 /** chrome.storage.local */
 export type Stored = {
   apiUrl?: string; token?: string; refreshToken?: string; expiresAt?: number;

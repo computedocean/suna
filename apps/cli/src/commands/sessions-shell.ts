@@ -15,13 +15,14 @@ import {
   TERMINAL_RESUME_CAPABILITY,
   attachTerminal,
   createKortixPty,
-  getKortixPtyWebSocketUrl,
+  getKortixPtyWebSocket,
   initialTerminalModes,
   listKortixPty,
   removeKortixPty,
   terminalModeDelta,
   updateKortixPty,
   type KortixPty,
+  type SandboxWebSocketTarget,
   type TerminalAttachEnd,
   type TerminalAttachStatus,
   type TerminalAttachment,
@@ -205,7 +206,7 @@ export async function runSessionsShell(argv: string[]): Promise<number> {
     sessionId: resolved.session.session_id,
     exec: command !== null,
     scope: (work) => withKortixScope(resolved.auth, work),
-    connectUrl: ({ ptyId, wake }) => getKortixPtyWebSocketUrl(ptyId, runtimeUrl, { wake }),
+    connectUrl: ({ ptyId, wake }) => getKortixPtyWebSocket(ptyId, runtimeUrl, { wake }),
     probe: () => probeAnswer(() => resolved.handle.get({ showErrors: false })),
     resizePty: (ptyId, size) => updateKortixPty(runtimeUrl, ptyId, { size }),
     removePty: (ptyId) => removeKortixPty(runtimeUrl, ptyId),
@@ -370,8 +371,11 @@ export interface TerminalRun {
   exec?: boolean;
   /** Runs one piece of network work as the person: the host's client scope. */
   scope<T>(work: () => Promise<T>): Promise<T>;
-  /** The socket URL of the terminal for one attempt, without the protocol query. */
-  connectUrl(input: { ptyId: string; wake: boolean }): Promise<string>;
+  /**
+   * What one attempt dials, without the protocol query: the URL and the
+   * subprotocols that carry its single-use ticket (`getKortixPtyWebSocket`).
+   */
+  connectUrl(input: { ptyId: string; wake: boolean }): Promise<SandboxWebSocketTarget>;
   /** The state of the session's sandbox. */
   probe(): Promise<'running' | 'stopped' | 'gone'>;
   /** The previous protocol has no resize message: the size goes over HTTP. */
@@ -545,11 +549,10 @@ export async function runTerminal(run: TerminalRun): Promise<TerminalRunResult> 
     ptyId: run.ptyId,
     connectUrl: ({ query, wake }) =>
       run.scope(async () => {
-        const url = await run.connectUrl({ ptyId: ptyId(), wake });
-        if (!query) return url;
-        return `${url}${url.includes('?') ? '&' : '?'}${query}`;
+        const { url, protocols } = await run.connectUrl({ ptyId: ptyId(), wake });
+        return { url: query ? `${url}${url.includes('?') ? '&' : '?'}${query}` : url, protocols };
       }),
-    openSocket: (url) => openKortixWebSocket(url),
+    openSocket: (url, protocols) => openKortixWebSocket(url, { protocols }),
     size: terminalSize,
     // The guard owns the last write: nothing follows its restore.
     write: (bytes) => {

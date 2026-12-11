@@ -29,7 +29,7 @@ let ticketRequests: unknown[] = [];
 mock.module('../http/api-client', () => ({ backendApi: { post: async (...args: unknown[]) => { ticketRequests.push(args); return ticketResponse; } } }));
 
 const { configureKortix } = await import('../http/config');
-const { authorizePreviewUrl, authorizeSandboxWebSocketUrl, ensurePreviewSessionCookie } = await import('./preview-auth');
+const { authorizePreviewUrl, authorizeSandboxWebSocket, authorizeSandboxWebSocketUrl, ensurePreviewSessionCookie } = await import('./preview-auth');
 
 const originalFetch = globalThis.fetch;
 let requests: Array<{ url: string; init: RequestInit }> = [];
@@ -191,51 +191,64 @@ describe('authorizePreviewUrl — the URL to actually open', () => {
   });
 });
 
-// CASA ADA 2.1.1: a session token never goes in a URL. A browser WebSocket
-// cannot carry a header, so it dials with a single-use ticket instead.
-describe('authorizeSandboxWebSocketUrl — the URL a sandbox WebSocket dials', () => {
+// CASA ADA 2.1.1: no credential ever goes in a URL. A browser WebSocket cannot
+// carry a header, so it offers a single-use ticket as a subprotocol instead:
+// `new WebSocket(target.url, target.protocols)`.
+describe('authorizeSandboxWebSocket — what a sandbox WebSocket dials', () => {
   const PTY = 'wss://api.example.test/v1/p/sbx_1/8000/kortix/pty/kpty_1/connect?wake=1';
 
-  test('trades the bearer for a ticket bound to the sandbox and port; the token never enters the URL', async () => {
+  test('trades the bearer for a ticket bound to the sandbox and port, offered as a subprotocol; the URL carries no credential', async () => {
     ticketResponse = { success: true, data: { ticket: 'ws-only-ticket' } };
-    const url = new URL(await authorizeSandboxWebSocketUrl(PTY));
+    const target = await authorizeSandboxWebSocket(PTY);
     expect(ticketRequests).toEqual([['/p/ws-ticket', { sandbox_id: 'sbx_1', port: 8000 }, { showErrors: false }]]);
-    expect(url.origin + url.pathname).toBe('wss://api.example.test/v1/p/sbx_1/8000/kortix/pty/kpty_1/connect');
-    expect(url.searchParams.get('ws_ticket')).toBe('ws-only-ticket');
-    expect(url.searchParams.get('wake')).toBe('1');
-    expect(url.searchParams.has('token')).toBe(false);
-    expect(url.toString()).not.toContain('jwt-token');
+    expect(target).toEqual({ url: PTY, protocols: ['kortix.v1', 'kortix.ws-ticket.ws-only-ticket'] });
+    expect(JSON.stringify(target)).not.toContain('jwt-token');
   });
 
-  test('a stale token or ticket already in the URL is replaced, never kept', async () => {
+  test('a token or ticket already in the URL is removed, never kept', async () => {
     ticketResponse = { success: true, data: { ticket: 'fresh' } };
-    const url = new URL(await authorizeSandboxWebSocketUrl(`${PTY}&token=old-jwt&ws_ticket=used`));
-    expect(url.searchParams.getAll('ws_ticket')).toEqual(['fresh']);
-    expect(url.searchParams.has('token')).toBe(false);
+    const target = await authorizeSandboxWebSocket(`${PTY}&token=old-jwt&ws_ticket=used&ticket=t&access_token=a&preview_ticket=p`);
+    expect(target.url).toBe(PTY);
+    expect(target.protocols).toEqual(['kortix.v1', 'kortix.ws-ticket.fresh']);
+  });
+
+  test('the daemon’s own ticket rides a subprotocol too', async () => {
+    ticketResponse = { success: true, data: { ticket: 'fresh' } };
+    const target = await authorizeSandboxWebSocket(PTY, { daemonTicket: 'daemon-t' });
+    expect(target.protocols).toEqual(['kortix.v1', 'kortix.ws-ticket.fresh', 'kortix.daemon-ticket.daemon-t']);
   });
 
   test('a refused mint rejects; it never falls back to the token', async () => {
     ticketResponse = { success: false, error: { status: 401, message: 'Unauthorized' } };
-    await expect(authorizeSandboxWebSocketUrl(PTY)).rejects.toThrow();
+    await expect(authorizeSandboxWebSocket(PTY)).rejects.toThrow();
   });
 
-  test('an API older than the ticket route (404) gets the deprecated token query, so the terminal still opens', async () => {
+  test('an API without the ticket route (404) rejects; the token never goes in the URL', async () => {
     ticketResponse = { success: false, error: { status: 404, message: 'Not found' } };
-    const url = new URL(await authorizeSandboxWebSocketUrl(PTY));
-    expect(url.searchParams.get('token')).toBe('jwt-token');
-    expect(url.searchParams.has('ws_ticket')).toBe(false);
+    await expect(authorizeSandboxWebSocket(PTY)).rejects.toThrow();
   });
 
-  test('with no token it asks for nothing and adds nothing', async () => {
+  test('with no token it asks for nothing and offers nothing', async () => {
     token = null;
-    expect(await authorizeSandboxWebSocketUrl(PTY)).toBe(PTY);
+    expect(await authorizeSandboxWebSocket(PTY)).toEqual({ url: PTY, protocols: [] });
     expect(ticketRequests).toEqual([]);
   });
 
   test('a URL that is not a sandbox port is left alone', async () => {
     for (const target of ['wss://api.example.test/v1/chrome/ws', 'not a url']) {
-      expect(await authorizeSandboxWebSocketUrl(target)).toBe(target);
+      expect(await authorizeSandboxWebSocket(target)).toEqual({ url: target, protocols: [] });
     }
+    expect(ticketRequests).toEqual([]);
+  });
+});
+
+describe('authorizeSandboxWebSocketUrl (deprecated)', () => {
+  // The API refuses every credential in a WebSocket URL with 426. A URL with a
+  // ticket can no longer open anything, so the old name says what to use.
+  test('rejects with the replacement, and mints nothing', async () => {
+    await expect(
+      authorizeSandboxWebSocketUrl('wss://api.example.test/v1/p/sbx_1/8000/kortix/pty/kpty_1/connect'),
+    ).rejects.toThrow('authorizeSandboxWebSocket');
     expect(ticketRequests).toEqual([]);
   });
 });

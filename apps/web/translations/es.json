@@ -23418,6 +23418,7 @@
     "disconnected": "Navegador desconectado",
     "disconnectFailed": "No se pudo desconectar el navegador. Inténtalo de nuevo.",
     "updateFailed": "No se pudo guardar el cambio. Inténtalo de nuevo.",
+    "updateRequired": "Kortix en Chrome está desactualizado en este navegador. Los agentes no pueden usarlo hasta que se actualice. Chrome lo actualiza en unas horas. Para actualizarlo ahora, abre chrome://extensions, activa el modo de desarrollador y haz clic en Actualizar.",
     "loadFailed": "No se pudieron cargar tus navegadores.",
     "retry": "Reintentar",
     "access": {

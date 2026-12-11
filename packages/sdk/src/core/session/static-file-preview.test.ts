@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'bun:test';
-import { appendPreviewToken } from './preview';
 import {
   STATIC_FILE_HEALTH_MAX_ATTEMPTS,
   authenticatedUrlAddresses,
@@ -81,20 +80,25 @@ describe('shouldRetryStaticFileHealth', () => {
 // a DIFFERENT file the authenticated URL still names the previous one. Framing
 // it shows the file the user just navigated away from.
 //
-// Every case below runs the REAL `appendPreviewToken`, never a hand-written
-// approximation of it. A prefix test passed against a concatenated string and
-// shipped a preview that spun "Starting preview server…" forever: the static
-// file URL is the one preview URL carrying a query (`?path=…`), and
-// `appendPreviewToken` re-serializes the query through `URLSearchParams`, so
-// its slashes come back as `%2F` and no prefix of the original survives.
+// Every case below adds the credential the way `authorizePreviewUrl` does,
+// through `URLSearchParams`, never a hand-written string. A prefix test passed
+// against a concatenated string and shipped a preview that spun "Starting
+// preview server…" forever: the static file URL is the one preview URL carrying
+// a query (`?path=…`), and `URLSearchParams` re-serializes it, so its slashes
+// come back as `%2F` and no prefix of the original survives.
+function withPreviewTicket(previewUrl: string, ticket: string): string {
+  const url = new URL(previewUrl);
+  url.searchParams.set('preview_ticket', ticket);
+  return url.toString();
+}
 
 describe('authenticatedUrlAddresses', () => {
   const SUBDOMAIN = staticFilePreviewTargets('/workspace/index.html', LOCAL)!.previewUrl;
   const DEPLOYED_FILE = staticFilePreviewTargets('/workspace/index.html', DEPLOYED)!.previewUrl;
   const DEPLOYED_OTHER = staticFilePreviewTargets('/workspace/other.html', DEPLOYED)!.previewUrl;
 
-  it('accepts the token form the subdomain proxy actually receives', () => {
-    const authenticated = appendPreviewToken(SUBDOMAIN, 'TK');
+  it('accepts the ticket form the subdomain proxy actually receives', () => {
+    const authenticated = withPreviewTicket(SUBDOMAIN, 'TK');
     // The proof the old prefix test was wrong, kept as a standing assertion so
     // nobody reintroduces one.
     expect(authenticated.startsWith(SUBDOMAIN)).toBe(false);
@@ -118,7 +122,7 @@ describe('authenticatedUrlAddresses', () => {
     expect(authenticatedUrlAddresses(DEPLOYED_OTHER, DEPLOYED_FILE)).toBe(false);
     expect(
       authenticatedUrlAddresses(
-        appendPreviewToken(staticFilePreviewTargets('/workspace/other.html', LOCAL)!.previewUrl, 'TK'),
+        withPreviewTicket(staticFilePreviewTargets('/workspace/other.html', LOCAL)!.previewUrl, 'TK'),
         SUBDOMAIN,
       ),
     ).toBe(false);

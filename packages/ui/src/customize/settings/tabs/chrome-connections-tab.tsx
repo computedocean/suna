@@ -240,6 +240,13 @@ function ChromeRow({ chrome, displayName }: { chrome: ChromeConnection; displayN
             {t('disconnect')}
           </Button>
         </div>
+        {chrome.updateRequired ? (
+          <div className="px-4 pb-3">
+            <Alert variant="warning">
+              <AlertDescription>{t('updateRequired')}</AlertDescription>
+            </Alert>
+          </div>
+        ) : null}
 
         <SettingsRow label={t('access.label')} description={t('access.description')}>
           <Select

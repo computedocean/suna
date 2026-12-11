@@ -79,8 +79,8 @@ export function shouldRetryStaticFileHealth(attempts: number): boolean {
  * Framing that shows the page the user just navigated away from.
  *
  * Compare NORMALIZED, never by prefix. The subdomain form authenticates with a
- * one-shot `token` that `appendPreviewToken` adds through `URLSearchParams`,
- * which re-serializes the WHOLE query — and the static file URL is the one
+ * one-shot `preview_ticket` that `authorizePreviewUrl` adds through
+ * `URLSearchParams`, which re-serializes the WHOLE query — and the static file URL is the one
  * preview URL that has a query, so `?path=/workspace/a.html` comes back as
  * `?path=%2Fworkspace%2Fa.html`. No prefix of the original survives that, and a
  * prefix test shipped a preview stuck on "Starting preview server…" forever:

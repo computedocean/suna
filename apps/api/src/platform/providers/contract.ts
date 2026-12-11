@@ -231,7 +231,6 @@ export interface ResolvedSandboxIngress {
    */
   queryToken?: { name: string; value: string };
   websocket?: {
-    userContextQueryParam?: string;
     queryDefaults?: Record<string, string>;
   };
 }

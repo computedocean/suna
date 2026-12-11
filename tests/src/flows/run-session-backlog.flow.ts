@@ -1810,8 +1810,10 @@ flow(
       const owner = ctx.P.OWNER.auth;
       if (owner.mode !== 'bearer') throw new Error(`the owner principal has no bearer token (${owner.mode})`);
       await owner.ensureFresh?.();
+      // A native client authenticates the upgrade with Authorization; a
+      // credential in the URL is refused with 426 (CASA ADA 2.1.1).
       const r = await ctx.client
-        .as({ label: 'OWNER-ws', auth: { mode: 'query-token', token: owner.token } })
+        .as(ctx.P.OWNER)
         .get(`/v1/p/${session.sandboxId}/4096/pty/pty_ke2e_run16/connect`, {
           headers: {
             upgrade: 'websocket',

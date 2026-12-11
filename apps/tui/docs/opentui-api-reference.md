@@ -1533,7 +1533,7 @@ class EmbeddedTerminalRenderable extends Renderable {
 }
 ```
 Wiring pattern (this project — Kortix TUI's PTY panel, per `SPEC.md`, drives
-a real remote PTY over WebSocket — `getKortixPtyWebSocketUrl`):
+a real remote PTY over WebSocket — `getKortixPtyWebSocket`):
 1. Spawn/connect the real process (e.g. via a WebSocket to the sandbox PTY).
 2. Pipe process stdout → `terminalRef.current.write(bytes)`.
 3. Set `onData={(bytes, source) => ws.send(bytes)}` — both `"input"` (local

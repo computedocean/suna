@@ -15,29 +15,26 @@ mock.module('../http/api-client', () => ({
   },
 }));
 
-import { classifyPtyClose, getKortixPtyWebSocketUrl, sanitizePtyChunk } from './pty';
+import { classifyPtyClose, getKortixPtyWebSocket, getKortixPtyWebSocketUrl, sanitizePtyChunk } from './pty';
 
 const BASE = 'https://api.example.com/v1/p/sbx_1/8000';
 
-describe('getKortixPtyWebSocketUrl', () => {
-  // CASA ADA 2.1.1: the session token never goes in the socket URL. Each
-  // attach mints its own single-use ticket for this sandbox and port.
-  test('builds the wss attach url with a single-use ticket, never the token', async () => {
+describe('getKortixPtyWebSocket', () => {
+  // CASA ADA 2.1.1: no credential in the socket URL. Each attach mints its own
+  // single-use ticket for this sandbox and port and offers it as a subprotocol.
+  test('builds the wss attach url and a single-use ticket subprotocol, never the token', async () => {
     mints.length = 0;
-    const url = new URL(await getKortixPtyWebSocketUrl('kpty_1', BASE));
-    expect(url.protocol).toBe('wss:');
-    expect(url.pathname).toBe('/v1/p/sbx_1/8000/kortix/pty/kpty_1/connect');
-    expect(url.searchParams.get('ws_ticket')).toBe('ticket-1');
-    expect(url.searchParams.has('token')).toBe(false);
-    expect(url.toString()).not.toContain('test-token');
-    expect(url.searchParams.get('wake')).toBeNull();
+    const target = await getKortixPtyWebSocket('kpty_1', BASE);
+    expect(target.url).toBe('wss://api.example.com/v1/p/sbx_1/8000/kortix/pty/kpty_1/connect');
+    expect(target.protocols).toEqual(['kortix.v1', 'kortix.ws-ticket.ticket-1']);
+    expect(JSON.stringify(target)).not.toContain('test-token');
     expect(mints[0]?.slice(0, 2)).toEqual(['/p/ws-ticket', { sandbox_id: 'sbx_1', port: 8000 }]);
   });
 
   test('every attach gets a fresh ticket: a ticket opens one socket', async () => {
     mints.length = 0;
-    const first = new URL(await getKortixPtyWebSocketUrl('kpty_1', BASE)).searchParams.get('ws_ticket');
-    const second = new URL(await getKortixPtyWebSocketUrl('kpty_1', BASE)).searchParams.get('ws_ticket');
+    const first = (await getKortixPtyWebSocket('kpty_1', BASE)).protocols[1];
+    const second = (await getKortixPtyWebSocket('kpty_1', BASE)).protocols[1];
     expect(first).not.toBe(second);
   });
 
@@ -47,15 +44,20 @@ describe('getKortixPtyWebSocketUrl', () => {
   // user-initiated connect (first mount, "Reconnect now") carries `wake=1`;
   // automatic backoff retries must not, or polling would resurrect boxes.
   test('marks a user-initiated attach with wake=1', async () => {
-    const url = new URL(await getKortixPtyWebSocketUrl('kpty_1', BASE, { wake: true }));
-    expect(url.searchParams.get('wake')).toBe('1');
-    expect(url.searchParams.has('ws_ticket')).toBe(true);
-    expect(url.searchParams.has('token')).toBe(false);
+    const target = await getKortixPtyWebSocket('kpty_1', BASE, { wake: true });
+    expect(new URL(target.url).searchParams.get('wake')).toBe('1');
+    expect([...new URL(target.url).searchParams.keys()]).toEqual(['wake']);
   });
 
   test('an explicit non-wake attach stays unmarked', async () => {
-    const url = new URL(await getKortixPtyWebSocketUrl('kpty_1', BASE, { wake: false }));
-    expect(url.searchParams.get('wake')).toBeNull();
+    const target = await getKortixPtyWebSocket('kpty_1', BASE, { wake: false });
+    expect(new URL(target.url).search).toBe('');
+  });
+});
+
+describe('getKortixPtyWebSocketUrl (deprecated)', () => {
+  test('rejects with the replacement: the API refuses a credential in the URL', async () => {
+    await expect(getKortixPtyWebSocketUrl('kpty_1', BASE)).rejects.toThrow('getKortixPtyWebSocket');
   });
 });
 

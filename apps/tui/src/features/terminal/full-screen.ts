@@ -28,7 +28,7 @@ import {
   type KortixPty,
   TERMINAL_RESUME_CAPABILITY,
   createKortixPty,
-  getKortixPtyWebSocketUrl,
+  getKortixPtyWebSocket,
   listKortixPty,
   updateKortixPty,
 } from '@kortix/sdk';
@@ -273,7 +273,7 @@ export async function runFullTerminal(run: FullTerminalRun): Promise<FullTermina
         sessionId: run.sessionId,
         // One client for the process: there is no scope to enter.
         scope: (work) => work(),
-        connectUrl: ({ ptyId, wake }) => getKortixPtyWebSocketUrl(ptyId, run.runtimeUrl, { wake }),
+        connectUrl: ({ ptyId, wake }) => getKortixPtyWebSocket(ptyId, run.runtimeUrl, { wake }),
         probe: () => probeAnswer(() => handle.get({ showErrors: false })),
         resizePty: (ptyId, size) => updateKortixPty(run.runtimeUrl, ptyId, { size }),
         leaveChord: isLeaveChord,

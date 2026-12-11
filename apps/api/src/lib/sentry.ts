@@ -10,7 +10,7 @@
  */
 
 import * as Sentry from '@sentry/bun';
-import { redactSentryRequestSecrets } from './redact-url-secrets';
+import { redactSentryRequestHeaders, redactSentryRequestSecrets } from './redact-url-secrets';
 
 // ─── Configuration ──────────────────────────────────────────────────────────
 
@@ -140,23 +140,13 @@ if (SENTRY_DSN) {
       if (event.transaction?.includes('/health')) return null;
       // Don't trace CORS preflights
       if (event.contexts?.trace?.op === 'http' && event.request?.method === 'OPTIONS') return null;
-      // An Artifact live socket's `?ticket=` never leaves the process.
-      return redactSentryRequestSecrets(event);
+      // No credential header or query value leaves the process.
+      return redactSentryRequestSecrets(redactSentryRequestHeaders(event));
     },
 
-    // Enrich error events with extra context
     beforeSend(event) {
-      // Redact sensitive headers
-      if (event.request?.headers) {
-        const headers = event.request.headers as Record<string, string>;
-        for (const key of ['authorization', 'cookie', 'x-kortix-token', 'x-api-key']) {
-          if (headers[key]) {
-            headers[key] = '[Filtered]';
-          }
-        }
-      }
-      // An Artifact live socket's `?ticket=` never leaves the process.
-      return redactSentryRequestSecrets(event);
+      // No credential header or query value leaves the process.
+      return redactSentryRequestSecrets(redactSentryRequestHeaders(event));
     },
   });
 

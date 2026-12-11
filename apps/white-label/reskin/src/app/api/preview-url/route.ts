@@ -1,9 +1,15 @@
 /**
  * Resolve one authenticated session preview URL on the server.
  *
- * This route owns session readiness, URL resolution, and scoped-token minting.
- * The client receives one final URL. It does not receive a standalone token,
- * an upstream base URL, or runtime coordinates.
+ * This route owns session readiness, URL resolution, and the preview ticket.
+ * The client receives one final URL. It does not receive a token, an upstream
+ * base URL, or runtime coordinates.
+ *
+ * No token goes in the URL (CASA ADA 2.1.1). A preview ORIGIN URL gets a
+ * 60-second single-use `?preview_ticket=` (`authorizePreviewUrl`), which the
+ * origin trades for a host cookie and strips from the address bar. A path-form
+ * preview (`/v1/p/…`) cannot take a credential in a frame URL at all: this
+ * route answers 409 for it, and the deployment needs preview origins.
  *
  * Wrapper mode authenticates the Lumen Workspace session and checks project ownership.
  * Direct mode forwards the caller's Kortix token through the server SDK.
@@ -13,13 +19,8 @@ import { bearerFromHeader, getRequestSession } from '@/server/auth';
 import { consumeRateLimit } from '@/server/rate-limit';
 import { upstreamBase } from '@/server/upstream-path';
 import { isOwner, isValidProjectId, isValidSessionId } from '@/server/users';
-import {
-  ApiError,
-  type CreatedProjectCliToken,
-  appendPreviewToken,
-  isProxiableLocalhostUrl,
-} from '@kortix/sdk';
-import { createScopedKortix } from '@kortix/sdk/server';
+import { ApiError, authorizePreviewUrl, isProxiableLocalhostUrl, isSubdomainPreviewUrl } from '@kortix/sdk';
+import { createScopedKortix, runWithKortix } from '@kortix/sdk/server';
 import type { NextRequest } from 'next/server';
 
 export const runtime = 'nodejs';
@@ -106,37 +107,25 @@ export async function POST(req: NextRequest) {
   const token = wrapperKey ?? directToken;
   if (!token) return errorResponse(401, 'Not authenticated');
 
-  const kortix = createScopedKortix({
-    backendUrl: upstreamBase(),
-    getToken: async () => token,
-  });
+  const config = { backendUrl: upstreamBase(), getToken: async () => token };
+  const kortix = createScopedKortix(config);
   const session = kortix.session(input.projectId, input.sessionId);
 
-  let previewUrl: string | undefined;
-  let created: CreatedProjectCliToken;
   try {
     await session.ensureReady();
-    previewUrl =
+    const previewUrl =
       input.target.kind === 'localhost'
         ? session.proxyUrl(input.target.url)
         : session.previewUrl(input.target.port, input.target.path);
     if (!previewUrl) return errorResponse(400, 'Could not resolve preview URL');
-
-    created = await kortix
-      .project(input.projectId)
-      .tokens.create({ name: `lumen-preview-${Date.now()}` });
+    if (!isSubdomainPreviewUrl(previewUrl)) {
+      return errorResponse(409, 'This Kortix deployment serves previews only on the API path. A frame cannot sign in there. Configure preview origins.');
+    }
+    const url = await runWithKortix(config, () => authorizePreviewUrl(previewUrl));
+    return Response.json({ url });
   } catch (error) {
     const status = error instanceof ApiError && error.status ? error.status : 502;
     const message = error instanceof Error ? error.message : 'Could not resolve preview URL';
     return errorResponse(status, message);
   }
-
-  if (!created?.secret_key) {
-    return errorResponse(502, 'Could not mint a preview token');
-  }
-
-  return Response.json({
-    url: appendPreviewToken(previewUrl, created.secret_key),
-    tokenId: created.token_id,
-  });
 }

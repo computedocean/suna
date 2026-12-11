@@ -89,7 +89,7 @@ class Control {
       type: 'auth',
       token,
       chromeId,
-      info: { brand: 'Chrome', os: 'macOS', profileLabel: 'Flow', extensionVersion: '1.0.0' },
+      info: { brand: 'Chrome', os: 'macOS', profileLabel: 'Flow', extensionVersion: '1.0.2' },
     });
     const ok = await control.take((f) => f.type === 'auth_ok');
     return { control, chrome: ok.chrome };
@@ -497,7 +497,9 @@ flow(
         if (frame.consent !== false) throw new Error('consent must be false in mode always');
         if (frame.sessionId !== session.sessionId || frame.projectId !== project.id) throw new Error(JSON.stringify(frame));
         if (frame.sessionTitle !== 'Refactor the billing page') throw new Error(`title: ${frame.sessionTitle}`);
-        if (!String(frame.bridgePath).endsWith(`/8000/kortix/chrome/bridge?ticket=${ticket}`)) throw new Error(frame.bridgePath);
+        // The bridge path carries no credential; the daemon ticket rides the frame (CASA ADA 2.1.1).
+        if (!String(frame.bridgePath).endsWith('/8000/kortix/chrome/bridge')) throw new Error(frame.bridgePath);
+        if (frame.ticket !== ticket) throw new Error(`ticket: ${String(frame.ticket)}`);
         if (!String(frame.bridgePath).startsWith('/v1/p/')) throw new Error(frame.bridgePath);
       });
 

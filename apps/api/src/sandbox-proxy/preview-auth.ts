@@ -256,17 +256,20 @@ export async function authenticatePreviewPrincipalResult(
 
 /**
  * Extract the candidate token from a preview request, in priority order:
- * Authorization: Bearer → X-Kortix-Token → ?token= → __preview_session cookie.
+ * Authorization: Bearer → X-Kortix-Token → __preview_session cookie.
  * Mirrors the order used by `combinedAuth` for preview routes.
+ *
+ * Never a query parameter (CASA ADA 2.1.1): a session token in a URL reaches
+ * access logs and history. A browser opens a preview with the one-time
+ * `?preview_ticket=` instead (`preview-origin.ts`), and the origin still strips
+ * a stray `?token=` so it never reaches the sandbox app.
  */
-export function extractPreviewToken(req: Request, url: URL): string | null {
+export function extractPreviewToken(req: Request, _url: URL): string | null {
   const authHeader = req.headers.get('Authorization');
   const bearer = bearerToken(authHeader);
   if (bearer !== null) return bearer;
   const ktHeader = req.headers.get('X-Kortix-Token');
   if (ktHeader) return ktHeader;
-  const qp = url.searchParams.get('token');
-  if (qp) return qp;
   const cookieHeader = req.headers.get('Cookie') || '';
   const m = cookieHeader.match(/(?:^|;\s*)__preview_session=([^;]+)/);
   if (m) {

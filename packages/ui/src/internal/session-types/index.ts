@@ -17,7 +17,7 @@ export * from './types';
  * 0.15.0). The replacement cannot be a bare `export * from '@kortix/sdk'`:
  * the root carries the whole 844-name surface, which (a) collides with the web
  * view-model types in `./types` and (b) would re-expose `getClient`,
- * `createKortixPty`, `getKortixPtyWebSocketUrl` and
+ * `createKortixPty`, `getKortixPtyWebSocket` and
  * `removeKortixPty` through `@/ui` — the ambient-runtime accessors that
  * eslint's no-restricted-imports forbids precisely because they resolve a
  * runtime from global state instead of from a session.

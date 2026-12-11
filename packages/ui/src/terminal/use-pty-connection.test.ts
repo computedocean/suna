@@ -27,13 +27,13 @@ mock.module('@kortix/sdk', () => ({ ...realSdk, listKortixPty }));
 const realSdkReact = await import('@kortix/sdk/react');
 
 let wsDials: Array<{ ptyId: string; serverUrl: string | undefined; wake: boolean }> = [];
-const getPtyWebSocketUrl = mock(
+const getPtyWebSocket = mock(
   async (ptyId: string, serverUrl: string | undefined, opts?: { wake?: boolean }) => {
     wsDials.push({ ptyId, serverUrl, wake: opts?.wake === true });
-    return `ws://pty.test/socket/${ptyId}?token=synthetic`;
+    return { url: `ws://pty.test/socket/${ptyId}`, protocols: ['kortix.v1', 'kortix.ws-ticket.synthetic'] };
   },
 );
-mock.module('@kortix/sdk/react', () => ({ ...realSdkReact, getPtyWebSocketUrl }));
+mock.module('@kortix/sdk/react', () => ({ ...realSdkReact, getPtyWebSocket }));
 
 const { startPtyConnection } = await import('./use-pty-connection');
 
@@ -45,6 +45,7 @@ class FakeWebSocket {
   static instances: FakeWebSocket[] = [];
 
   url: string;
+  protocols: string[] | undefined;
   readyState = FakeWebSocket.CONNECTING;
   sent: string[] = [];
   onopen: (() => void) | null = null;
@@ -52,8 +53,9 @@ class FakeWebSocket {
   onerror: (() => void) | null = null;
   onclose: ((event: { code: number; reason: string }) => void) | null = null;
 
-  constructor(url: string) {
+  constructor(url: string, protocols?: string[]) {
     this.url = url;
+    this.protocols = protocols;
     FakeWebSocket.instances.push(this);
   }
 
@@ -177,6 +179,9 @@ describe('startPtyConnection — the mount dial', () => {
     await flush(120);
     expect(life.sockets().length).toBe(1);
     expect(life.dials()).toEqual([{ ptyId: 'pty-1', serverUrl: 'https://pty.test', wake: true }]);
+    // CASA ADA 2.1.1: the ticket rides the subprotocols; the URL carries no credential.
+    expect(life.sockets()[0]!.url).toBe('ws://pty.test/socket/pty-1');
+    expect(life.sockets()[0]!.protocols).toEqual(['kortix.v1', 'kortix.ws-ticket.synthetic']);
     expect(life.calls.statuses).toEqual(['connecting']);
     expect(life.calls.phases).toEqual(['connecting']);
     expect(life.calls.hasConnected).toEqual([false]);

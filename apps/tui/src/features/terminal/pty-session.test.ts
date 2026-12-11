@@ -176,6 +176,26 @@ describe('panel title', () => {
 // the close handler rather than re-asserting their table here.
 
 describe('PtySession', () => {
+  // CASA ADA 2.1.1: the SDK resolves a URL with no credential and the
+  // subprotocols that carry the single-use ticket; both reach the socket.
+  test('a resolved target dials its URL with its ticket subprotocols', async () => {
+    const dials: Array<{ url: string; protocols?: string[] }> = [];
+    const session = new PtySession({
+      resolveUrl: async () => ({ url: 'ws://pty.test/socket', protocols: ['kortix.v1', 'kortix.ws-ticket.T'] }),
+      openSocket: (url, protocols) => {
+        dials.push({ url, protocols });
+        return new FakeSocket(url);
+      },
+      onOutput: () => {},
+      onState: () => {},
+      timers: new FakeTimers(),
+    });
+    session.start();
+    await flush();
+    expect(dials).toEqual([{ url: 'ws://pty.test/socket', protocols: ['kortix.v1', 'kortix.ws-ticket.T'] }]);
+    session.close();
+  });
+
   test('open → connected, and the first dial arms the sandbox wake', async () => {
     const h = harness();
     h.session.start();

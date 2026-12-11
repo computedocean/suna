@@ -1,6 +1,6 @@
 import {
   createKortixPty,
-  getKortixPtyWebSocketUrl,
+  getKortixPtyWebSocket,
   removeKortixPty,
 } from '../core/runtime/pty';
 import { getActiveRuntimeUrl } from '../browser/stores/server-store';
@@ -15,14 +15,14 @@ export async function runPtyCommand(
     args: ['-c', command],
     title: options?.title ?? '__sdk-command__',
   });
-  const connectUrl = await getKortixPtyWebSocketUrl(pty.id, baseUrl);
+  const target = await getKortixPtyWebSocket(pty.id, baseUrl);
   const timeoutMs = options?.timeoutMs ?? 15_000;
 
   try {
     return await new Promise<string>((resolve) => {
       const chunks: string[] = [];
       let settled = false;
-      const socket = new WebSocket(connectUrl);
+      const socket = new WebSocket(target.url, target.protocols);
       socket.binaryType = 'arraybuffer';
       const finish = () => {
         if (settled) return;

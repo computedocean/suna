@@ -4,6 +4,7 @@
  */
 import {
   ChromeError,
+  chromeExtensionUpdateRequired,
   CONSENT_POLL_MS,
   CONSENT_TIMEOUT_MS,
   decideConsent,
@@ -82,6 +83,9 @@ interface AttachInput {
 /** Attach a session to one of the owner's browsers. Throws `ChromeError`. */
 export async function attachChrome(input: AttachInput): Promise<{ attachmentId: string; chrome: ChromeDto }> {
   const row = pickChrome(await listChromeConnections(input.userId), input.chrome);
+  // An older extension dials its bridge with a credential in the URL, which
+  // the API refuses: say "update" before the agent waits for a dial that fails.
+  if (chromeExtensionUpdateRequired(row.extensionVersion)) throw new ChromeError('chrome_update_required');
   const grants = await listGrants(row.chromeId, input.projectId, input.sessionId);
   const outcome = decideConsent({
     accessMode: row.accessMode,
@@ -107,7 +111,9 @@ export async function attachChrome(input: AttachInput): Promise<{ attachmentId: 
     sessionTitle: context.title,
     projectId: input.projectId,
     projectName: context.projectName,
-    bridgePath: `/v1/p/${context.externalId ?? input.sessionId}/8000/kortix/chrome/bridge?ticket=${input.ticket}`,
+    // No credential in the path: the extension offers the daemon's ticket and
+    // its WebSocket ticket as subprotocols (protocol.md §5, CASA ADA 2.1.1).
+    bridgePath: `/v1/p/${context.externalId ?? input.sessionId}/8000/kortix/chrome/bridge`,
     ticket: input.ticket,
     consent: outcome === 'ask',
   });

@@ -8148,6 +8148,7 @@ const catalog = {
     "disconnected": "Browser disconnected",
     "disconnectFailed": "Could not disconnect the browser. Try again.",
     "updateFailed": "Could not save the change. Try again.",
+    "updateRequired": "Kortix in Chrome on this browser is out of date. Agents cannot use it until it updates. Chrome updates it within a few hours. To update now, open chrome://extensions, turn on Developer mode and click Update.",
     "loadFailed": "Could not load your browsers.",
     "retry": "Try again",
     "access": {

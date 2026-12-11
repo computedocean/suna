@@ -52,6 +52,7 @@ export {
 	createKortixPty,
 	updateKortixPty,
 	removeKortixPty,
+	getKortixPtyWebSocket,
 	getKortixPtyWebSocketUrl,
 	kortixPty,
 	classifyPtyClose,

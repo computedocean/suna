@@ -1,7 +1,8 @@
 /**
  * The link request: the daemon asks the API to have the session owner's
  * computer dial in (`POST /v1/computer/link`, the sandbox's own token, a fresh
- * ticket). The computer agent then dials `/kortix/link?ticket=<ticket>`.
+ * ticket). The computer agent then dials `/kortix/link` with the ticket in the
+ * `X-Kortix-Daemon-Ticket` header.
  *
  * One request at a time. Each answer sets when the next one may go:
  *

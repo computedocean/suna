@@ -306,12 +306,7 @@ mock.module('../platform/providers', () => ({
         // Platinum's rule: either half of the opencode pair, and a PTY socket,
         // dial the daemon on 8000.
         effectivePort: isOpencodePort(request.port) || ptyWebsocket ? 8000 : request.port,
-        websocket: ptyWebsocket
-          ? {
-              userContextQueryParam: '__kortix_user_context',
-              queryDefaults: { cursor: '0' },
-            }
-          : undefined,
+        websocket: ptyWebsocket ? { queryDefaults: { cursor: '0' } } : undefined,
       };
     };
     return {
@@ -610,8 +605,8 @@ afterEach(() => {
 
 describe('Preview proxy: websocket upstream resolution', () => {
   // The proxy composes the upstream URL from whatever ingress the provider
-  // resolves, applies the provider's query defaults, and, where the provider
-  // asks for it, signs the user context into the URL as well as the header.
+  // resolves and applies the provider's query defaults. The signed user
+  // context rides the header only, never the URL (CASA ADA 2.1.1).
   test.each([
     {
       name: 'a Platinum Kortix-native PTY',
@@ -620,7 +615,6 @@ describe('Preview proxy: websocket upstream resolution', () => {
       port: 8000,
       path: '/kortix/pty/kpty_test/connect',
       expected: 'wss://8000-platinum.sbx.example/kortix/pty/kpty_test/connect',
-      signedInUrl: true,
     },
   ])('$name: the upstream URL and its signed context', async (row) => {
     mockDbSandbox = { ...mockDbSandbox, provider: row.provider };
@@ -641,15 +635,11 @@ describe('Preview proxy: websocket upstream resolution', () => {
     if (!upstream.ok) return;
     const url = new URL(upstream.url);
     expect(`${url.origin}${url.pathname}`).toBe(row.expected);
-    const queryContext = url.searchParams.get('__kortix_user_context');
-    if (row.signedInUrl) {
-      expect(verifyKortixUserContext(queryContext!, TEST_SERVICE_KEY).ok).toBe(true);
-      expect(upstream.headers[KORTIX_USER_CONTEXT_HEADER]).toBe(queryContext!);
-      // The provider's query defaults ride along.
-      expect(url.searchParams.get('cursor')).toBe('0');
-    } else {
-      expect(queryContext).toBeNull();
-    }
+    expect(verifyKortixUserContext(upstream.headers[KORTIX_USER_CONTEXT_HEADER]!, TEST_SERVICE_KEY).ok).toBe(true);
+    expect(url.searchParams.get('__kortix_user_context')).toBeNull();
+    expect(upstream.url).not.toContain(upstream.headers[KORTIX_USER_CONTEXT_HEADER]!);
+    // The provider's query defaults ride along.
+    expect([...url.searchParams.keys()]).toEqual(['cursor']);
   });
 
   test('a sandbox token may open the PTY of its OWN session', async () => {
@@ -689,8 +679,9 @@ describe('Preview proxy: websocket upstream resolution', () => {
 
 // The upgrade entry point.
 describe('Preview proxy: websocket upgrade (path form)', () => {
-  const upgradeUrl = (sandboxId: string, port: number, path: string, query = '?token=ws-token') =>
+  const upgradeUrl = (sandboxId: string, port: number, path: string, query = '') =>
     new URL(`http://api.test/v1/p/${sandboxId}/${port}${path}${query}`);
+  const bearer = new Headers({ Authorization: 'Bearer ws-token' });
   const healthReads = () => mockFetchCalls.filter((call) => call.url.endsWith('/kortix/health'));
 
   test('an upgrade with no token is refused', async () => {
@@ -703,25 +694,21 @@ describe('Preview proxy: websocket upgrade (path form)', () => {
   test('a Kortix-native PTY keeps the port the client addressed and asks nothing', async () => {
     const res = await preparePreviewWsUpgrade(
       upgradeUrl('ws-kortix-pty', 8000, '/kortix/pty/kpty_1/connect'),
+      bearer,
     );
     expect(res.ok).toBe(true);
     if (res.ok) expect(res.data.ingress?.port).toBe(8000);
     expect(healthReads()).toEqual([]);
   });
 
-  test('our own credentials and wake signal never reach the upstream', async () => {
+  test('our own share and wake signals never reach the upstream', async () => {
     const res = await preparePreviewWsUpgrade(
-      upgradeUrl(
-        'ws-query-strip',
-        8000,
-        '/kortix/pty/kpty_1/connect',
-        '?token=ws-token&public_share=kps_x&wake=1&cursor=5',
-      ),
+      upgradeUrl('ws-query-strip', 8000, '/kortix/pty/kpty_1/connect', '?public_share=kps_x&wake=1&cursor=5'),
+      bearer,
     );
     expect(res.ok).toBe(true);
     if (!res.ok) return;
     const upstream = new URL(res.data.url);
-    expect(upstream.searchParams.get('token')).toBeNull();
     expect(upstream.searchParams.get('public_share')).toBeNull();
     expect(upstream.searchParams.get('wake')).toBeNull();
     expect(upstream.searchParams.get('cursor')).toBe('5');

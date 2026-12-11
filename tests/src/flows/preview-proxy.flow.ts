@@ -119,10 +119,11 @@ flow(
   },
 );
 
-// CASA ADA 2.1.1: a browser WebSocket to a sandbox port carries a single-use
-// ticket, never the session token. The sandbox is a seeded, stopped database
-// row: a refused upgrade answers 401, an accepted one reaches the sandbox and
-// gets 503 "sandbox not ready" because nothing woke it.
+// CASA ADA 2.1.1: no credential in a WebSocket URL. A browser offers a
+// single-use ticket in Sec-WebSocket-Protocol; a native client sends
+// Authorization. The sandbox is a seeded, stopped database row: a refused
+// upgrade answers 401 (or 426 for a credential in the URL), an accepted one
+// reaches the sandbox and gets 503 "sandbox not ready" because nothing woke it.
 flow(
   "PRX-4",
   { domain: "preview-proxy", requires: ["database"], routes: ["POST /v1/p/ws-ticket"] },
@@ -136,6 +137,7 @@ flow(
     await seedSessionTranscript(ctx.env, { projectId: project.id, accountId, sessionId: sandboxId });
     const pty = (port: number) => `/v1/p/${sandboxId}/${port}/kortix/pty/kpty_flow/connect`;
     // A WebSocket handshake as the browser sends it; the API refuses or accepts it before any upgrade.
+    const protocols = (ticket: string) => ({ "sec-websocket-protocol": `kortix.v1, kortix.ws-ticket.${ticket}` });
     const upgrade = (port: number, query: Record<string, string>, headers: Record<string, string> = {}) =>
       ctx.client.as(ctx.P.ANON).get(pty(port), {
         query,
@@ -171,15 +173,19 @@ flow(
       (await ctx.client.as(ctx.P.OWNER).post("/v1/p/ws-ticket", { sandbox_id: sandboxId, port: 0 })).status(400);
     });
 
-    await ctx.step("the terminal upgrade opens with the ticket once; the same ticket again → 401", async () => {
+    await ctx.step("the terminal upgrade opens with the ticket in Sec-WebSocket-Protocol once; the same ticket again → 401", async () => {
       const ticket = await mint();
-      (await upgrade(8000, { ws_ticket: ticket })).status(503).body().has("$.error", "sandbox not ready (status: stopped)");
-      (await upgrade(8000, { ws_ticket: ticket })).status(401);
+      (await upgrade(8000, {}, protocols(ticket))).status(503).body().has("$.error", "sandbox not ready (status: stopped)");
+      (await upgrade(8000, {}, protocols(ticket))).status(401);
     });
 
     await ctx.step("a ticket for port 8000 does not open port 3000, and a forged ticket opens nothing → 401", async () => {
-      (await upgrade(3000, { ws_ticket: await mint(8000) })).status(401);
-      (await upgrade(8000, { ws_ticket: "forged.ticket" })).status(401);
+      (await upgrade(3000, {}, protocols(await mint(8000)))).status(401);
+      (await upgrade(8000, {}, protocols("forged.ticket"))).status(401);
+    });
+
+    await ctx.step("a ticket offered without the kortix.v1 subprotocol → 400", async () => {
+      (await upgrade(8000, {}, { "sec-websocket-protocol": `kortix.ws-ticket.${await mint()}` })).status(400);
     });
 
     await ctx.step("a native client opens the upgrade with Authorization: Bearer and nothing in the URL", async () => {
@@ -187,8 +193,16 @@ flow(
       (await upgrade(8000, {})).status(401);
     });
 
-    await ctx.step("an installed client's deprecated ?token= still opens the upgrade", async () => {
-      (await upgrade(8000, { token: ownerToken })).status(503);
+    await ctx.step("a credential in the URL → 426 client_update_required, and the refused ticket stays unspent", async () => {
+      const ticket = await mint();
+      for (const query of [{ token: ownerToken }, { ws_ticket: ticket }, { ticket }, { access_token: ownerToken }, { preview_ticket: ticket }]) {
+        const r = await upgrade(8000, query);
+        r.status(426).headerEquals("cache-control", /\bno-store\b/).body().has("$.code", "client_update_required");
+        if (JSON.stringify(r.json()).includes(ownerToken) || JSON.stringify(r.json()).includes(ticket)) throw new Error("the refusal echoes a credential");
+      }
+      // A Bearer header beside a URL credential is refused too: the URL decides.
+      (await upgrade(8000, { token: ownerToken }, { authorization: `Bearer ${ownerToken}` })).status(426);
+      (await upgrade(8000, {}, protocols(ticket))).status(503);
     });
 
     await ctx.step("a plain HTTP request to the sandbox port never reads a token from its query, not even under /provision-stream → 401", async () => {

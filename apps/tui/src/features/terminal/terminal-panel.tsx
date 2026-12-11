@@ -6,7 +6,7 @@
  *   `/start` reports ready (`switched`). Every PTY hook below then resolves
  *   that same runtime: `useRuntimePtyList` reuses the session's ambient
  *   shell, `useCreatePty` spawns one when there is none, `useUpdatePty` sends
- *   the size, and `getPtyWebSocketUrl` mints the token-bearing socket URL.
+ *   the size, and `getPtyWebSocket` mints the socket URL and its single-use ticket subprotocol.
  *   None of them is given a URL by hand.
  *
  * The parked-box probe: a refused WebSocket upgrade reaches a client as a bare
@@ -27,7 +27,7 @@
 
 import { isSandboxNotReadyError, listKortixPty } from '@kortix/sdk';
 import {
-  getPtyWebSocketUrl,
+  getPtyWebSocket,
   useCreatePty,
   useRuntimePtyList,
   useUpdatePty,
@@ -114,7 +114,7 @@ export interface TerminalPanelProps {
    * dev-terminal.tsx` overrides it to hold the socket and drop it on purpose,
    * which is how the reconnect path is exercised against a live sandbox.
    */
-  openSocket?: (url: string) => PtySocket;
+  openSocket?: (url: string, protocols?: string[]) => PtySocket;
 }
 
 export function TerminalPanel({
@@ -192,7 +192,7 @@ export function TerminalPanel({
   useEffect(() => {
     if (!ptyId) return;
     const ptySession = new PtySession({
-      resolveUrl: ({ wake }) => getPtyWebSocketUrl(ptyId, undefined, { wake }),
+      resolveUrl: ({ wake }) => getPtyWebSocket(ptyId, undefined, { wake }),
       openSocket,
       onOutput: (text) => {
         try {

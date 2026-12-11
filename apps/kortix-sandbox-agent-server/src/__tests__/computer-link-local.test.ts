@@ -55,7 +55,9 @@ class FakeComputer {
 
   constructor(port: number, ticket: string) {
     const ctx = signTestUserContext({ userId: 'user_1', sandboxId: 'sandbox_1', sandboxRole: 'owner' }, TEST_SANDBOX_TOKEN)
-    this.ws = new WebSocket(`ws://127.0.0.1:${port}/kortix/link?ticket=${ticket}`, { headers: { [KORTIX_USER_CONTEXT_HEADER]: ctx } } as unknown as string[])
+    this.ws = new WebSocket(`ws://127.0.0.1:${port}/kortix/link`, {
+      headers: { [KORTIX_USER_CONTEXT_HEADER]: ctx, 'X-Kortix-Daemon-Ticket': ticket },
+    } as unknown as string[])
     this.ws.binaryType = 'arraybuffer'
     this.opened = new Promise((resolve) => {
       this.ws.onopen = () => resolve()

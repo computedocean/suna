@@ -41,6 +41,16 @@ import { phoneChannelOnForProject } from './session';
  * Telnyx sends and takes L16 at 16 kHz, base64 in JSON `media` events. The
  * relay and the agent's server take raw PCM16 little-endian frames.
  *
+ * The two `?token=` values are not session credentials (CASA ADA 2.1.1): no
+ * person or API key is behind them, and they open nothing but this one call's
+ * audio. `/v1/phone/media` takes the signed `PhoneClientState` Telnyx echoes in
+ * the stream URL it dials (Telnyx sets that URL; it cannot sign a request).
+ * `audio_url` carries a 5-minute signed claim for one call id, given to the
+ * session's own agent. Both are HMAC-signed by this API, checked against the
+ * live call row, and redacted from logs (`redact-url-secrets.ts`). Moving them
+ * to headers (Telnyx `stream_auth_token`, an `Authorization` on `audio_url`)
+ * needs a live call to verify.
+ *
  * The stream format a `stream` call's server speaks:
  *   → text  {"type":"start","call_id","direction","number","counterpart","rate":16000,"encoding":"pcm_s16le"}
  *   → bin   caller audio, PCM16LE mono 16 kHz

@@ -376,12 +376,16 @@ export function parseComputerResponse(json: unknown): ComputerResponse | null {
  * The API checks the session may reach a person's computer (a private session
  * acting for that person), picks that person's computer, and calls the
  * computer agent's `computer.link` method over the agent's existing
- * connection. The agent dials `<runtimeUrl>/kortix/link?ticket=<ticket>` with
- * its machine credential. The daemon accepts only its current ticket.
+ * connection. The agent dials `<runtimeUrl>/kortix/link` with its machine
+ * credential in `Authorization` and the ticket in `COMPUTER_LINK_TICKET_HEADER`,
+ * never in the URL (CASA ADA 2.1.1). The API passes the ticket on in the same
+ * header. The daemon accepts only its current ticket.
  */
 export const COMPUTER_LINK_API_PATH = '/v1/computer/link';
 /** The daemon's ticket: 32 random bytes, base64url. */
 export const COMPUTER_LINK_TICKET = /^[A-Za-z0-9_-]{43}$/;
+/** The header the dial carries the daemon's ticket in (`KORTIX_DAEMON_TICKET_HEADER` in `websocket-auth.ts`). */
+export const COMPUTER_LINK_TICKET_HEADER = 'X-Kortix-Daemon-Ticket';
 export const COMPUTER_LINK_RPC_METHOD = 'computer.link';
 
 /** `computer.link` params: the session to link and where its daemon answers. */

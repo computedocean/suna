@@ -47,7 +47,6 @@ import { KORTIX_USER_CONTEXT_HEADER, verifyKortixUserContext } from '@/lib/korti
 // doesn't recognize) still opens a working terminal — see the lookup-or-
 // create handling in the `open` websocket handler below.
 const KORTIX_PTY_WS_PATH_RE = /^\/kortix\/pty(?:\/([^/]+))?\/connect\/?$/
-const KORTIX_USER_CONTEXT_QUERY_PARAM = '__kortix_user_context'
 
 // One per process: the periodic box telemetry (resources.ts). Started by
 // startProxy, read by /kortix/diag. Null in unit tests that build the app only.
@@ -96,8 +95,8 @@ function prepareKortixPtyWsUpgrade(
     }
   }
 
-  const header = req.headers.get(KORTIX_USER_CONTEXT_HEADER) ?? url.searchParams.get(KORTIX_USER_CONTEXT_QUERY_PARAM)
-  const auth = verifyKortixUserContext(header, cfg.sandboxToken)
+  // The signed user context rides its header only, never the URL (CASA ADA 2.1.1).
+  const auth = verifyKortixUserContext(req.headers.get(KORTIX_USER_CONTEXT_HEADER), cfg.sandboxToken)
   if (!auth.ok) {
     logger.warn('[pty] reject websocket', { reason: auth.reason, path: url.pathname })
     return { ok: false, response: jsonError(401, { error: 'unauthorized', reason: auth.reason }) }

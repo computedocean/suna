@@ -35,6 +35,9 @@ const ChromeSchema = z
     accessMode: z.enum(['always', 'ask', 'off']),
     tabScope: z.enum(['own', 'all']),
     online: z.boolean(),
+    updateRequired: z.boolean().openapi({
+      description: 'The extension is older than this server supports. No agent can use it until Chrome updates it.',
+    }),
     lastSeenAt: z.string().nullable(),
     createdAt: z.string(),
     activeSessions: z.array(ActiveSessionSchema),

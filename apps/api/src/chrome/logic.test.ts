@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  CHROME_EXTENSION_MIN_VERSION,
   ChromeError,
   chromeErrorBody,
+  chromeExtensionUpdateRequired,
   decideConsent,
   isOnline,
   isStopReason,
@@ -19,7 +21,7 @@ function row(over: Partial<ChromeRow> & { chromeId: string }): ChromeRow {
     brand: 'Chrome',
     os: 'macOS',
     profileLabel: null,
-    extensionVersion: '1.0.0',
+    extensionVersion: '1.0.2',
     accessMode: 'always',
     tabScope: 'own',
     lastSeenAt: new Date(NOW - 5_000),
@@ -56,8 +58,26 @@ describe('isOnline', () => {
 describe('toChromeDto', () => {
   test('maps the protocol Browser shape', () => {
     const dto = toChromeDto(row({ chromeId: 'b1', profileLabel: 'Work' }), [], NOW);
-    expect(dto).toMatchObject({ id: 'b1', online: true, profileLabel: 'Work', accessMode: 'always', activeSessions: [] });
+    expect(dto).toMatchObject({ id: 'b1', online: true, profileLabel: 'Work', accessMode: 'always', activeSessions: [], updateRequired: false });
     expect(dto.lastSeenAt).toBe(new Date(NOW - 5_000).toISOString());
+  });
+
+  test('an extension older than the minimum reports that it needs an update', () => {
+    expect(toChromeDto(row({ chromeId: 'b1', extensionVersion: '1.0.1' }), [], NOW).updateRequired).toBe(true);
+  });
+});
+
+// CASA ADA 2.1.1: Kortix in Chrome before 1.0.2 dials its bridge with a
+// credential in the URL, which the API refuses with 426. Its bridge can never
+// open, so an attach says "update" instead of failing in the extension.
+describe('chromeExtensionUpdateRequired', () => {
+  test('the minimum is 1.0.2', () => {
+    expect(CHROME_EXTENSION_MIN_VERSION).toBe('1.0.2');
+  });
+
+  test('older, unknown and malformed versions need an update; the minimum and newer do not', () => {
+    for (const version of ['1.0.1', '1.0.0', '0.9.9', null, '', 'abc']) expect(chromeExtensionUpdateRequired(version)).toBe(true);
+    for (const version of ['1.0.2', '1.0.10', '1.1.0', '2.0', '1.0.2.1']) expect(chromeExtensionUpdateRequired(version)).toBe(false);
   });
 });
 
@@ -130,6 +150,7 @@ describe('errors', () => {
     expect(status('chrome_access_off')).toBe(403);
     expect(status('chrome_denied')).toBe(403);
     expect(status('chrome_consent_timeout')).toBe(408);
+    expect(status('chrome_update_required')).toBe(409);
   });
   test('the body names the code and the page that connects a browser', () => {
     const body = chromeErrorBody('chrome_offline', 'https://kortix.com/');

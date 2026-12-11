@@ -1,6 +1,7 @@
 /**
  * The link to the person's computer, sandbox side: the socket the computer
- * agent dials (`/kortix/link?ticket=<t>`, through the API's sandbox proxy) and
+ * agent dials (`/kortix/link` with the ticket in `X-Kortix-Daemon-Ticket`,
+ * through the API's sandbox proxy; never in the URL, CASA ADA 2.1.1) and
  * the `ComputerFs` the `/computer` mount and `kortixd local` call through it.
  *
  * - The dial needs the signed user context and the daemon's current ticket
@@ -25,6 +26,7 @@ import {
   COMPUTER_LINK_MAX_FRAME,
   COMPUTER_LINK_MAX_IO,
   COMPUTER_LINK_PING_MS,
+  COMPUTER_LINK_TICKET_HEADER,
   COMPUTER_LINK_UNAVAILABLE,
   ComputerFrameKind,
   computerRequestTimeoutMs,
@@ -61,7 +63,6 @@ export const HELLO_TIMEOUT_MS = 10_000
 /** The largest frame the daemon accepts: a clipboard image response. */
 export const MAX_LINK_PAYLOAD = COMPUTER_LINK_MAX_CLIPBOARD_IMAGE + (COMPUTER_LINK_MAX_FRAME - COMPUTER_LINK_MAX_IO)
 
-const USER_CONTEXT_QUERY_PARAM = '__kortix_user_context'
 const FRAME_HEADER = 5
 const textDecoder = new TextDecoder('utf-8', { fatal: true })
 
@@ -497,11 +498,10 @@ export function createComputerLink(initial: RequesterConfig, opts: ComputerLinkO
 
     prepareUpgrade(req) {
       if (!config.sandboxToken) return { ok: false, response: json(503, { error: 'daemon not configured', detail: 'KORTIX_TOKEN unset' }) }
-      const url = new URL(req.url)
-      const header = req.headers.get(KORTIX_USER_CONTEXT_HEADER) ?? url.searchParams.get(USER_CONTEXT_QUERY_PARAM)
-      const auth = verifyKortixUserContext(header, config.sandboxToken)
+      // Both credentials ride headers only, never the URL (CASA ADA 2.1.1).
+      const auth = verifyKortixUserContext(req.headers.get(KORTIX_USER_CONTEXT_HEADER), config.sandboxToken)
       if (!auth.ok) return { ok: false, response: json(401, { error: 'unauthorized', reason: auth.reason }) }
-      const ticket = url.searchParams.get('ticket') ?? ''
+      const ticket = req.headers.get(COMPUTER_LINK_TICKET_HEADER) ?? ''
       if (!ticket || !requester.acceptsTicket(ticket)) {
         return { ok: false, response: json(403, { error: 'invalid or expired computer ticket', code: 'computer_bad_ticket' }) }
       }

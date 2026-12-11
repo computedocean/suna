@@ -3,13 +3,14 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   createKortixPty,
-  getKortixPtyWebSocketUrl,
+  getKortixPtyWebSocket,
   listKortixPty,
   removeKortixPty,
   updateKortixPty,
   type KortixPty,
 } from '../core/runtime/pty';
 import { getActiveRuntimeUrl } from '../browser/stores/server-store';
+import type { SandboxWebSocketTarget } from '../core/session/preview-auth';
 import { isPtyQueryEnabled, resolvePtyServerUrl } from './pty-query-state';
 import { useCurrentRuntime } from './use-current-runtime';
 
@@ -136,14 +137,34 @@ export function useUpdatePty(options?: PtyMutationOptions) {
 // ============================================================================
 
 /**
+ * What to dial for a terminal's live stream on `serverUrl` (default: the active
+ * runtime): `new WebSocket(target.url, target.protocols)`. The single-use
+ * ticket rides a subprotocol, never the URL (CASA ADA 2.1.1).
  * `opts.wake` marks a USER-INITIATED attach so the API resumes a parked box.
- * Automatic reconnect attempts must leave it off — see `getKortixPtyWebSocketUrl`.
+ * Automatic reconnect attempts must leave it off — see `getKortixPtyWebSocket`.
  */
-export async function getPtyWebSocketUrl(
+export async function getPtyWebSocket(
   ptyId: string,
   serverUrl?: string,
   opts?: { wake?: boolean },
+): Promise<SandboxWebSocketTarget> {
+  return getKortixPtyWebSocket(ptyId, serverUrl || getActiveRuntimeUrl(), opts);
+}
+
+/**
+ * @deprecated Use `getPtyWebSocket(ptyId, serverUrl, opts)` and dial
+ * `new WebSocket(target.url, target.protocols)`. The API refuses every
+ * credential in a WebSocket URL with 426 (CASA ADA 2.1.1), so this name
+ * rejects. Kept permanently.
+ */
+export async function getPtyWebSocketUrl(
+  _ptyId: string,
+  _serverUrl?: string,
+  _opts?: { wake?: boolean },
 ): Promise<string> {
-  return getKortixPtyWebSocketUrl(ptyId, serverUrl || getActiveRuntimeUrl(), opts);
+  throw new Error(
+    'getPtyWebSocketUrl: the Kortix API refuses a credential in a WebSocket URL. ' +
+      'Use getPtyWebSocket(ptyId, serverUrl) and dial new WebSocket(target.url, target.protocols).',
+  );
 }
 

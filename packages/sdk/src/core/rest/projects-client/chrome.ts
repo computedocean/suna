@@ -28,6 +28,12 @@ export interface ChromeConnection {
   tabScope: ChromeTabScope;
   /** The extension's control socket answered in the last 75 s. */
   online: boolean;
+  /**
+   * The extension is older than this server supports, and no session can use
+   * the browser until Chrome updates it. Absent from a server that predates
+   * the field.
+   */
+  updateRequired?: boolean;
   lastSeenAt: string | null;
   createdAt: string;
   /** Sessions that drive the browser now. */

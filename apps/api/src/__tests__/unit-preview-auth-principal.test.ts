@@ -242,7 +242,7 @@ describe('authenticatePreviewPrincipalDetailed — which credentials prove a pri
 });
 
 // The same extraction priority as combinedAuth: Bearer, then X-Kortix-Token,
-// then ?token=, then the __preview_session cookie.
+// then the __preview_session cookie. Never the URL (CASA ADA 2.1.1).
 describe('extractPreviewToken', () => {
   test.each([
     [
@@ -256,17 +256,18 @@ describe('extractPreviewToken', () => {
       'tok-bearer',
     ],
     [
-      'X-Kortix-Token beats the query and the cookie',
+      'X-Kortix-Token beats the cookie',
       'http://p3000-sbx.localhost:8008/x?token=tok-query',
       { 'X-Kortix-Token': 'tok-kx', Cookie: '__preview_session=tok-cookie' },
       'tok-kx',
     ],
     [
-      '?token= beats the cookie',
+      'a ?token= in the URL is never read: the cookie wins',
       'http://p3000-sbx.localhost:8008/x?token=tok-query',
       { Cookie: '__preview_session=tok-cookie' },
-      'tok-query',
+      'tok-cookie',
     ],
+    ['a ?token= in the URL alone is no credential', 'http://p3000-sbx.localhost:8008/x?token=tok-query', {}, null],
     [
       'the __preview_session cookie, among others',
       'http://p3000-sbx.localhost:8008/x',

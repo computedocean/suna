@@ -1,11 +1,14 @@
 /**
- * The credential a browser WebSocket to a sandbox port carries: `?ws_ticket=`.
+ * The credential a browser WebSocket to a sandbox port carries, in a header.
  *
  * A browser cannot put an `Authorization` header on a WebSocket, so the PTY
  * terminal, the voice call and the Chrome bridge used to send the session
- * token as `?token=`. A URL reaches proxy logs, history and error reports
- * (CASA ADA 2.1.1). Each of them now trades its bearer for a ticket first
- * (`POST /v1/p/ws-ticket`, `routes/ws-ticket.ts`) and dials with the ticket.
+ * token as `?token=`, then this ticket as `?ws_ticket=`. A URL reaches proxy
+ * logs, history and error reports (CASA ADA 2.1.1). Each of them now trades its
+ * bearer for a ticket first (`POST /v1/p/ws-ticket`, `routes/ws-ticket.ts`) and
+ * offers it as the `kortix.ws-ticket.<ticket>` subprotocol, in the
+ * `Sec-WebSocket-Protocol` request header
+ * (`@kortix/api-contract/websocket-auth`). The API refuses either in a URL.
  *
  * A ticket is a signed preview session (`preview-session.ts`) with its own
  * signing purpose, so it can never be used as a preview cookie or a preview
@@ -17,8 +20,6 @@ import type { PreviewPrincipal } from './preview-auth';
 import { sandboxHostLabel } from './preview-hosts';
 import { mintPreviewSession, verifyPreviewSession, type PreviewSession } from './preview-session';
 
-/** The query parameter. Not `ticket`: the Chrome bridge passes its own `?ticket=` through to kortixd. */
-export const WS_TICKET_PARAM = 'ws_ticket';
 export const WS_TICKET_TTL_SECONDS = 60;
 
 export type WsTicketSession = Extract<PreviewSession, { kind: 'principal' }>;

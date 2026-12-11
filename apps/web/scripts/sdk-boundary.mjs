@@ -116,6 +116,7 @@ const FORBIDDEN_RUNTIME_IDENTIFIERS = new Set([
   'getClient',
   'createKortixPty',
   'getKortixPtyWebSocketUrl',
+  'getKortixPtyWebSocket',
   'removeKortixPty',
 ]);
 

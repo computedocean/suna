@@ -23418,6 +23418,7 @@
     "disconnected": "Browser getrennt",
     "disconnectFailed": "Der Browser konnte nicht getrennt werden. Versuche es erneut.",
     "updateFailed": "Die Änderung konnte nicht gespeichert werden. Versuche es erneut.",
+    "updateRequired": "Kortix in Chrome ist in diesem Browser veraltet. Agenten können ihn erst nach dem Update nutzen. Chrome aktualisiert die Erweiterung innerhalb weniger Stunden. Für ein sofortiges Update öffne chrome://extensions, aktiviere den Entwicklermodus und klicke auf Aktualisieren.",
     "loadFailed": "Deine Browser konnten nicht geladen werden.",
     "retry": "Erneut versuchen",
     "access": {

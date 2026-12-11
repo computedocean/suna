@@ -1,7 +1,7 @@
 'use client';
 
 import { listKortixPty, type Pty } from '@kortix/sdk';
-import { getPtyWebSocketUrl, useUpdatePty } from '@kortix/sdk/react';
+import { getPtyWebSocket, useUpdatePty } from '@kortix/sdk/react';
 import type { Terminal as XTerm } from '@xterm/xterm';
 import type { RefObject } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -167,7 +167,7 @@ export function startPtyConnection(input: PtyConnectionLifecycleInput): () => vo
   const connectWebSocket = async () => {
     if (disposedRef.current) return;
     // A user-initiated attach (panel open, a control) may WAKE a parked
-    // sandbox — see getPtyWebSocketUrl. The flag stays armed across the wake
+    // sandbox — see getPtyWebSocket. The flag stays armed across the wake
     // retries: the API holds the row `stopped` until the provider confirms
     // the box, so every dial during the wake is refused and the attach that
     // finally opens is still the one the user asked for.
@@ -181,9 +181,9 @@ export function startPtyConnection(input: PtyConnectionLifecycleInput): () => vo
     connectionIdRef.current = myConnectionId;
     hadErrorRef.current = false;
 
-    let wsUrl = '';
+    let target: { url: string; protocols: string[] };
     try {
-      wsUrl = await getPtyWebSocketUrl(pty.id, serverUrl, { wake });
+      target = await getPtyWebSocket(pty.id, serverUrl, { wake });
     } catch (err) {
       console.error('[PtyTerminal] Failed to resolve WebSocket URL:', err);
       void handleAttachFailure(myConnectionId);
@@ -192,11 +192,11 @@ export function startPtyConnection(input: PtyConnectionLifecycleInput): () => vo
 
     // Bail out if a newer connection was requested while we were resolving the URL
     if (connectionIdRef.current !== myConnectionId || disposedRef.current) return;
-    // `wsUrl` carries a single-use ticket as a query param (see
-    // getKortixPtyWebSocketUrl). Log the origin+path only — never the query string.
-    console.log('[PtyTerminal] Connecting WebSocket:', wsUrl.split('?')[0]);
+    // The single-use ticket rides Sec-WebSocket-Protocol (see
+    // getPtyWebSocket); the URL carries none (CASA ADA 2.1.1).
+    console.log('[PtyTerminal] Connecting WebSocket:', target.url.split('?')[0]);
 
-    const ws = new WebSocket(wsUrl);
+    const ws = new WebSocket(target.url, target.protocols);
     wsRef.current = ws;
     const connectStartedAt = Date.now();
 

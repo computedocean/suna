@@ -23,7 +23,8 @@
     "./claude-agent": "./src/claude-agent.ts",
     "./wire-values": "./src/wire-values.ts",
     "./terminal": "./src/terminal.ts",
-    "./computer-link": "./src/computer-link.ts"
+    "./computer-link": "./src/computer-link.ts",
+    "./websocket-auth": "./src/websocket-auth.ts"
   },
   "scripts": {
     "typecheck": "tsgo --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsgo.tsbuildinfo",

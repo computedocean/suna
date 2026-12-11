@@ -177,8 +177,12 @@ function upgrade(opts: {
   query?: string;
   headers?: Record<string, string>;
 } = {}) {
-  const { path = '/kortix/link', port = 8000, query = `?ticket=${TICKET}` } = opts;
-  const headers = opts.headers ?? { authorization: `Bearer ${MACHINE_TOKEN}`, 'x-tunnel-id': TUNNEL };
+  const { path = '/kortix/link', port = 8000, query = '' } = opts;
+  const headers = opts.headers ?? {
+    authorization: `Bearer ${MACHINE_TOKEN}`,
+    'x-tunnel-id': TUNNEL,
+    'x-kortix-daemon-ticket': TICKET,
+  };
   const url = new URL(`http://api.test/v1/p/${sandboxId}/${port}${path}${query}`);
   return preparePreviewWsUpgrade(url, new Headers({ upgrade: 'websocket', ...headers }));
 }
@@ -196,13 +200,15 @@ async function openLink() {
 }
 
 describe('the computer credential opens the link', () => {
-  test('the machine token on /kortix/link port 8000 reaches the daemon as its owner, ticket kept, token never forwarded', async () => {
+  test('the machine token on /kortix/link port 8000 reaches the daemon as its owner, ticket in a header, token never forwarded', async () => {
     const { upstream, prepared } = await openLink();
     expect(prepared.ok).toBe(true);
     expect(verifyCalls).toEqual([[TUNNEL, MACHINE_TOKEN]]);
     const target = new URL(upstream.url);
     expect(target.pathname).toBe('/kortix/link');
-    expect(target.searchParams.get('ticket')).toBe(TICKET);
+    // CASA ADA 2.1.1: the daemon's ticket rides a header on every leg, never the URL.
+    expect(target.search).toBe('');
+    expect(upstream.init.headers['X-Kortix-Daemon-Ticket']).toBe(TICKET);
     expect(upstream.init.headers['X-Kortix-User-Context']).toBe(`signed-for:${OWNER}`);
     expect(JSON.stringify(upstream.init.headers)).not.toContain(MACHINE_TOKEN);
     expect(upstream.url).not.toContain(MACHINE_TOKEN);
@@ -265,8 +271,23 @@ describe('the computer credential is refused everywhere else', () => {
     expect(await upgrade()).toMatchObject({ status: 401 });
   });
 
-  test('the machine token in ?token= is never a machine credential: 401', async () => {
-    expect(await upgrade({ headers: {}, query: `?ticket=${TICKET}&token=${MACHINE_TOKEN}` })).toMatchObject({ ok: false, status: 401 });
+  test('the machine token in ?token= is never a machine credential: 426, update the app', async () => {
+    expect(await upgrade({ headers: {}, query: `?token=${MACHINE_TOKEN}` })).toMatchObject({
+      ok: false,
+      status: 426,
+      code: 'client_update_required',
+    });
+    expect(verifyCalls).toHaveLength(0);
+  });
+
+  // A computer agent built before the ticket moved to a header (desktop, CLI).
+  test("an old agent's ?ticket= is refused before the machine credential is read: 426", async () => {
+    const refused = await upgrade({
+      query: `?ticket=${TICKET}`,
+      headers: { authorization: `Bearer ${MACHINE_TOKEN}`, 'x-tunnel-id': TUNNEL },
+    });
+    expect(refused).toMatchObject({ ok: false, status: 426, code: 'client_update_required' });
+    expect(JSON.stringify(refused)).not.toContain(TICKET);
     expect(verifyCalls).toHaveLength(0);
   });
 });
@@ -315,7 +336,7 @@ describe('the computer must be the private session owner\'s', () => {
 
 describe('only a computer may link', () => {
   test('a person (JWT) on /kortix/link: 403', async () => {
-    expect(await upgrade({ headers: {}, query: `?ticket=${TICKET}&token=${PERSON_JWT}` })).toEqual({
+    expect(await upgrade({ headers: { authorization: `Bearer ${PERSON_JWT}`, 'x-kortix-daemon-ticket': TICKET } })).toEqual({
       ok: false,
       status: 403,
       message: 'only a computer may link',
@@ -323,11 +344,11 @@ describe('only a computer may link', () => {
   });
 
   test("the sandbox's own session token on /kortix/link: 403", async () => {
-    expect(await upgrade({ headers: {}, query: `?ticket=${TICKET}&token=${SESSION_BOUND_PAT}` })).toMatchObject({ ok: false, status: 403 });
+    expect(await upgrade({ headers: { authorization: `Bearer ${SESSION_BOUND_PAT}`, 'x-kortix-daemon-ticket': TICKET } })).toMatchObject({ ok: false, status: 403 });
   });
 
   test('a person on /kortix/link of an app port is an ordinary app path', async () => {
-    const prepared = await upgrade({ port: 3000, headers: {}, query: `?token=${PERSON_JWT}` });
+    const prepared = await upgrade({ port: 3000, headers: { authorization: `Bearer ${PERSON_JWT}` } });
     expect(prepared.ok).toBe(true);
   });
 });
