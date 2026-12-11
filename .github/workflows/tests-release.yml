@@ -550,7 +550,8 @@ jobs:
   classical-crypto:
     name: added classical public-key crypto
     runs-on: ${{ vars.CI_RUNNER_S || 'ubuntu-24.04' }}
-    timeout-minutes: 5
+    # A full-history checkout takes 1.3-2 min; on 2026-12-11 one took over 5 on a slow runner and failed the gate.
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:

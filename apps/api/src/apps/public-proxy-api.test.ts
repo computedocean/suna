@@ -32,6 +32,9 @@ mock.module('./access', () => ({
 }));
 
 const { appApiProxyResponse } = await import('./public-proxy-api');
+// The App cookie is refused when it predates a password change (#14178); that read needs a database. No change recorded here.
+const { __setPasswordChangeLoaderForTests } = await import('../shared/password-change');
+__setPasswordChangeLoaderForTests(async () => null);
 
 function appRow(overrides: Record<string, unknown> = {}) {
   return {
