@@ -90,6 +90,28 @@ export function menuRow(size: MenuRowSize, tone: MenuRowTone, className?: string
 }
 
 /**
+ * A drawer row (`drawer.tsx`) is a menu row on a button. A button has no
+ * `data-highlighted`, and a tap must not leave the first row lit: a pointer
+ * hover, a press and keyboard focus light it.
+ */
+const DRAWER_ROW_TONE: Record<MenuRowTone, string> = {
+  default:
+    'text-foreground/80 hover:bg-primary/10 hover:text-foreground active:bg-primary/10 active:text-foreground focus-visible:bg-primary/10 focus-visible:text-foreground data-[state=open]:bg-primary/10',
+  destructive:
+    'text-destructive hover:bg-destructive/10 active:bg-destructive/10 focus-visible:bg-destructive/10',
+};
+
+export function drawerRow(size: MenuRowSize, tone: MenuRowTone, className?: string) {
+  return cn(
+    MENU_ROW_BASE,
+    MENU_ROW_SIZE[size],
+    DRAWER_ROW_TONE[tone],
+    'cursor-default text-start disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50',
+    className,
+  );
+}
+
+/**
  * The floating surface. Every panel that opens over the page wears it:
  * `DropdownMenuContent` / `SubContent`, `ContextMenuContent` / `SubContent`,
  * `SelectContent`, `PopoverContent`.

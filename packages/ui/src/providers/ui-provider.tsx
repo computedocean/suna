@@ -44,6 +44,8 @@ export interface UiStrings {
   cancel: string;
   /** Screen-reader label of the Dialog and Sheet close button. */
   close: string;
+  /** A phone menu sheet's Back, from a submenu to its parent. */
+  back: string;
   /** CommandDialog screen-reader title. */
   commandPaletteTitle: string;
   /** CommandDialog screen-reader description. */
@@ -54,6 +56,7 @@ export const defaultUiStrings: UiStrings = {
   confirm: 'Confirm',
   cancel: 'Cancel',
   close: 'Close',
+  back: 'Back',
   commandPaletteTitle: 'Command Palette',
   commandPaletteDescription: 'Search for a command to run...',
 };

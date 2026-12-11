@@ -170,6 +170,7 @@ export function KortixUiProvider({ children }: { children: ReactNode }) {
       confirm: common('confirm'),
       cancel: common('cancel'),
       close: common('close'),
+      back: common('back'),
       commandPaletteTitle: palette('title'),
       commandPaletteDescription: palette('description'),
     }),

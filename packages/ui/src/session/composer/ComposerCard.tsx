@@ -542,7 +542,7 @@ export function ComposerCard({
               : inline
                 ? // Open: the same inset as one row on every side, and a shorter scroll (70% of the full composer's).
                   'flex min-w-0 flex-col p-1.5 [&_[contenteditable]]:max-h-[31vh] sm:[&_[contenteditable]]:max-h-[28vh]'
-                : 'flex min-w-0 flex-col px-2 pb-2',
+                : 'flex min-w-0 flex-col px-1.5 pb-1.5',
             lockForApproval && 'composer-locked-approval',
             (attachedFiles.length > 0 || pastes.length > 0) && 'pt-3',
           )}
@@ -567,7 +567,7 @@ export function ComposerCard({
               collapsed
                 ? // One line, centred on the buttons: no empty min-height under it, and the paperclip's own inset as the gap.
                   // Up 1px: the line box centres the descenders too, so the letters sat ~1.5px under the icons' centre.
-                  'col-start-2 row-start-1 -translate-y-px py-1 pr-1 pl-0 [&_[contenteditable]]:min-h-0' : inline ? 'px-1.5 pt-2 pb-3' : 'px-1 pb-9',
+                  'col-start-2 row-start-1 -translate-y-px py-1 pr-1 pl-0 [&_[contenteditable]]:min-h-0' : inline ? 'px-1.5 pt-2 pb-3' : 'px-1 pb-4 sm:pb-9',
             )}
             onMouseDown={(e) => {
               if (

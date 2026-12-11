@@ -309,6 +309,7 @@ export function SessionConnectingBanner({
           <Button
             type="button"
             variant="outline"
+            size="xs"
             className="shrink-0 active:scale-[0.96]"
             disabled={restart.isPending}
             onClick={restart.restart}

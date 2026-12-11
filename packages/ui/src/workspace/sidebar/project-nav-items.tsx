@@ -12,6 +12,8 @@ import {
   useCapabilityAccess,
 } from '../../internal/layout/project-settings-nav';
 import { isProjectAdminPath, useOpenNewAgent } from '../../internal/layout/project-capability-nav';
+import { NAV_ROW_ACTION_CLASS } from '../../internal/layout/project-nav-row';
+import { useDrawerViewport } from '../../primitives/drawer';
 import { PROJECT_ACTIONS } from '../../internal/lib/project-actions';
 import { useProjectCan } from '../../internal/lib/use-project-can';
 import { Button } from '../../primitives/button';
@@ -129,6 +131,10 @@ function MoreNavItem({ projectId, layout }: { projectId: string; layout: readonl
   const t = useTranslations('sidebar');
   const meta = useNavRowMeta(projectId);
   const isMobile = useIsMobile();
+  // Below 768px the menu opens as a modal drawer: a click opens it.
+  // Hover-to-open would open the modal drawer, whose overlay fires pointerleave
+  // on this row and closes it again.
+  const sheet = useDrawerViewport();
   const { setOpenMobile } = useSidebar();
   const [open, setOpen] = useState(false);
   const closeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -141,12 +147,12 @@ function MoreNavItem({ projectId, layout }: { projectId: string; layout: readonl
   // A mouse opens the menu on hover. Touch and keyboard keep the click and Enter/Space toggle.
   const cancelClose = () => clearTimeout(closeTimer.current);
   const hoverOpen = (e: PointerEvent) => {
-    if (e.pointerType !== 'mouse') return;
+    if (e.pointerType !== 'mouse' || sheet) return;
     cancelClose();
     setOpen(true);
   };
   const hoverClose = (e: PointerEvent) => {
-    if (e.pointerType !== 'mouse') return;
+    if (e.pointerType !== 'mouse' || sheet) return;
     cancelClose();
     closeTimer.current = setTimeout(() => setOpen(false), HOVER_CLOSE_DELAY_MS);
   };
@@ -167,7 +173,7 @@ function MoreNavItem({ projectId, layout }: { projectId: string; layout: readonl
             onPointerLeave={hoverClose}
             // Hover already opened it: the click must not toggle it shut.
             onPointerDown={(e) => {
-              if (e.pointerType === 'mouse' && open) e.preventDefault();
+              if (e.pointerType === 'mouse' && open && !sheet) e.preventDefault();
             }}
           >
             <span className="shrink-0">
@@ -248,7 +254,7 @@ function CustomizeNavEntry({ projectId }: { projectId: string }) {
   };
 
   return (
-    <SidebarMenuItem className="group/customize">
+    <SidebarMenuItem className="group/nav-row">
       <SidebarMenuButton asChild isActive={isProjectAdminPath(pathname)} className="text-sidebar-foreground pr-8">
         {/* Prefetched: the sidebar swaps to the panel's rail on the click,
             and the page should be there when the swap lands. */}
@@ -273,13 +279,13 @@ function CustomizeNavEntry({ projectId }: { projectId: string }) {
             size="icon-xs"
             type="button"
             aria-label={tTabs('newAgent')}
-            className="absolute top-1/2 right-1 -translate-y-1/2 opacity-100 transition-opacity group-focus-within/customize:opacity-100 group-hover/customize:opacity-100 md:opacity-0"
+            className={NAV_ROW_ACTION_CLASS}
             onClick={() => {
               close();
               openNewAgent();
             }}
           >
-            <PlusIcon className="size-4" />
+            <PlusIcon />
           </Button>
         </Hint>
       ) : null}

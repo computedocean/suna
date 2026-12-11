@@ -136,7 +136,7 @@ export function ProjectBotsNavItem({ projectId }: { projectId: string }) {
             <Hint label={tBot('newBot')} side="top">
               <Button
                 variant="secondary"
-                size="icon"
+                size="icon-xs"
                 type="button"
                 aria-label={tBot('newBot')}
                 className={NAV_ROW_ACTION_CLASS}
