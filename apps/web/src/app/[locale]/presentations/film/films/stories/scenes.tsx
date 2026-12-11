@@ -10,12 +10,17 @@ import {
 } from '@/features/marketing/stories/art/one-table-scene';
 import { createOwnRoofScene } from '@/features/marketing/stories/art/own-roof-scene';
 import { createSomedayScene } from '@/features/marketing/stories/art/someday-scene';
+import {
+  createTheMeterScene,
+  THE_METER_STAGE,
+} from '@/features/marketing/stories/art/the-meter-scene';
 import { goHome } from '@/features/marketing/stories/go-home/content';
 import { houseRecipes } from '@/features/marketing/stories/house-recipes/content';
 import { oneTable } from '@/features/marketing/stories/one-table/content';
 import { ownRoof } from '@/features/marketing/stories/own-roof/content';
 import type { StorySlug } from '@/features/marketing/stories/registry';
 import { someday } from '@/features/marketing/stories/someday/content';
+import { theMeter } from '@/features/marketing/stories/the-meter/content';
 import type { ReactNode } from 'react';
 
 import {
@@ -25,6 +30,7 @@ import {
   OneTableArt,
   OwnRoofArt,
   SomedayArt,
+  TheMeterArt,
 } from './story-art';
 import type { MakeScene } from './story-scene';
 
@@ -70,5 +76,11 @@ export const STORY_SCENES: Record<StorySlug, StorySceneDef> = {
       createHouseRecipesScene(part, parts, { copy: houseRecipes, onTheme }),
     art: () => <HouseRecipesArt />,
     stageClass: HOUSE_RECIPES_STAGE,
+  },
+  'the-meter': {
+    // Night throughout: its words take the dark tokens.
+    make: (part, parts) => createTheMeterScene(part, parts, { copy: theMeter }),
+    art: () => <TheMeterArt />,
+    stageClass: THE_METER_STAGE,
   },
 };

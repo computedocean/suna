@@ -146,7 +146,8 @@ export const ONE_TABLE_TIMELINE: Timeline = {
 };
 
 const KEYS: readonly Key[] = [
-  [0, 800, 452, 800, 580, 0, 700, 500],
+  // The opening pushes in, so the first scroll moves the picture.
+  [0, 800, 452, 880, 638, 0, 770, 550],
   [1.05, 800, 450, 780, 560, 0, 690, 490],
   // A phone sees one row of booths whole, the other row out of frame.
   [1.4, 800, 322, 660, 300, 0, 520, 296, 800],

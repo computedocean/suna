@@ -96,6 +96,17 @@ export const STORIES = [
       'Keep your team’s skills, prompts and company memory in one place. Every agent works from it, and when an agent proposes a change, a person approves it.',
     shows: ['Skills', 'Prompts', 'Memory'],
   },
+  {
+    slug: 'the-meter',
+    title: 'The meter',
+    metaTitle: 'The meter: run AI agents on your Claude or ChatGPT subscription',
+    description:
+      'Run your AI agents on the Claude and ChatGPT plans you already pay for. Kortix charges nothing for those requests. Add a plan for every team.',
+    audience: 'For teams with a big AI bill',
+    summary:
+      'Connect the Claude or ChatGPT plans you already pay for, and your agents run on them. Kortix charges nothing for those model requests. Add as many plans as you want: when one reaches its limit, the next takes over.',
+    shows: ['Claude and ChatGPT plans', 'Several plans per workspace', 'The next plan at the limit'],
+  },
 ] as const satisfies readonly Story[];
 
 export type StorySlug = (typeof STORIES)[number]['slug'];

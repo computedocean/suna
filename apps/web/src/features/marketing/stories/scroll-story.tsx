@@ -177,9 +177,12 @@ export function ScrollStory({
           </Link>
           <span
             data-part="hint"
-            className="text-muted-foreground absolute bottom-5 left-1/2 hidden -translate-x-1/2 text-sm whitespace-nowrap sm:block"
+            className="text-muted-foreground pointer-events-none absolute bottom-5 left-1/2 -translate-x-1/2 text-sm whitespace-nowrap"
           >
-            {copy.hint} ↓
+            {copy.hint}{' '}
+            <span data-arrow className="inline-block">
+              ↓
+            </span>
           </span>
           <div
             aria-hidden

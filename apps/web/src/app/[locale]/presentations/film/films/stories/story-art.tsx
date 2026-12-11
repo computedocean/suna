@@ -27,9 +27,15 @@ import {
 } from '@/features/marketing/stories/art/one-table-props';
 import { RoofShades } from '@/features/marketing/stories/art/own-roof-props';
 import { SomedayShades } from '@/features/marketing/stories/art/someday-props';
+import {
+  ChatPhone,
+  MeterCab,
+  MeterShades,
+} from '@/features/marketing/stories/art/the-meter-props';
 import { closeTheLid } from '@/features/marketing/stories/close-the-lid/content';
 import { goHome } from '@/features/marketing/stories/go-home/content';
 import { oneTable } from '@/features/marketing/stories/one-table/content';
+import { theMeter } from '@/features/marketing/stories/the-meter/content';
 
 export { DawnGlow } from '@/features/marketing/stories/art/close-the-lid-props';
 export { MorningGlow } from '@/features/marketing/stories/art/go-home-props';
@@ -37,6 +43,7 @@ export { HearthShade } from '@/features/marketing/stories/art/house-recipes-prop
 export { PaperGlow } from '@/features/marketing/stories/art/one-table-props';
 export { RoofNightGlow } from '@/features/marketing/stories/art/own-roof-props';
 export { SomedayGlow } from '@/features/marketing/stories/art/someday-props';
+export { MeterNightGlow } from '@/features/marketing/stories/art/the-meter-props';
 
 export function GoHomeArt() {
   return (
@@ -99,6 +106,16 @@ export function HouseRecipesArt() {
     <>
       <canvas data-part="table" aria-hidden className="absolute inset-0 block size-full" />
       <RecipeShades />
+    </>
+  );
+}
+
+export function TheMeterArt() {
+  return (
+    <>
+      <MeterCab copy={theMeter} />
+      <MeterShades />
+      <ChatPhone copy={theMeter.phone} />
     </>
   );
 }
