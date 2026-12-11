@@ -6,11 +6,12 @@ import { cn } from '../../lib/utils';
 import { SETTINGS_ROW_GROUP_CLASS } from '../../primitives/settings-row';
 
 /**
- * The Bot settings card: the settings row group (`SETTINGS_ROW_GROUP_CLASS`).
- * It hangs into the pane's gutter by the row inset, so every row's text
- * starts on the pane's text keyline, and its hairlines run text edge to text edge.
+ * The Bot settings card: the settings row group (`SETTINGS_ROW_GROUP_CLASS`)
+ * without its gutter hang. The pane's other blocks (the General hero, the
+ * Instructions field, the Apps search) fill the pane's column edge to edge,
+ * so the card does too: every box in a pane shares one left and right edge.
  */
-export const BOT_SETTINGS_CARD = SETTINGS_ROW_GROUP_CLASS;
+export const BOT_SETTINGS_CARD = cn(SETTINGS_ROW_GROUP_CLASS, 'sm:mx-0');
 
 /** One card row: the inset every row of every pane shares, so text starts on one x. */
 export const BOT_SETTINGS_ROW = 'flex min-h-14 items-center gap-4 px-4 py-3';

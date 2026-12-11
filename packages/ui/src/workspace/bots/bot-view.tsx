@@ -11,6 +11,8 @@ import { useTranslations } from '../../i18n';
 import { markSessionOnScreen } from '../../internal/lib/web-notifications';
 import { ProjectScope } from '../../internal/project-scope';
 import { uiRoutes } from '../../lib/routes';
+import { SESSION_BAR_CLASS } from '../../internal/layout/panel-chrome';
+import { useKortixComputerStore } from '../../internal/stores/kortix-computer-store';
 import { cn } from '../../lib/utils';
 import { hasOpenFloatingLayer } from '../../lib/z-stack';
 import { Button } from '../../primitives/button';
@@ -89,9 +91,7 @@ export function BotView({ projectId, botId }: { projectId: string; botId: string
 export function BotLoadingShell() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="kx-titlebar-row kx-capability-titlebar border-border flex shrink-0 border-b px-2">
-        <div className="kx-titlebar-tabs h-12" />
-      </div>
+      <div className={cn(SESSION_BAR_CLASS, 'kx-titlebar-row kx-capability-titlebar px-2')} />
       <ChatLoading />
     </div>
   );
@@ -331,6 +331,21 @@ function BotLayout({
     [setTabState],
   );
   const mode: PanelMode | null = fileOpen ? 'file' : detailsOpen ? 'details' : null;
+  // Full screen (the viewer's expand button): the file panel covers the whole Bot page,
+  // as on a session page. It is the same panel, restyled, so a live shell keeps its
+  // connection. Closing the file, or leaving the page, ends full screen.
+  const isExpanded = useKortixComputerStore((state) => state.isExpanded);
+  const toggleExpanded = useKortixComputerStore((state) => state.toggleExpanded);
+  const expanded = isExpanded && mode === 'file';
+  useEffect(() => {
+    if (isExpanded && mode !== 'file') toggleExpanded();
+  }, [isExpanded, mode, toggleExpanded]);
+  useEffect(
+    () => () => {
+      if (useKortixComputerStore.getState().isExpanded) useKortixComputerStore.getState().toggleExpanded();
+    },
+    [],
+  );
 
   const toggleDetails = useCallback(() => {
     if (fileOpen) {
@@ -382,13 +397,15 @@ function BotLayout({
   }, [mode, setDetailsOpen]);
 
   return (
-    <ResizablePanelGroup direction="horizontal" autoSaveId="kortix:bot-panel-split" className="min-h-0 flex-1 overflow-hidden">
+    <ResizablePanelGroup direction="horizontal" autoSaveId="kortix:bot-panel-split" className="relative min-h-0 flex-1 overflow-hidden">
       <ResizablePanel
         id="bot-chat"
         order={1}
         minSize={35}
         defaultSize={65}
         className={cn('flex min-w-0 flex-col', mode && 'max-xl:hidden')}
+        aria-hidden={expanded || undefined}
+        inert={expanded || undefined}
       >
         <BotHeader
           projectId={projectId}
@@ -404,7 +421,15 @@ function BotLayout({
         <>
           {/* A 1px hairline with a 12px hit strip, as between a channel and its details. */}
           <ResizableHandle className="w-0 border-l after:absolute after:inset-y-0 after:-left-1.5 after:w-3 max-xl:hidden" />
-          <ResizablePanel id="bot-details" order={2} minSize={25} maxSize={50} defaultSize={35} className="flex min-w-0 flex-col">
+          <ResizablePanel
+            id="bot-details"
+            order={2}
+            minSize={25}
+            maxSize={50}
+            defaultSize={35}
+            // Full screen: out of the split and over the chat, edge to edge.
+            className={cn('bg-background flex min-w-0 flex-col', expanded && 'absolute inset-0 z-[35]')}
+          >
             {mode === 'file' ? (
               <SessionDetailPanel />
             ) : (
@@ -459,12 +484,14 @@ function BotHeader({
   const waiting = useNeedsYou(projectId).data?.by_bot[bot.bot_id] ?? 0;
   const sidebar = useOptionalSidebar();
   return (
-    // Below `md` this row is the page's first: the same title-bar classes as `ProjectPageHeader` clear the desktop window controls.
+    // The session page's bar (`SESSION_BAR_CLASS`): its rule meets the rule under the right
+    // panel's Terminal, browser or file header as one line. `kx-titlebar-row` clears the
+    // desktop window controls, as on the session header.
     <div
-      className="kx-titlebar-row kx-capability-titlebar border-border relative flex shrink-0 items-center gap-2 border-b px-2"
+      className={cn(SESSION_BAR_CLASS, 'kx-titlebar-row kx-capability-titlebar relative gap-2 px-2')}
       data-sidebar-collapsed={sidebar?.state === 'collapsed' || undefined}
     >
-      <div className="kx-titlebar-tabs flex h-12 min-w-0 flex-1 items-center gap-2 px-1">
+      <div className="flex min-w-0 flex-1 items-center gap-2 px-1">
         {botsHref ? (
           <Button asChild variant="ghost" size="icon" className="md:hidden">
             <Link href={botsHref} aria-label={t('backToBots')}>

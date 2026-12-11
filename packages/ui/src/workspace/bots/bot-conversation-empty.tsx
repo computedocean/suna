@@ -49,6 +49,7 @@ export function exampleIcon(text: string): Icon {
  * name, a short hello in the Bot's own bubbles (the same bubbles its replies
  * use), then "Put {name} to work": first tasks to start from, and a row to
  * write your own. A pick fills the composer; the person still sends it.
+ * Without `onPick` it is the hello alone: the top of a chat that has started.
  */
 export function BotConversationEmpty({ bot, onPick }: { bot: Bot; onPick?: (text: string) => void }) {
   const t = useTranslations('botPage');
