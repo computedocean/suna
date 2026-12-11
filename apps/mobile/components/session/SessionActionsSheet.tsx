@@ -20,6 +20,10 @@
  *
  * COR-148 (Jay, 2026-09-24): four rows sit above Rename, in their own
  * untitled group — Open change request · View changes · Files · Compact.
+ * Subagents (KRTX-5564) leads that group while the open thread's project
+ * session has sub-agents, also with a runtime sub-session of it on screen:
+ * the count the thread header's chip used to show. It closes the sheet, then
+ * opens the sub-agent list (`onOpenSubAgents`).
  * Files (KRTX-1636) closes the sheet, then opens the project's Files page
  * as a sub-page over the thread (`onOpenFiles`), so back returns to that
  * thread; it shows for the open thread even when the sandbox is asleep. Open change
@@ -78,6 +82,7 @@ import {
   SquareIcon as Square,
   StackIcon,
   TrashIcon as Trash2,
+  TreeStructureIcon,
 } from '@/lib/icons';
 
 import { PendingConfirmDialog } from '@/components/kortix/pending-confirm-dialog';
@@ -105,6 +110,7 @@ import {
   isOpenThreadSession,
   sessionActionRows,
   sessionListActions,
+  subAgentCountFor,
   type ChangedFile,
   type SessionListAction,
 } from '@/lib/session/session-actions';
@@ -129,7 +135,7 @@ const PARENT_VIEW: Record<Exclude<SheetView, 'options'>, SheetView> = {
   'change-file': 'changes',
 };
 /** What runs once the sheet has closed: a follow-up overlay, never two at once. */
-type AfterClose = 'delete' | 'open-cr' | 'compact' | 'files' | 'archive' | 'restart' | 'stop' | null;
+type AfterClose = 'delete' | 'open-cr' | 'compact' | 'files' | 'subagents' | 'archive' | 'restart' | 'stop' | null;
 
 /** A view `present` can open straight to, skipping the options. */
 export type SessionActionsInitialView = 'rename' | 'share' | 'changes';
@@ -162,10 +168,12 @@ export interface SessionActionsSheetProps {
    * over the thread (ProjectScreen, `openSubPage('page:files-nav')`).
    */
   onOpenFiles?: () => void;
+  /** The Subagents row, after the sheet has closed: open the sub-agent list. */
+  onOpenSubAgents?: () => void;
 }
 
 export const SessionActionsSheet = React.forwardRef<SessionActionsSheetRef, SessionActionsSheetProps>(
-  function SessionActionsSheet({ projectId, actions, onOpenFiles }, ref) {
+  function SessionActionsSheet({ projectId, actions, onOpenFiles, onOpenSubAgents }, ref) {
     const sheetBottomInset = useContentSheetBottomInset();
     const queryClient = useQueryClient();
     const { t } = useTranslation();
@@ -288,6 +296,8 @@ export const SessionActionsSheet = React.forwardRef<SessionActionsSheetRef, Sess
       } else if (next === 'files') {
         // Pushed only now, so the page animates over the thread, not under the sheet.
         onOpenFiles?.();
+      } else if (next === 'subagents') {
+        onOpenSubAgents?.();
       } else if (next === 'archive' || next === 'restart' || next === 'stop') {
         // Asks first (owner, 2026-12-08): the native alert on iOS, AlertDialog on Android.
         const copy = CRITICAL_CONFIRM[next];
@@ -308,7 +318,7 @@ export const SessionActionsSheet = React.forwardRef<SessionActionsSheetRef, Sess
           onConfirm: runCompact,
         });
       }
-    }, [menuSession, confirm, runCompact, actions, takeAfterClose, onOpenFiles]);
+    }, [menuSession, confirm, runCompact, actions, takeAfterClose, onOpenFiles, onOpenSubAgents]);
 
     const pushView = React.useCallback((view: Exclude<SheetView, 'options'>) => {
       haptics.tap();
@@ -398,8 +408,10 @@ export const SessionActionsSheet = React.forwardRef<SessionActionsSheetRef, Sess
       },
       busy: isBusy,
       compacting: isCompacting,
+      subAgents: menuSession ? subAgentCountFor(menuSession, live.subAgents) : 0,
     });
     const hasTopRows =
+      topRows.subAgents.visible ||
       topRows.openChangeRequest.visible || topRows.viewChanges.visible || topRows.files.visible || topRows.compact.visible;
 
     return (
@@ -443,10 +455,22 @@ export const SessionActionsSheet = React.forwardRef<SessionActionsSheetRef, Sess
                     project edge matches the title row's inset; 18pt between
                     the two groups, the settings screens' gap. */}
                 <View className="px-4" style={{ gap: 18 }}>
-                  {/* COR-148: the session's work first — Open change request ·
-                      View changes · Compact — in their own group on top. */}
+                  {/* COR-148: the session's work first — Subagents · Open change
+                      request · View changes · Compact — in their own group on top. */}
                   {hasTopRows ? (
                     <SettingsGroup>
+                      {topRows.subAgents.visible ? (
+                        <SettingsRow
+                          icon={TreeStructureIcon}
+                          label="Subagents"
+                          value={topRows.subAgents.value}
+                          right={null}
+                          onPress={() => {
+                            haptics.tap();
+                            closeThen('subagents');
+                          }}
+                        />
+                      ) : null}
                       {topRows.openChangeRequest.visible ? (
                         <SettingsRow
                           icon={GitPullRequestIcon}

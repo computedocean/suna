@@ -8,7 +8,9 @@
  * - `child` — this thread is a sub-agent. `ArrowElbowLeftUpIcon`, 32 × 32.
  *   Tapping opens the parent session.
  * - `parent` — this thread spawned sub-agents. `TreeStructureIcon` plus the
- *   count. Tapping opens the `SubAgentListSheet`.
+ *   count. Tapping opens the `SubAgentListSheet`. Only in a thread with no
+ *   `···` menu (a Bot chat): with one (`countInMenu`), the count is that
+ *   menu's Subagents item, so the title keeps the width (KRTX-5564).
  *
  * The words live in `accessibilityLabel` only: "Sub-agent of {parent}" /
  * "{N} sub-agents". A `PressableSurface`, not a `Button`: no Button size is a
@@ -30,11 +32,13 @@ const CHIP_HIT_SLOP = 6;
 
 interface SubAgentHeaderChipProps {
   relation: SubAgentRelation | null;
+  /** The header's `···` menu shows the count (its Subagents item): only the parent link renders. */
+  countInMenu?: boolean;
   onPress: () => void;
 }
 
-export function SubAgentHeaderChip({ relation, onPress }: SubAgentHeaderChipProps) {
-  if (!relation) return null;
+export function SubAgentHeaderChip({ relation, countInMenu, onPress }: SubAgentHeaderChipProps) {
+  if (!relation || (countInMenu && relation.type === 'parent')) return null;
 
   const isChild = relation.type === 'child';
   const accessibilityLabel = isChild

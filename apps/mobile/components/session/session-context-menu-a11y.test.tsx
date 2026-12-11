@@ -3,6 +3,7 @@ import React from 'react';
 // @ts-ignore -- this app has no @types/react-test-renderer
 import { act, create } from 'react-test-renderer';
 import { readFileSync } from 'node:fs';
+import type { SessionActionsContextValue } from './use-session-actions';
 
 // A row's native context menu (iOS) has no screen-reader long press. The same
 // actions are the row's named accessibility actions: enabled ones only, with
@@ -51,8 +52,8 @@ function storeOf(snapshot: any) {
     },
   };
 }
-const liveFor = (activeSessionId: string | null, busy = false) =>
-  ({ activeSessionId, busy, compacting: false, changes: { pending: false, error: false, count: 0 } }) as any;
+const liveFor = (activeSessionId: string | null, busy = false, subAgents = { sessionId: null as string | null, count: 0 }) =>
+  ({ activeSessionId, busy, compacting: false, changes: { pending: false, error: false, count: 0 }, subAgents }) as any;
 const menu = [
   [
     { id: 'rename', title: 'Rename', systemImage: 'pencil' },
@@ -139,4 +140,36 @@ test('a live change re-renders only the open thread\'s row', () => {
   act(() => store.set({ live: busy, activeSession: null }));
   expect(renders).toEqual({ 's-open': 2, 's-other': 1 });
   expect(seen.at(-1)).toEqual(['s-open', busy]);
+});
+
+test('a runtime sub-session on screen: its project session\'s row reads the live state, for its Subagents', () => {
+  // KRTX-5564: the open thread is `r-child`, a runtime child of `session`'s
+  // root; the sub-agents are `session`'s (ProjectScreen's `activeProjectSession`).
+  const live = liveFor('r-child', false, { sessionId: session.session_id, count: 2 });
+  const seen = new Map<string, unknown>();
+  const value: SessionActionsContextValue = {
+    menuFor: (row, rowLive) => {
+      seen.set(row.session_id, rowLive);
+      return [];
+    },
+    run: () => {},
+    store: storeOf({ live, activeSession: null }),
+  };
+  const other = { ...session, session_id: 's-other' };
+  function Row({ row }: { row: typeof session }) {
+    Actions.useSessionContextMenu(row);
+    return null;
+  }
+  act(() => {
+    tree = create(
+      React.createElement(
+        Actions.SessionActionsProvider,
+        { value },
+        React.createElement(Row, { row: session }),
+        React.createElement(Row, { row: other })
+      )
+    );
+  });
+  expect(seen.get(session.session_id)).toBe(live);
+  expect(seen.get('s-other')).toBeNull();
 });

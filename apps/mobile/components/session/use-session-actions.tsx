@@ -21,7 +21,8 @@
  *   - Delete, Compact, Archive, Restart and Stop confirm in `Alert.alert`
  *     (`confirmCriticalSessionAction`; the destructive buttons are red).
  *   - Share and View changes open the sheet straight on that page
- *     (`openSheet`); Open files pushes the Files page (`onOpenFiles`).
+ *     (`openSheet`); Open files pushes the Files page (`onOpenFiles`);
+ *     Subagents opens the sub-agent list (`onOpenSubAgents`).
  *
  * `SessionActionsProvider` hands ProjectScreen's one instance (plus the open
  * thread's session) to the header and the rows, so neither threads a prop
@@ -64,6 +65,7 @@ import {
   sessionListActions,
   sessionListChange,
   sessionMenuSections,
+  subAgentCountFor,
   type SessionListAction,
   type SessionMenuActionId,
   type SessionMenuItem,
@@ -134,6 +136,8 @@ export interface UseSessionActionsOptions {
   openSheet?: (session: ProjectSession, page: SessionActionsPage) => void;
   /** Push the project's Files page over the thread (Open files). */
   onOpenFiles?: () => void;
+  /** Open the open thread's sub-agent list (Subagents). */
+  onOpenSubAgents?: () => void;
 }
 
 /** The open thread's runtime state the rows depend on. */
@@ -150,6 +154,12 @@ export interface SessionActionsLive {
   compacting: boolean;
   /** The open thread's changes read (`readChanges`): View changes' count and Open change request. */
   changes: { pending: boolean; error: boolean; count: number };
+  /**
+   * The open thread's sub-agents (`subAgentsOf`): whose they are, the open
+   * thread's project session (a runtime sub-session on screen belongs to it
+   * too), and how many. The Subagents row's count (`subAgentCountFor`).
+   */
+  subAgents: { sessionId: string | null; count: number };
 }
 
 export interface SessionActions {
@@ -185,6 +195,7 @@ export const NO_SESSION_ACTIONS_LIVE: SessionActionsLive = {
   busy: false,
   compacting: false,
   changes: NO_CHANGES,
+  subAgents: { sessionId: null, count: 0 },
 };
 
 /**
@@ -192,7 +203,12 @@ export const NO_SESSION_ACTIONS_LIVE: SessionActionsLive = {
  * and diff refetch, so only `SessionActionsLiveBridge` reads it: the host
  * (ProjectScreen) does not re-render on those changes.
  */
-function useSessionActionsLive(projectId: string, readChanges: boolean): SessionActionsLive {
+function useSessionActionsLive(
+  projectId: string,
+  readChanges: boolean,
+  subAgentsOwnerId: string | null,
+  subAgentCount: number
+): SessionActionsLive {
   const cans = useCans({ projectId }, REVIEW_CONTROL_ACTIONS);
   const { sandboxUrl } = useSandboxContext();
   const activeSessionId = useTabStore((s) => s.activeSessionId);
@@ -223,8 +239,9 @@ function useSessionActionsLive(projectId: string, readChanges: boolean): Session
       busy,
       compacting,
       changes: { pending: changesPending, error: changesError, count: changesCount },
+      subAgents: { sessionId: subAgentsOwnerId, count: subAgentCount },
     }),
-    [activeSessionId, sandboxUrl, canOpenChangeRequest, canCompact, busy, compacting, changesPending, changesError, changesCount]
+    [activeSessionId, sandboxUrl, canOpenChangeRequest, canCompact, busy, compacting, changesPending, changesError, changesCount, subAgentsOwnerId, subAgentCount]
   );
 }
 
@@ -484,6 +501,7 @@ export function useSessionActions(projectId: string, options: UseSessionActionsO
           changes: live?.changes ?? NO_CHANGES,
           busy: !!live?.busy,
           compacting: !!live?.compacting,
+          subAgents: live ? subAgentCountFor(session, live.subAgents) : 0,
         }),
         listActions,
         canManageLifecycle,
@@ -499,7 +517,7 @@ export function useSessionActions(projectId: string, options: UseSessionActionsO
   const run = React.useCallback(
     (session: ProjectSession, id: SessionMenuActionId) => {
       haptics.tap();
-      const { openSheet, onOpenFiles } = optionsRef.current;
+      const { openSheet, onOpenFiles, onOpenSubAgents } = optionsRef.current;
       switch (id) {
         case 'pin':
         case 'unpin':
@@ -520,6 +538,9 @@ export function useSessionActions(projectId: string, options: UseSessionActionsO
           return;
         case 'files':
           onOpenFiles?.();
+          return;
+        case 'subagents':
+          onOpenSubAgents?.();
           return;
         case 'open-cr':
           requestChangeRequest(session);
@@ -644,6 +665,7 @@ export const SessionActionsLiveBridge = React.memo(function SessionActionsLiveBr
   projectId,
   readChanges,
   activeSession,
+  subAgents,
 }: {
   store: RowStore<SessionMenuSnapshot>;
   projectId: string;
@@ -651,8 +673,10 @@ export const SessionActionsLiveBridge = React.memo(function SessionActionsLiveBr
   readChanges: boolean;
   /** The open thread's project session: the header `···` menu's session. */
   activeSession: ProjectSession | null;
+  /** `activeSession`'s sub-agent count (ProjectScreen's `subAgentsOf`). */
+  subAgents: number;
 }) {
-  const live = useSessionActionsLive(projectId, readChanges);
+  const live = useSessionActionsLive(projectId, readChanges, activeSession?.session_id ?? null, subAgents);
   const snapshot = React.useMemo(() => ({ live, activeSession }), [live, activeSession]);
   React.useLayoutEffect(() => store.set(snapshot), [store, snapshot]);
   return null;
@@ -690,7 +714,10 @@ export function useSessionContextMenu(session: ProjectSession) {
   const subscribe = ctx?.store.subscribe ?? noSubscribe;
   const selectLive = () => {
     const live = ctx?.store.get().live;
-    return live && isOpenThreadSession(session, live.activeSessionId) ? live : null;
+    // The owner of a runtime sub-session on screen too: its Subagents row.
+    return live && (isOpenThreadSession(session, live.activeSessionId) || subAgentCountFor(session, live.subAgents) > 0)
+      ? live
+      : null;
   };
   const live = React.useSyncExternalStore(subscribe, selectLive, selectLive);
   const actions = React.useMemo(

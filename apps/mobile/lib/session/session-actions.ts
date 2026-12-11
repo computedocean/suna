@@ -142,6 +142,18 @@ export function isOpenThreadSession(
   );
 }
 
+/**
+ * The menu session's sub-agent count: the open thread's (`subAgents`, read
+ * for its project session) when the menu is for that project session, also
+ * while a runtime sub-session of it is on screen (KRTX-5564); else 0.
+ */
+export function subAgentCountFor(
+  session: { session_id: string },
+  subAgents: { sessionId: string | null; count: number },
+): number {
+  return session.session_id === subAgents.sessionId ? subAgents.count : 0;
+}
+
 /** The branch a session's change request merges into: its base, else `main` (web). */
 export function changeRequestBaseRef(session: { base_ref: string | null | undefined }): string {
   return session.base_ref?.trim() || 'main';
@@ -180,9 +192,12 @@ export interface SessionActionRowsInput {
   busy: boolean;
   /** A compaction of this session is running. */
   compacting: boolean;
+  /** The sheet's session's sub-agent count (`subAgentCountFor`). */
+  subAgents: number;
 }
 
 export interface SessionActionRows {
+  subAgents: ActionRowState;
   openChangeRequest: ActionRowState;
   viewChanges: ActionRowState;
   files: ActionRowState;
@@ -193,6 +208,13 @@ const HIDDEN: ActionRowState = { visible: false, enabled: false };
 
 export function sessionActionRows(input: SessionActionRowsInput): SessionActionRows {
   const live = input.isOpenThread && input.hasRuntime;
+
+  // Subagents (KRTX-5564): the header's count moved here. Shown only while
+  // the session has sub-agents, so the row never opens an empty list. Only
+  // the open thread's project session has a count (`subAgentCountFor`), a
+  // runtime sub-session on screen included: the list needs no runtime.
+  const subAgents: ActionRowState =
+    input.subAgents > 0 ? { visible: true, enabled: true, value: String(input.subAgents) } : HIDDEN;
 
   // Web shows "Propose changes" only while the session has changes; so does
   // this row. It needs the changes read, so only for the thread on screen.
@@ -220,7 +242,7 @@ export function sessionActionRows(input: SessionActionRowsInput): SessionActionR
     else compact = { visible: true, enabled: true };
   }
 
-  return { openChangeRequest, viewChanges, files, compact };
+  return { subAgents, openChangeRequest, viewChanges, files, compact };
 }
 
 // ─── Pin and archive (KRTX-2418) ─────────────────────────────────────────────
@@ -254,6 +276,7 @@ export function sessionListChange(action: SessionListAction): SessionListChange 
 /** One action of the session menu. `pin` … `unarchive` are `SessionListAction`s. */
 export type SessionMenuActionId =
   | SessionListAction
+  | 'subagents'
   | 'rename'
   | 'share'
   | 'view-changes'
@@ -296,6 +319,7 @@ const MENU_TITLES: Record<SessionMenuActionId, string> = {
   unarchive: 'Unarchive',
   rename: 'Rename',
   share: 'Share',
+  subagents: 'Subagents',
   'view-changes': 'View changes',
   'open-cr': 'Open change request',
   files: 'Open files',
@@ -312,6 +336,7 @@ const MENU_SYMBOLS: Record<SessionMenuActionId, string> = {
   unarchive: 'archivebox',
   rename: 'pencil',
   share: 'square.and.arrow.up',
+  subagents: 'point.3.connected.trianglepath.dotted',
   'view-changes': 'plus.forwardslash.minus',
   'open-cr': 'arrow.triangle.pull',
   files: 'folder',
@@ -326,8 +351,8 @@ const MENU_SYMBOLS: Record<SessionMenuActionId, string> = {
  * and Sessions page rows' context menu), as inline sections — a divider
  * between each:
  *   1. Pin or Unpin · Rename · Share · Archive or Unarchive (the session itself)
- *   2. View changes · Open change request · Open files · Compact (its work,
- *      the open thread only: `sessionActionRows`)
+ *   2. Subagents · View changes · Open change request · Open files · Compact
+ *      (its work, the open thread only: `sessionActionRows`)
  *   3. Restart sandbox · Stop (lifecycle permission; Stop while running)
  *   4. Delete, red, alone (lifecycle permission)
  * The same rules as the sheet's rows, so both show the same actions. A
@@ -349,6 +374,7 @@ export function sessionMenuSections(input: SessionMenuInput): SessionMenuItem[][
   if (input.listActions) session.push(item(input.listActions.archive));
 
   const work = [
+    ...fromRow('subagents', input.rows.subAgents),
     ...fromRow('view-changes', input.rows.viewChanges),
     ...fromRow('open-cr', input.rows.openChangeRequest),
     ...fromRow('files', input.rows.files),

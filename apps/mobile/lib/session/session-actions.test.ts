@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   changedFilesLabel,
   isOpenThreadSession,
+  subAgentCountFor,
   changeRequestBaseRef,
   openChangeRequestPrompt,
   patchForFile,
@@ -123,6 +124,7 @@ describe('sessionActionRows files row', () => {
     changes: { pending: false, error: false, count: 0 },
     busy: false,
     compacting: false,
+    subAgents: 0,
   };
 
   test('open thread: visible and enabled', () => {
@@ -152,6 +154,7 @@ describe('sessionActionRows', () => {
     changes: { pending: false, error: false, count: 3 },
     busy: false,
     compacting: false,
+    subAgents: 0,
   };
 
   test('open thread, idle, with changes: all three rows enabled', () => {
@@ -254,9 +257,54 @@ describe('sessionListActions', () => {
   });
 });
 
+describe('sessionActionRows subagents row (KRTX-5564)', () => {
+  const input: SessionActionRowsInput = {
+    isOpenThread: true,
+    hasRuntime: true,
+    canManageLifecycle: true,
+    canOpenChangeRequest: false,
+    canCompact: false,
+    changes: { pending: false, error: false, count: 0 },
+    busy: false,
+    compacting: false,
+    subAgents: 3,
+  };
+
+  test('open thread with sub-agents: visible, enabled, with the count', () => {
+    expect(sessionActionRows(input).subAgents).toEqual({ visible: true, enabled: true, value: '3' });
+  });
+
+  test('asleep sandbox or busy: still visible and enabled (the list needs no runtime)', () => {
+    expect(sessionActionRows({ ...input, hasRuntime: false, busy: true }).subAgents).toEqual({ visible: true, enabled: true, value: '3' });
+  });
+
+  test('no sub-agents: hidden, never a dead row', () => {
+    expect(sessionActionRows({ ...input, subAgents: 0 }).subAgents.visible).toBe(false);
+  });
+
+  test('the owner of a runtime sub-session on screen: visible, the runtime rows hidden', () => {
+    const rows = sessionActionRows({ ...input, isOpenThread: false, canCompact: true });
+    expect(rows.subAgents).toEqual({ visible: true, enabled: true, value: '3' });
+    expect(rows.viewChanges.visible).toBe(false);
+    expect(rows.compact.visible).toBe(false);
+    expect(rows.files.visible).toBe(false);
+  });
+});
+
+describe('subAgentCountFor (KRTX-5564)', () => {
+  const subAgents = { sessionId: 's-1', count: 2 };
+  test('the open thread\'s project session, its root or a runtime sub-session on screen: the count', () => {
+    expect(subAgentCountFor({ session_id: 's-1' }, subAgents)).toBe(2);
+  });
+  test('another session, or no open thread: 0', () => {
+    expect(subAgentCountFor({ session_id: 's-2' }, subAgents)).toBe(0);
+    expect(subAgentCountFor({ session_id: 's-1' }, { sessionId: null, count: 0 })).toBe(0);
+  });
+});
+
 describe('sessionMenuSections', () => {
   const HIDDEN = { visible: false, enabled: false };
-  const noWork: SessionActionRows = { openChangeRequest: HIDDEN, viewChanges: HIDDEN, files: HIDDEN, compact: HIDDEN };
+  const noWork: SessionActionRows = { subAgents: HIDDEN, openChangeRequest: HIDDEN, viewChanges: HIDDEN, files: HIDDEN, compact: HIDDEN };
   const ids = (sections: ReturnType<typeof sessionMenuSections>) => sections.map((s) => s.map((i) => i.id));
 
   test('a drawer row (not the open thread): the session, lifecycle, then Delete alone and red', () => {
@@ -290,6 +338,7 @@ describe('sessionMenuSections', () => {
   test('the open thread adds its work section; a disabled row keeps its reason as the subtitle', () => {
     const sections = sessionMenuSections({
       rows: {
+        subAgents: HIDDEN,
         openChangeRequest: HIDDEN,
         viewChanges: { visible: true, enabled: false, value: 'No changes' },
         files: { visible: true, enabled: true },
@@ -304,6 +353,23 @@ describe('sessionMenuSections', () => {
     expect(sections[1][1]).toMatchObject({ title: 'Open files', systemImage: 'folder' });
     expect(sections[1][1].disabled).toBeUndefined();
     expect(sections[1][2]).toMatchObject({ disabled: true, subtitle: 'Working' });
+  });
+
+  test('the open thread with sub-agents: one Subagents item first in its work, with the count', () => {
+    const sections = sessionMenuSections({
+      rows: { ...noWork, subAgents: { visible: true, enabled: true, value: '2' }, files: { visible: true, enabled: true } },
+      listActions: null,
+      canManageLifecycle: false,
+      running: false,
+    });
+    expect(ids(sections)).toEqual([['rename', 'share'], ['subagents', 'files']]);
+    expect(sections[1][0]).toEqual({
+      id: 'subagents',
+      title: 'Subagents',
+      systemImage: 'point.3.connected.trianglepath.dotted',
+      subtitle: '2',
+      disabled: undefined,
+    });
   });
 
   test('i18n titles replace the defaults', () => {

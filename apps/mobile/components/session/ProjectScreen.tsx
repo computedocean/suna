@@ -98,6 +98,8 @@ import {
   type SessionActionsInitialView,
   type SessionActionsSheetRef,
 } from '@/components/session/SessionActionsSheet';
+import { SubAgentListSheet } from '@/components/session/SubAgentListSheet';
+import type { SheetRef } from '@/components/kortix/sheet';
 import { Drawer } from 'react-native-drawer-layout';
 import { DrawerPeekCard, DrawerSidebarDim, useDrawerBackdropColor } from '@/components/session/DrawerPeekCard';
 import { haptics, useOpenHaptic } from '@/lib/haptics';
@@ -400,6 +402,10 @@ export function ProjectScreen() {
     () => (activeProjectSession ? subAgentsOf(activeProjectSession.session_id, projectSessions) : EMPTY_SUB_AGENTS),
     [activeProjectSession, projectSessions]
   );
+  // Their list (`SubAgentListSheet`): the session menus' Subagents
+  // (KRTX-5564), and the count chip of a thread with no `···` (a Bot chat).
+  const subAgentListSheetRef = useRef<SheetRef>(null);
+  const openSubAgents = useCallback(() => subAgentListSheetRef.current?.open(), []);
 
 
 
@@ -943,7 +949,7 @@ export function ProjectScreen() {
             sessionTitle={threadTitle}
             sessionTitleLeading={threadTitleLeading}
             subAgentRelation={activeSubAgentRelation}
-            subAgents={activeSubAgents}
+            onOpenSubAgents={openSubAgents}
             onOpenProjectSession={handleOpenProjectSession}
             onCreateAgent={createAgent}
             boundAgentName={boundAgentName}
@@ -1000,7 +1006,7 @@ export function ProjectScreen() {
     threadTitleLeading,
     threadBot,
     activeSubAgentRelation,
-    activeSubAgents,
+    openSubAgents,
     handleOpenProjectSession,
     createAgent,
     boundAgentName,
@@ -1059,20 +1065,26 @@ export function ProjectScreen() {
   );
   // A drawer row's context menu: the drawer closes first, and Files pushes on
   // the next frame, over the thread (ProjectLeftDrawer's `closeThen`).
-  const openFilesFromMenu = useCallback(() => {
-    if (!drawerOpenRef.current) {
-      openFilesOverThread();
-      return;
-    }
-    closeDrawer();
-    requestAnimationFrame(openFilesOverThread);
-  }, [closeDrawer, openFilesOverThread]);
+  const closeDrawerThen = useCallback(
+    (next: () => void) => {
+      if (!drawerOpenRef.current) {
+        next();
+        return;
+      }
+      closeDrawer();
+      requestAnimationFrame(next);
+    },
+    [closeDrawer]
+  );
+  const openFilesFromMenu = useCallback(() => closeDrawerThen(openFilesOverThread), [closeDrawerThen, openFilesOverThread]);
+  const openSubAgentsFromMenu = useCallback(() => closeDrawerThen(openSubAgents), [closeDrawerThen, openSubAgents]);
   // Mutations and handlers only: the open thread's runtime state is read by
   // `SessionActionsLiveBridge` (rendered below), so this screen does not
   // re-render on a busy flip, a compaction or a diff refetch.
   const sessionActions = useSessionActions(projectId, {
     openSheet: openSessionSheetPage,
     onOpenFiles: openFilesFromMenu,
+    onOpenSubAgents: openSubAgentsFromMenu,
   });
   sessionActionsRef.current = sessionActions;
   // Stable: the live state goes through its store, so a busy flip re-renders
@@ -1243,6 +1255,7 @@ export function ProjectScreen() {
         // The header menu needs View changes' count before it opens.
         readChanges={NATIVE_MENU_AVAILABLE}
         activeSession={activeProjectSession ?? null}
+        subAgents={activeSubAgents.length}
       />
       <Stack.Screen options={{ headerShown: false }} />
       <ProjectDrawerOpenProvider value={drawerOpen}>
@@ -1295,7 +1308,9 @@ export function ProjectScreen() {
         projectId={projectId}
         actions={sessionActions}
         onOpenFiles={openFilesOverThread}
+        onOpenSubAgents={openSubAgentsFromMenu}
       />
+      <SubAgentListSheet ref={subAgentListSheetRef} subAgents={activeSubAgents} onSelect={handleOpenProjectSession} />
 
       {/* The workspace switcher (COR-124, Workspaces ux.md §3), opened by
           the drawer's switcher row. A picked workspace closes the drawer too. */}
