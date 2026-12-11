@@ -116,7 +116,7 @@ Use it for Kortix cloud state and the config (`<config>`). Use `git` and the fil
 | Change requests, the review inbox | `kortix cr ls\|show\|diff\|merge-preview\|revert`, `kortix review ls` |
 | Events: read, emit, claim (`<events>`) | `kortix events ls\|show\|types\|tail\|emit\|claim\|release\|watch` |
 | Triggers; loops on this session (`<scheduling>`) | `kortix triggers ls\|info\|fire\|add\|set\|enable\|disable`; `kortix loop "…" --in 24h`, `kortix loops ls\|pause\|resume\|rm` |
-| Secrets | `kortix secrets ls\|set\|request\|create-service-account\|sync` |
+| Secrets | `kortix secrets ls\|set\|request\|create-service-account\|sync`; create and store App service accounts directly after approval, without asking the person to paste a key |
 | Connectors and accounts | `kortix connectors …` (the `kortix-connectors` skill) |
 | Apps: sites, servers, backends | `kortix apps …` (the `kortix-apps` skill) |
 | Drive files and sharing | `kortix drive …` (the `kortix-drives` skill) |

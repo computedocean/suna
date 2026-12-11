@@ -31,7 +31,7 @@ export function chatUser(platform: ChatPlatform, workspaceId: string, platformUs
   return { platform, workspaceId, platformUserId };
 }
 
-export type ChatActor = { userId: string } | { reason: 'unlinked' | 'not_member' };
+export type ChatActor = { userId: string; mfaVerified: boolean } | { reason: 'unlinked' | 'not_member' };
 
 function linkRow(user: ChatUser) {
   return and(
@@ -232,7 +232,7 @@ export async function resolveChatActor(
   // not for project access the person may already have.
   if (!verdict.allowed && verdict.reason === 'account_mfa_required') return { reason: 'unlinked' };
   if (!verdict.allowed) return { reason: 'not_member' };
-  return { userId: link.userId };
+  return { userId: link.userId, mfaVerified: link.mfaVerified };
 }
 
 /** `resolveChatActor` for a project known only by id. A missing project is `not_member`. */

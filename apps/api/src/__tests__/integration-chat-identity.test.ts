@@ -58,9 +58,10 @@ test('a project member runs sessions from chat, and only a manager may change th
   const person = chatUser('teams', TENANT, 'aad-member');
   expect(await linkChatIdentity(person, MEMBER)).toEqual({ ok: true });
 
-  expect(await resolveProjectChatActor(person, project.project_id)).toEqual({ userId: MEMBER });
+  expect(await resolveProjectChatActor(person, project.project_id)).toEqual({ userId: MEMBER, mfaVerified: false });
   expect(await resolveProjectChatActor(person, project.project_id, PROJECT_ACTIONS.PROJECT_SESSION_STOP)).toEqual({
     userId: MEMBER,
+    mfaVerified: false,
   });
   expect(await resolveProjectChatActor(person, project.project_id, PROJECT_ACTIONS.PROJECT_WRITE)).toEqual({
     reason: 'not_member',
@@ -122,7 +123,7 @@ test('an MFA account: the link needs a second factor, and chat runs on the one i
     expect(await lookupChatIdentity(person)).toBeNull();
     expect(await completeChatLogin({ ...base, mfaAal: 'aal2' })).toEqual({ ok: true, hasAccess: true, fresh: true });
     expect(await lookupChatIdentity(person)).toEqual({ userId: MEMBER, mfaVerified: true });
-    expect(await resolveProjectChatActor(person, project.project_id)).toEqual({ userId: MEMBER });
+    expect(await resolveProjectChatActor(person, project.project_id)).toEqual({ userId: MEMBER, mfaVerified: true });
 
     // A refresh without MFA (a Slack reinstall) keeps the live link's stamp.
     await linkChatIdentity(person, MEMBER);
@@ -139,7 +140,7 @@ test('an MFA account: the link needs a second factor, and chat runs on the one i
     await linkChatIdentity(owner, OWNER, { mfaVerified: true });
     expect(
       await resolveProjectChatActor(owner, project.project_id, PROJECT_ACTIONS.PROJECT_MEMBERS_MANAGE),
-    ).toEqual({ userId: OWNER });
+    ).toEqual({ userId: OWNER, mfaVerified: true });
   } finally {
     await requireMfa(false);
   }
@@ -149,5 +150,5 @@ test('an account without MFA does not ask for it', async () => {
   const person = chatUser('teams', TENANT, 'aad-no-mfa');
   await linkChatIdentity(person, MEMBER);
   expect(await lookupChatIdentity(person)).toEqual({ userId: MEMBER, mfaVerified: false });
-  expect(await resolveProjectChatActor(person, project.project_id)).toEqual({ userId: MEMBER });
+  expect(await resolveProjectChatActor(person, project.project_id)).toEqual({ userId: MEMBER, mfaVerified: false });
 });

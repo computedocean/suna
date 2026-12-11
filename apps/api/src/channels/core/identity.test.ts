@@ -75,8 +75,13 @@ describe('resolveChatActor', () => {
   // old default) is manager-only, so plain members could not use chat at all.
   test('linked member with the action → the Kortix userId; the default action is project.session.start', async () => {
     dbResults = [[{ userId: 'u1' }], [{ userId: 'u1' }]];
-    expect(await resolveChatActor(chatUser('slack', 'T1', 'U1'), project)).toEqual({ userId: 'u1' });
+    expect(await resolveChatActor(chatUser('slack', 'T1', 'U1'), project)).toEqual({ userId: 'u1', mfaVerified: false });
     expect(authorizeCalls).toEqual([{ action: PROJECT_ACTIONS.PROJECT_SESSION_START, projectId: 'proj1' }]);
+  });
+
+  test('carries the second factor recorded when the person linked chat', async () => {
+    dbResults = [[{ userId: 'u1', mfaVerifiedAt: new Date() }], [{ userId: 'u1' }]];
+    expect(await resolveChatActor(chatUser('slack', 'T1', 'U1'), project)).toEqual({ userId: 'u1', mfaVerified: true });
   });
 
   test('a caller-named action is the one authorized', async () => {
@@ -95,6 +100,6 @@ describe('resolveProjectChatActor', () => {
 
   test('reads the account, then runs the same check', async () => {
     dbResults = [[{ accountId: account }], [{ userId: 'u1' }], [{ userId: 'u1' }]];
-    expect(await resolveProjectChatActor(chatUser('slack', 'T1', 'U1'), 'proj1')).toEqual({ userId: 'u1' });
+    expect(await resolveProjectChatActor(chatUser('slack', 'T1', 'U1'), 'proj1')).toEqual({ userId: 'u1', mfaVerified: false });
   });
 });

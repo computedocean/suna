@@ -83,7 +83,9 @@ Subcommands:
     --description <text>            Optional service-account description.
     --json                          Print service_account_id and secret_name
                                     only. The bearer is never returned.
-                                    Interactive person-authorized sessions only.
+                                    In a session, a person approves the exact
+                                    request. Kortix runs it after approval.
+                                    This works from a scheduled run too.
                                     App-only: not injected into this sandbox.
                                     App code controls its runtime secrets; do
                                     not deploy code that prints or exposes them.

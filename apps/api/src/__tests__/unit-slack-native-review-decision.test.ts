@@ -5,7 +5,7 @@ import { encodeReviewMetadata, REVIEW_FEEDBACK_CALLBACK } from '../channels/slac
 
 let missing = false;
 let already = false;
-let actor: ChatActor = { userId: 'actor' };
+let actor: ChatActor = { userId: 'actor', mfaVerified: false };
 const applied: unknown[] = [];
 const responses: unknown[] = [];
 const turns: unknown[] = [];
@@ -26,7 +26,7 @@ const realDispatch = await import('../channels/slack/dispatch');
 mock.module('../channels/slack/dispatch', () => ({ ...realDispatch, spawnAgentTurn: async (...args: unknown[]) => { turns.push(args); } }));
 const { handleBlockAction, handleViewSubmission } = await import('../channels/slack/interactivity');
 afterAll(() => mock.restore());
-beforeEach(() => { missing = false; already = false; actor = { userId: 'actor' }; applied.length = 0; responses.length = 0; turns.length = 0; });
+beforeEach(() => { missing = false; already = false; actor = { userId: 'actor', mfaVerified: false }; applied.length = 0; responses.length = 0; turns.length = 0; });
 const meta = { reviewItemId: 'review', projectId: 'project', teamId: 'T1', channelId: 'C1', threadTs: '1.0', messageTs: '1.1', responseUrl: 'https://hooks.slack.test/response' };
 const button = (verb: string) => handleBlockAction({ type: 'block_actions', team: { id: 'T1' }, user: { id: 'U1' }, channel: { id: 'C1' }, message: { ts: '1.1', thread_ts: '1.0' }, response_url: meta.responseUrl, actions: [{ action_id: `review_${verb}_review` }] });
 const modal = (inbound?: Parameters<typeof handleViewSubmission>[1]) => handleViewSubmission({ type: 'view_submission', user: { id: 'U1' }, view: { callback_id: REVIEW_FEEDBACK_CALLBACK, private_metadata: encodeReviewMetadata(meta), state: { values: { feedback_block: { feedback_input: { value: '  revise this  ' } } } } } } satisfies SlackInteractionPayload, inbound);

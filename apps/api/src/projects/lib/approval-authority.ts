@@ -81,7 +81,7 @@ export function mayResolveApproval(input: {
 export type ApprovalCaller = Omit<
   Parameters<typeof mayResolveApproval>[0],
   'targetSessionOrigin' | 'targetSessionCreatedBy'
->;
+> & { mfaVerified?: boolean };
 
 /**
  * The rule for a caller already known to be a human (a Supabase session, a

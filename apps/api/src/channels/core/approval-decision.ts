@@ -90,6 +90,7 @@ export async function decideChatApproval(input: {
     decision: input.decision,
     note: input.note,
     actorUserId: actor.userId,
+    mfaVerified: actor.mfaVerified,
     auditSource: 'human',
     resume: 'caller',
     ...(input.deciderLabel || input.replyTo

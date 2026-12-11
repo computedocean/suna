@@ -50,6 +50,7 @@ export async function approvalCallerOf(
     callerAuthType: (c.get('authType') as string | undefined) ?? null,
     callerCredentialKind: actor.credential.kind,
     callerSessionId: callerKortixSessionId(c),
+    mfaVerified: c.get('authType') === 'supabase' && actor.ctx.mfaAal === 'aal2',
   };
 }
 

@@ -349,9 +349,17 @@ const GOVERNANCE_OPERATIONS: ReadonlySet<string> = new Set([
   'secret_resources.access.set',
 ]);
 
-/** HUMAN_ONLY actions and governance writes: Ask, or Block by a rule, never Allow. */
+/** Critical operations whose handlers opt in to one-call human authority on replay. */
+export const PERSON_APPROVED_OPERATION = {
+  CREATE_SERVICE_ACCOUNT_SECRET: 'secrets.service_account.create',
+  LIST_GATEWAY_KEYS: 'gateway.keys.list',
+} as const;
+export type PersonApprovedOperation = (typeof PERSON_APPROVED_OPERATION)[keyof typeof PERSON_APPROVED_OPERATION];
+
+/** Critical and governance operations: Ask, or Block by a rule, never Allow. */
 export function alwaysAsks(operation: Operation): boolean {
-  return isHumanOnlyAction(operation.action) || GOVERNANCE_OPERATIONS.has(operation.id);
+  return Object.values(PERSON_APPROVED_OPERATION).some(id => id === operation.id) ||
+    isHumanOnlyAction(operation.action) || GOVERNANCE_OPERATIONS.has(operation.id);
 }
 
 /**

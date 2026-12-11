@@ -5597,7 +5597,7 @@
     "typed": true,
     "operation_id": "gateway.keys.list",
     "action": "project.gateway.keys.manage",
-    "exposure": "human",
+    "exposure": "agent",
     "summary": "List workspace LLM gateway API keys",
     "tags": [
       "workspaces"

@@ -65,7 +65,7 @@ export function denialReasonMessage(rawAction: string, reason?: string): string 
       // cannot fix this.
       return `This agent's role does not allow "${action}". Ask a workspace admin to raise the role bound to this agent.`;
     case 'agent_human_only_action':
-      if (action === 'workspace.token.create') return 'Raw credential creation remains person-only. In an authorized interactive session, use `kortix secrets create-service-account SECRET_NAME --name <sa-name> --role member` to store a member credential directly in a project secret without returning its bearer. Scheduled and headless callers remain blocked.';
+      if (action === 'workspace.token.create') return 'Raw credential creation remains person-only. To create an App credential, use `kortix secrets create-service-account SECRET_NAME --name <sa-name> --role member` from a session. Kortix stores it directly after a person approves, without returning its bearer.';
       return `"${action}" mints a credential or moves money, so the person does it themselves: API keys in Settings → API keys, payments in Billing. Hand them that link; no kortix_permissions entry or role changes this.`;
     case 'service_account_scope_insufficient':
       // The session authorizes AS the agent's service account (an admin gave it

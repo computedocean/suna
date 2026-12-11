@@ -12,6 +12,11 @@ import {
 } from '../../llm-gateway/gateway-keys';
 import { publicGatewayBaseUrl } from '../../llm-gateway/public-url';
 import { config } from '../../config';
+import { actorOf } from '../../middleware/actor';
+import { approvedOperationPerson } from '../../iam/approved-operation-person';
+import { assertAuthorized } from '../../iam';
+import { PERSON_APPROVED_OPERATION } from '../../iam/kortix-rules';
+import { withDbTransaction } from '../../shared/db';
 import { workspaceIdParam } from '../../shared/route-params';
 
 export function registerGatewayKeysRoutes(): void {
@@ -19,9 +24,9 @@ export function registerGatewayKeysRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/gateway/keys',
-      operationId: 'gateway.keys.list',
+      operationId: PERSON_APPROVED_OPERATION.LIST_GATEWAY_KEYS,
       'x-kortix-action': PROJECT_ACTIONS.PROJECT_GATEWAY_KEYS_MANAGE,
-      'x-kortix-exposure': 'human',
+      'x-kortix-exposure': 'agent',
       tags: ['gateway'],
       summary: 'List project LLM gateway API keys',
       ...auth,
@@ -29,22 +34,17 @@ export function registerGatewayKeysRoutes(): void {
       responses: { 200: json(z.any(), 'Gateway API keys'), ...errors(403, 404) },
     }),
     async (c) => {
-      // Same escalation guard as project-credentials: a durable `kgw_` key minted
-      // or revoked by an agent session outlives the session and carries no grant.
-      if (isProjectSessionPrincipal(c)) throw buildDenialError(PROJECT_ACTIONS.PROJECT_GATEWAY_KEYS_MANAGE, 'agent_human_only_action');
       const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
-      if (!(await projectCapabilityAllowed(
-        c,
-        loaded.userId,
-        loaded.row.accountId,
-        projectId,
-        PROJECT_ACTIONS.PROJECT_GATEWAY_KEYS_MANAGE,
-      ))) {
-        return c.json({ error: 'You do not have permission to manage gateway keys' }, 403);
-      }
-      const keys = await listGatewayKeys(projectId);
+      const actor = await actorOf(c, loaded.row.accountId);
+      const keys = await withDbTransaction(async () => {
+        const person = isProjectSessionPrincipal(c)
+          ? (await approvedOperationPerson(actor, projectId, PERSON_APPROVED_OPERATION.LIST_GATEWAY_KEYS)).person
+          : actor;
+        await assertAuthorized(person, PROJECT_ACTIONS.PROJECT_GATEWAY_KEYS_MANAGE, { type: 'project', id: projectId });
+        return listGatewayKeys(projectId);
+      });
       return c.json({
         // Env-correct public host (dev vs prod) so the UI's curl example points at
         // the right gateway instead of a hardcoded one.

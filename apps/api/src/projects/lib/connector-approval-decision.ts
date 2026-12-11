@@ -112,6 +112,8 @@ export async function decideConnectorApproval(input: {
   decision: ApprovalDecision;
   note: string;
   actorUserId: string;
+  /** The approval surface verified the person's second factor, not the agent's. */
+  mfaVerified?: boolean;
   auditSource: string;
   resume: 'queue' | 'caller';
   /** A decision pressed on a chat card, kept on the held row: `label` names
@@ -141,6 +143,7 @@ export async function decideConnectorApproval(input: {
     ...existingDetail,
     decision,
     decided_by: input.actorUserId,
+    approval_mfa_verified: decision === 'approve' && input.mfaVerified === true,
     ...(note ? { decision_note: note } : {}),
   };
   const callbackValues =
@@ -308,6 +311,7 @@ export async function resolveApprovalAs(input: {
     decision: input.decision,
     note: input.note,
     actorUserId: input.caller.callerUserId,
+    mfaVerified: input.caller.mfaVerified,
     auditSource: input.auditSource,
     resume: 'queue',
     updateStaleCard: input.updateStaleCard && (() => input.updateStaleCard!(row)),
