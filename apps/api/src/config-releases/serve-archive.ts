@@ -32,6 +32,7 @@ import {
   agentArchiveBuilder,
   knownVolumeOutcome,
   rebuildVolumeArchive,
+  releaseKey,
   ConfigArchiveTooLargeError,
   isTreeObject,
   MAX_CONFIG_ARCHIVE_BYTES,
@@ -42,6 +43,7 @@ import {
 } from './builder';
 import { ConfigListTimeoutError, variantAgent, type ConfigReleaseVariant } from './release-tree';
 import { VolumeReleaseTooLargeError } from './volume-release';
+import type { ConfigView } from './view';
 import type { TreeOp, TreeOpArgs } from './tree-protocol';
 import {
   CONFIG_ARCHIVE_URL_TTL_SECONDS,
@@ -314,6 +316,8 @@ export async function serveVolumeArchive(
   version: string,
   variant: ConfigReleaseVariant | null,
   deps: ServeConfigArchiveDeps = {},
+  /** The view of a `view:` variant (`view.ts`): its key joins the rebuild's keys, and the rebuild reads through it. */
+  view?: ConfigView,
 ): Promise<Response> {
   const store = deps.store ?? getConfigArchiveStore();
   const key = configArchiveKey(project.projectId, treeId);
@@ -329,13 +333,13 @@ export async function serveVolumeArchive(
   const releaseVariant = variant ?? 'project';
   const agent = variantAgent(releaseVariant);
   if (agent !== null && !AGENT_NAME.test(agent)) return json(404, { error: 'Not found' });
-  const known = knownVolumeOutcome(project.projectId, version, releaseVariant);
+  const known = knownVolumeOutcome(project.projectId, version, releaseVariant, view);
   if (known?.tooLarge && known.tooLarge.limit === MAX_CONFIG_ARCHIVE_BYTES) return json(413, { error: known.tooLarge.error.message });
   if (known && known.treeId !== undefined && known.treeId !== treeId) return json(404, { error: 'Not found' });
-  const flight = `${project.projectId}\0${version}\0${releaseVariant}`;
+  const flight = `${project.projectId}\0${version}\0${releaseKey(releaseVariant, view)}`;
   let rebuild = volumeRebuilds.get(flight);
   if (!rebuild) {
-    rebuild = rebuildVolumeArchive(project, version, releaseVariant).finally(() => volumeRebuilds.delete(flight));
+    rebuild = rebuildVolumeArchive(project, version, releaseVariant, view).finally(() => volumeRebuilds.delete(flight));
     volumeRebuilds.set(flight, rebuild);
   }
   let rebuilt: { treeId: string; archive: Buffer } | null;

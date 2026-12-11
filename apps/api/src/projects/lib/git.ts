@@ -1333,7 +1333,8 @@ async function authorizeGitProxyUncached(
             createdBy: sessionRow.createdBy ?? null,
             metadata: sessionRow.sessionMetadata,
           },
-          { only: 'grant' },
+          // In view mode the project row decides a stored `true` again: a narrowed view loses the clone (OQ3).
+          { only: 'grant', project },
         ))
       ) {
         return {
@@ -1451,7 +1452,7 @@ async function authorizeGitProxyUncached(
             createdBy: sandbox.createdBy ?? null,
             metadata: sandbox.sessionMetadata,
           },
-          { only: 'grant' },
+          { only: 'grant', project },
         ))
       ) {
         return { ok: false, status: 403, message: `sandbox workspace does not allow Git access: ${SESSION_REPOSITORY_ACCESS_DENIED_HINT}` };

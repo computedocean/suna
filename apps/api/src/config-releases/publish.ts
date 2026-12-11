@@ -42,6 +42,7 @@ import {
 } from './store';
 import { projectsView } from '../workspaces/rows';
 import { volumeReleaseId, volumeSourceCommit } from './volume-release';
+import { viewModeOn } from './view-mode';
 
 /**
  * A row older than this is published again, and session create gives no env
@@ -308,9 +309,22 @@ export async function configReleaseEnvForSession(
      * version built it (a compile change since), or it is another commit.
      */
     expectedGovernanceEtag?: Promise<string | null>;
+    /**
+     * The project row's `metadata`. In view mode (`path_access` on and the
+     * workspace seeded, read from it with no query) and the config volume
+     * serving the workspace, no published
+     * head serves: it is the whole `project` tree, and the box must ask the
+     * descriptor route for its session's view (Drive-style Access Plan A5.1,
+     * gap G2, trap T21).
+     */
+    projectMetadata?: unknown;
   },
   deps: Pick<PublishDeps, 'store' | 'ledger' | 'now' | 'schedule'> = defaultDeps,
 ): Promise<string | null> {
+  if (viewModeOn({ metadata: input.projectMetadata })) {
+    const viewServed = (input.tip && VOLUME_VERSION_ID.test(input.tip)) || (await servedConfigVolumeHead({ projectId: input.projectId, metadata: input.projectMetadata }));
+    if (viewServed) return null;
+  }
   const head = await readReleaseHead(input.projectId, input.ref);
   // A git commit, or a config volume version (a workspace served from its volume).
   const tip = input.tip && (HEX40.test(input.tip) || VOLUME_VERSION_ID.test(input.tip)) ? input.tip : null;

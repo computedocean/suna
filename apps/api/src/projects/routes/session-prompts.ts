@@ -6,6 +6,7 @@ import { auth, errors, json, lenientBody } from '../../openapi';
 import { createRoute, z } from '@hono/zod-openapi';
 import { assertProjectCapability, loadProjectForUser, loadVisibleSession, sessionIsTombstoned } from '../lib/access';
 import { resolveAndAuthorizeAgent } from '../lib/agent-access';
+import { viewAgentSwitchRefusal } from '../../config-releases/view';
 import { promptModelOverride } from '../lib/prompt-model';
 import { clearRestoredModelPin } from '../lib/session-model-fallback-revert';
 import { isProjectSessionPrincipal } from '../../iam/agent-scope';
@@ -312,6 +313,9 @@ export function registerSessionPromptsRoutes(): void {
       // back to the session's own agent when the prompt names none. A Bot's
       // chat also runs for whoever may use the Bot (the session id, flag `kortix_bot`).
       await resolveAndAuthorizeAgent(c, loaded, projectId, overrides.agent, visible.row.agentName, undefined, visible.row.spaceId, visible.row.sessionId);
+      // `path_access` on (OQ2, AD32): the box holds its agent's view of the config; another agent runs in a new session.
+      const switchRefused = await viewAgentSwitchRefusal(loaded.row, visible.row.agentName, overrides.agent, 'turn');
+      if (switchRefused) return c.json(switchRefused, 409);
 
       // NO connector pre-flight here. A prompt used to be refused 409
       // `CONNECTOR_CONNECTION_REQUIRED` when a connector the session declared had

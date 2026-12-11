@@ -342,13 +342,17 @@ async function myKortixEnabled(projectId: string): Promise<boolean> {
 /**
  * Is `agentName` an agent this session's project declares? FAIL CLOSED: a read
  * that throws answers `false`, and the caller falls back to the session agent.
+ * `onProject` receives the project row this check read, for a later check of
+ * the same request (the proxy's agent-switch refusal) with no second read.
  */
 export async function agentLaunchableInProject(
   projectId: string,
   agentName: string,
+  onProject?: (project: Awaited<ReturnType<typeof loadGitProjectRow>>) => void,
 ): Promise<boolean> {
   try {
     const project = await loadGitProjectRow(projectId);
+    onProject?.(project);
     return await isAgentLaunchableForProject({
       projectId,
       repoUrl: project?.repoUrl ?? '',

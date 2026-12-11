@@ -52,6 +52,7 @@ import { logger } from '../lib/logger';
 import {
   ConfigVersionInvalidError,
   findConfigVolume,
+  isContentPath,
   readConfigFileBytes,
   readConfigTree,
   volumeReadUnavailable,
@@ -65,6 +66,7 @@ import {
   ListBudget,
   MAX_CONFIG_ARCHIVE_BYTES,
   MAX_CONFIG_TAR_BYTES,
+  namedByInput,
   type AgentFileListInput,
   type ConfigReleaseFile,
   type ReleaseTreeMemo,
@@ -249,6 +251,7 @@ export function __clearVolumeTreesForTests(): void {
 const fileMode = (mode: number | undefined) => (mode !== undefined && (mode & 0o111) !== 0 ? '100755' : '100644');
 
 type ListedFile = Awaited<ReturnType<typeof readConfigTree>>[number];
+type ConfigVolumeOf = NonNullable<Awaited<ReturnType<typeof findConfigVolume>>>;
 
 /**
  * `read`, with a failure a retry can outlast (Platinum down or busy, the volume
@@ -308,8 +311,13 @@ async function listVersion(project: ConfigStoreProject, version: string) {
 
 /** {@link MAX_CONFIG_TAR_BYTES} over the listed sizes of what a build reads, checked before any content read. */
 function checkListedSize(version: string, entries: ReadonlyArray<{ size?: number | null }>): void {
-  const listed = entries.reduce((sum, entry) => sum + (entry.size ?? 0), 0);
+  const listed = listedBytes(entries);
   if (listed > MAX_CONFIG_TAR_BYTES) throw new VolumeReleaseTooLargeError(version, MAX_CONFIG_TAR_BYTES, listed, 'files');
+}
+
+/** The listed sizes of `entries`, summed. */
+function listedBytes(entries: ReadonlyArray<{ size?: number | null }>): number {
+  return entries.reduce((sum, entry) => sum + (entry.size ?? 0), 0);
 }
 
 /** Read every file of `version` (exact bytes and mode) from the project's config volume. */
@@ -386,7 +394,74 @@ export async function readVolumeAgentFiles(
   budget = new ListBudget(),
 ): Promise<Array<{ file: ConfigReleaseFile; bytes: Buffer }>> {
   const { cv, entries } = await budget.outside(() => listVersion(project, version));
-  const byKey = new Map<string, (typeof entries)[number]>();
+  const listing = listedView(project, version, cv, entries);
+  const selected = await agentReleaseFilesFrom(listing.view, input, budget);
+  checkListedSize(version, selected.map(([, , key]) => listing.byKey.get(key)!));
+  await listing.read(selected.map(([path]) => path));
+  return selected.map(([path, mode]) => {
+    const bytes = listing.bytesOf.get(path)!;
+    return { file: [path, mode, volumeBlobId(bytes)] as ConfigReleaseFile, bytes };
+  });
+}
+
+/**
+ * Which files of a view's use-set selection ship (#14190): every path the
+ * agent's config names (`namedByInput`: its skill folders, tool modules,
+ * local packages, the root `AGENTS.md` / `CLAUDE.md`), whatever the view
+ * reads (OQ1 / AD31); a path the selection only reached (a skill text's
+ * link, a tool module's import, the folder of a one-module package) only
+ * where `readable` admits it, and never workspace content (`memory/`,
+ * `apps/<slug>/`). So a link written into a skill the agent may change
+ * brings no file the view does not read. Pure.
+ */
+export function viewUseKeeps(input: AgentFileListInput, readable: (path: string) => boolean): (path: string) => boolean {
+  const named = namedByInput(input);
+  return (path) => named(path) || (!isContentPath(path) && readable(path));
+}
+
+/**
+ * The files of a session's view at `version` (Drive-style Access Plan A5.1,
+ * `view.ts`): the use set `input` selects, as {@link readVolumeAgentFiles}
+ * selects it (null: none) and {@link viewUseKeeps} keeps it, plus every
+ * listed file `readable` admits (the read set). With exact bytes, mode and blob id, in path byte order. A view
+ * of more than half the version reads through {@link readVolumeTree}, so
+ * every view of one version shares one set of bytes in memory; a smaller one
+ * reads only its own files. The bounds of {@link readVolumeAgentFiles} apply.
+ */
+export async function readVolumeViewFiles(
+  project: ConfigStoreProject,
+  version: string,
+  input: AgentFileListInput | null,
+  readable: (path: string) => boolean,
+  budget = new ListBudget(),
+): Promise<Array<{ file: ConfigReleaseFile; bytes: Buffer }>> {
+  const { cv, entries } = await budget.outside(() => listVersion(project, version));
+  const listing = listedView(project, version, cv, entries);
+  const used = input ? (await agentReleaseFilesFrom(listing.view, input, budget)).map(([path]) => path).filter(viewUseKeeps(input, readable)) : [];
+  const paths = new Set(used);
+  for (const entry of entries) if (readable(entry.path)) paths.add(entry.path);
+  const chosen = entries.filter((entry) => paths.has(entry.path));
+  checkListedSize(version, chosen);
+  if (chosen.length * 2 > entries.length && listedBytes(entries) <= MAX_CONFIG_TAR_BYTES) {
+    const tree = await readVolumeTree(project, version);
+    return [...tree.files.values()].filter(({ file }) => paths.has(file[0]));
+  }
+  await listing.read(chosen.map((entry) => entry.path));
+  return chosen
+    .map((entry) => {
+      const bytes = listing.bytesOf.get(entry.path)!;
+      return { file: [entry.path, fileMode(entry.mode), volumeBlobId(bytes)] as ConfigReleaseFile, bytes };
+    })
+    .sort((a, b) => Buffer.compare(Buffer.from(a.file[0]), Buffer.from(b.file[0])));
+}
+
+/**
+ * The listing of `version` as `agentReleaseFilesFrom` reads it: a file's
+ * bytes are read only when the selection needs them (a tool module it
+ * parses, a skill text it scans), then kept for the files a release ships.
+ */
+function listedView(project: ConfigStoreProject, version: string, cv: ConfigVolumeOf, entries: readonly ListedFile[]) {
+  const byKey = new Map<string, ListedFile>();
   const listed = new Map<string, ConfigReleaseFile>();
   for (const entry of entries) {
     const key = listedFileKey(project.projectId, version, entry.path);
@@ -419,13 +494,7 @@ export async function readVolumeAgentFiles(
       return out;
     },
   };
-  const selected = await agentReleaseFilesFrom(view, input, budget);
-  checkListedSize(version, selected.map(([, , key]) => byKey.get(key)!));
-  await read(selected.map(([path]) => path));
-  return selected.map(([path, mode]) => {
-    const bytes = bytesOf.get(path)!;
-    return { file: [path, mode, volumeBlobId(bytes)] as ConfigReleaseFile, bytes };
-  });
+  return { byKey, bytesOf, read, view };
 }
 
 // ── The archive ────────────────────────────────────────────────────────────

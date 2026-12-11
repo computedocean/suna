@@ -901,3 +901,25 @@ export async function resolveSelectedAgentConfigForSession(
   rememberCompiled(key, { raw: usable, compiled });
   return compiled;
 }
+
+/**
+ * Give `options.onManifest` the workspace-level part of the manifest at
+ * `baseRef`, and compile nothing: for a session that runs no agent's
+ * compile (Drive-style Access Plan A5.1: a view-mode session of no agent, or
+ * a `view:*` owner who reads no root manifest). The observer sees what the
+ * project applies (`usableManifest`) without `agents` and `default_agent`:
+ * the default environment's `repos` and `setup`, the root `env.required`.
+ * Nothing of one agent's own (its environment, pi packages, codemode,
+ * context) reaches it. No observer: no read. A read failure throws, as a
+ * compile's.
+ */
+export async function observeWorkspaceManifest(project: GitBackedProject, baseRef: string | null | undefined, options: CompileReadOptions = {}): Promise<void> {
+  const observe = options.onManifest;
+  if (!observe) return;
+  const ref = baseRef?.trim() || project.defaultBranch;
+  const found = await findManifestForCompile(project, ref, options);
+  if (!found) return;
+  const usable = compiledAt(commitKey(project, found, '*'))?.raw ?? applyManifest(found, {}).usable;
+  const { agents: _agents, default_agent: _defaultAgent, ...workspace } = usable;
+  observe(workspace);
+}

@@ -42,6 +42,7 @@ import { projectSessions } from '@kortix/db';
 import { eq } from 'drizzle-orm';
 import { resolveDesiredRelease } from '../../config-releases/desired';
 import { ownerMayUseAgent } from '../../config-releases/repoint';
+import { sessionViewsKey } from '../../config-releases/view';
 import {
   __clearRunningReleasesForTests,
   lastKnownRunningRelease,
@@ -168,6 +169,7 @@ async function resolveDesiredReleaseFor(target: SessionTarget, sessionId: string
     },
     baseRef: target.baseRef,
     sessionAgent: target.agentName,
+    sessionOwner: target.createdBy,
     repositoryAccess: repositoryAccessFromSessionMetadata(target.sessionMetadata),
     // A gate read is not an assignment. The daemon's own descriptor request
     // records it, and only that request persists a re-point.
@@ -176,7 +178,12 @@ async function resolveDesiredReleaseFor(target: SessionTarget, sessionId: string
   return desired.descriptor.release_id;
 }
 
-/** One api process's memo of the desired release per `(project, base ref, agent, access, owner)`. */
+/** The views a session's desired release depends on, with `path_access` on; null (no query) with it off. */
+function desiredViewsKey(target: SessionTarget): Promise<string | null> {
+  return sessionViewsKey({ projectId: target.projectId, manifestPath: target.manifestPath, metadata: target.projectMetadata }, target.agentName, target.createdBy);
+}
+
+/** One api process's memo of the desired release per `(project, base ref, agent, access, owner)` (and views, `path_access` on). */
 export interface DesiredReleaseCache {
   get: (target: SessionTarget, sessionId: string) => Promise<string | null>;
   /** Drop every entry of a project. LOCAL to this cache — see `createDesiredReleaseInvalidation`. */
@@ -192,27 +199,30 @@ export function createDesiredReleaseCache(
   loader: (target: SessionTarget, sessionId: string) => Promise<string | null> = resolveDesiredReleaseFor,
   opts: { enableInTests?: boolean } = {},
 ): DesiredReleaseCache {
-  const memo = ttlMemo({
+  const memo = ttlMemo<[SessionTarget, string, string | null], string | null>({
     ttlMs: DESIRED_TTL_MS,
     // Deliberately NOT keyed by session: every session of a project on the same
     // base ref, agent and access shares one resolve. `createdBy` is in the key
     // because the re-point decision is authorized against the session's owner.
-    keyFn: (target: SessionTarget, _sessionId: string) =>
+    // With `path_access` on, the session's views key it too (trap T24): a grant
+    // change moves no base ref, and the memo would serve the old view.
+    keyFn: (target: SessionTarget, _sessionId: string, viewsKey: string | null) =>
       [
         target.projectId,
         target.baseRef,
         target.agentName ?? '',
         repositoryAccessFromSessionMetadata(target.sessionMetadata) ? '1' : '0',
         target.createdBy ?? '',
+        ...(viewsKey ? [viewsKey] : []),
       ].join('\0'),
-    loader,
+    loader: (target, sessionId) => loader(target, sessionId),
     // Never cache "the base ref did not resolve": the next prompt must retry.
     shouldCache: (value) => value !== null,
     maxEntries: 5_000,
     enableInTests: opts.enableInTests,
   });
   return {
-    get: (target, sessionId) => memo(target, sessionId),
+    get: async (target, sessionId) => memo(target, sessionId, await desiredViewsKey(target)),
     invalidate: (projectId) => memo.invalidateByPrefix(`${projectId}\0`),
     clear: () => memo.clear(),
   };

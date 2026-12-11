@@ -44,6 +44,7 @@ import { isMyKortixAgentName } from '@kortix/shared';
 import { RUNTIME_BUILTIN_AGENTS } from '@kortix/manifest-schema';
 import { RUNTIME_BUILTIN_AGENT_NAMES } from '../projects/agents';
 import type { ConfigReleaseVariant } from './builder';
+import { VIEW_OF_OWNER } from './release-tree';
 
 /** The `default` sentinel: "whatever this project's default agent is". */
 export const DEFAULT_AGENT_SENTINEL = 'default';
@@ -56,10 +57,48 @@ export interface DeclaredAgentRoster {
   defaultAgent: string | null;
   /** False when the manifest could not be read or parsed. Never decide on that. */
   readable: boolean;
+  /**
+   * Why `readable` is false. `invalid`: the manifest was read, but it or an
+   * agent entry does not parse. `unavailable`: the read itself failed (a
+   * config volume or database outage, a timeout), so nothing is known about
+   * the manifest. Absent on an unreadable roster: taken as `invalid`.
+   */
+  unreadable?: 'invalid' | 'unavailable';
   /** False when the project declares no agents at all — it adopted no governance. */
   governed: boolean;
   /** The runtime built-ins build/plan/general/explore run only when declared. Every roster read today sets it; a stored one may predate it. */
   onlyDeclared?: boolean;
+}
+
+/** A manifest with no enabled agent: it adopted no governance. */
+export const UNGOVERNED_ROSTER: DeclaredAgentRoster = { enabled: [], defaultAgent: null, readable: true, governed: false };
+/** A manifest that was read but does not parse: never decide on it. */
+export const UNREADABLE_ROSTER: DeclaredAgentRoster = { enabled: [], defaultAgent: null, readable: false, governed: false, unreadable: 'invalid' };
+/** A manifest read that failed: never decide on it. */
+export const UNAVAILABLE_ROSTER: DeclaredAgentRoster = { enabled: [], defaultAgent: null, readable: false, governed: false, unreadable: 'unavailable' };
+
+/**
+ * PURE. The roster of a manifest's loaded agents (`extractAgents`,
+ * `loadProjectAgents`). A manifest that is not YAML, or that failed to parse
+ * an agent entry, proves nothing about which agents exist: unreadable, the
+ * rule of `grantFromLoadedAgents`.
+ */
+export function rosterFromLoadedAgents(loaded: {
+  specs: ReadonlyArray<{ name: string; enabled: boolean }>;
+  errors: readonly unknown[];
+  defaultAgent?: string | null;
+  manifestSyntaxError?: string;
+}): DeclaredAgentRoster {
+  if (loaded.manifestSyntaxError !== undefined || loaded.errors.length > 0) return UNREADABLE_ROSTER;
+  const enabled = loaded.specs.filter((spec) => spec.enabled).map((spec) => spec.name);
+  if (enabled.length === 0) return UNGOVERNED_ROSTER;
+  return {
+    enabled,
+    defaultAgent: loaded.defaultAgent && enabled.includes(loaded.defaultAgent) ? loaded.defaultAgent : null,
+    readable: true,
+    governed: true,
+    onlyDeclared: true,
+  };
 }
 
 export type SessionAgentDecision =
@@ -137,4 +176,46 @@ export function releaseVariantFor(agent: string | null, repositoryAccess: boolea
   if (isMyKortixAgentName(agent)) return 'mykortix';
   if (repositoryAccess) return 'project';
   return agent ? `agent:${agent}` : 'none';
+}
+
+/**
+ * The release variant with `path_access` on (Drive-style Access Plan A5.1,
+ * `view.ts`): repository access no longer chooses it. A session's agent gets
+ * its view (`view:<agent>`); a session in a workspace that declares no
+ * agents (a readable manifest with none) gets its owner's (`view:*`). My
+ * Kortix keeps `mykortix`, and a session with no usable agent keeps `none`.
+ */
+export function viewVariantFor(agent: string | null, roster: Pick<DeclaredAgentRoster, 'readable' | 'governed'>): ConfigReleaseVariant {
+  if (isMyKortixAgentName(agent)) return 'mykortix';
+  if (roster.readable && !roster.governed) return VIEW_OF_OWNER;
+  return agent ? `view:${agent}` : 'none';
+}
+
+/**
+ * PURE. The agent whose view a `path_access` session gets, from its stored
+ * `agent_name` (AD32, `AGENT_SWITCH_NEEDS_NEW_SESSION` in view.ts: the agent
+ * of a session with a view never changes). Null, so the session gets
+ * `view:*` or `none` ({@link viewVariantFor}), when:
+ * - it is bound to `default`: it never follows the project's default agent,
+ *   which can change under a running session. Session create stores the
+ *   concrete default (`resolveSessionAgentName`), so only a session created
+ *   with no default declared, or before that rule, is bound to it;
+ * - the manifest dropped its agent: it is not re-pointed (the descriptor
+ *   route's re-point runs with the flag off only);
+ * - the manifest was read, but it does not parse (`unreadable: 'invalid'`):
+ *   nothing proves the stored agent is still declared, so the session gets
+ *   no agent's view, and no clone (fails closed). My Kortix keeps its own
+ *   variant: it is the agent that repairs such a manifest.
+ *
+ * A read that failed (`unreadable: 'unavailable'`, an outage) decides
+ * nothing: the stored agent stands, as with the flag off, and the release's
+ * own read answers (an outage throws, and the descriptor route answers 503).
+ * It never yields an empty config.
+ */
+export function viewSessionAgent(storedAgent: string | null | undefined, roster: DeclaredAgentRoster): string | null {
+  const name = storedAgent?.trim();
+  if (!name || name === DEFAULT_AGENT_SENTINEL) return null;
+  if (!roster.readable && roster.unreadable !== 'unavailable') return isMyKortixAgentName(name) ? name : null;
+  const decision = resolveSessionReleaseAgent(name, roster);
+  return decision.kind === 'declared' ? decision.agent : null;
 }

@@ -42,7 +42,8 @@ import { resolveSessionSecretGrant } from './secret-grant';
 import { AmbiguousSecretGrantError, intersectSecretGrants, listProjectSecretsSnapshotForUser } from '../secrets';
 import { SECRET_CAPABILITIES_ENV_NAME } from '../secret-capabilities';
 import { piPackageBundleForSession } from '../../pi-packages/bundle';
-import { agentConfigEtag, manifestPiCodemode, manifestPiContext, manifestPiPackages, resolveCompiledAgentConfigForSession, resolveSelectedAgentConfigForSession, manifestWorkspaceSetup, type SessionWorkspaceSetup } from './compile-agent-config';
+import { agentConfigEtag, manifestPiCodemode, manifestPiContext, manifestPiPackages, resolveSelectedAgentConfigForSession, manifestWorkspaceSetup, type SessionWorkspaceSetup } from './compile-agent-config';
+import { sessionGovernance } from './session-governance';
 
 
 
@@ -216,10 +217,13 @@ async function resolveSessionAgentConfig(input: SessionSandboxEnvInput): Promise
     // repo's branches whenever this process had not fetched for 60 s: p50
     // 742 ms, p90 4.7 s on prod for this step (2026-10-30).
     const read = { onManifest, forceRefresh: 'tip-proof' as const };
-    const compiled =
-      !(input.repositoryAccess ?? true)
-        ? resolveSelectedAgentConfigForSession(gitProject, input.agentName, pin, read)
-        : resolveCompiledAgentConfigForSession(gitProject, pin, read);
+    // One helper with the push and the reload (gap G1): with `path_access` on, the session's view.
+    const compiled = sessionGovernance(
+      gitProject,
+      { sessionId: input.sessionId, agentName: input.agentName, repositoryAccess: input.repositoryAccess ?? true },
+      pin,
+      read,
+    );
 
     // Per-agent secret scoping: an agent declared in `agents:` with a `secrets`
     // allowlist receives ONLY those IDENTIFIERS — so a narrowly-scoped agent
@@ -474,6 +478,7 @@ export async function buildSessionSandboxEnvVars(input: SessionSandboxEnvInput):
               projectId: input.projectId,
               ref: input.baseRef,
               agentName: input.agentName,
+              projectMetadata: input.projectMetadata,
               tip,
               ...(servedKind ? { servedKind } : {}),
               expectedGovernanceEtag: started(agentConfigRead.then(({ compiledAgentConfig }) => agentConfigEtag(compiledAgentConfig))),

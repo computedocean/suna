@@ -24,6 +24,7 @@ import {
   listConfigFiles,
   storeConfigArchive,
   toDescriptor,
+  volumeArchiveRoute,
 } from './builder';
 import { serveConfigArchive } from './serve-archive';
 import { configArchiveKey } from './store';
@@ -1049,5 +1050,47 @@ describe('storeConfigArchive — publish then bound retention', () => {
     const store = new MemoryConfigArchiveStore();
     store.failWith = new Error('store down');
     expect(await storeConfigArchive(store, project, key('1'), Buffer.from('1'), { keep: 2 })).toBe('failed');
+  });
+});
+
+describe('view releases (Drive-style Access Plan A5.1)', () => {
+  const everything = { key: 'a'.repeat(64), principal: 'agent:kortix', readable: () => true, closed: null, readsProject: true };
+
+  test('a view is built from a config volume version only: a git commit gives no release, and a view variant without its view builds nothing', async () => {
+    const sha = seed();
+    const release = await buildConfigRelease(project, sha, 'view:kortix', { store, view: everything });
+    expect(release).toMatchObject({ release_id: null, files: null, archive: null, compiled_governance: null });
+    expect(release.reason).toBe('a view release is built from a config volume version only');
+    expect(store.objects.size).toBe(0);
+    await expect(buildConfigRelease(project, sha, 'view:kortix', { store })).rejects.toThrow('the view:kortix release is built only with its view');
+    await expect(buildConfigRelease(project, sha, 'view:*', { store })).rejects.toThrow('built only with its view');
+  });
+
+  test('a view release keeps its files for a session without repository access, as an agent release does', () => {
+    const files: Array<[string, string, string]> = [['notes/plan.md', '100644', 'b'.repeat(64)]];
+    const release = {
+      release_id: 'r'.repeat(64),
+      source_commit: 'c'.repeat(40),
+      config_dir: null,
+      config_tree_id: 't'.repeat(64),
+      archive: { url: '/v1/projects/p/config-archives/t', bytes: 10 },
+      files,
+      compiled_governance: '{}',
+      compiled_governance_etag: 'e'.repeat(16),
+      reason: null,
+      tools_only: true as const,
+    };
+    const descriptor = toDescriptor(release, { repositoryAccess: false });
+    expect(descriptor.files).toEqual(files);
+    expect(descriptor.config_tree_id).toBe(release.config_tree_id);
+    expect(descriptor.release_id).toBe(release.release_id);
+  });
+
+  test("a view's archive URL names only its version: the route rebuilds the session's own view, never a variant the URL names", () => {
+    const tree = 'f'.repeat(64);
+    const version = `vc_${'0'.repeat(25)}1`;
+    expect(volumeArchiveRoute('p', tree, version, 'view:kortix')).toBe(`/v1/projects/p/config-archives/${tree}?version=${version}`);
+    expect(volumeArchiveRoute('p', tree, version, 'view:*')).toBe(`/v1/projects/p/config-archives/${tree}?version=${version}`);
+    expect(volumeArchiveRoute('p', tree, version, 'agent:kortix')).toContain('&agent=kortix');
   });
 });

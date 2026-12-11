@@ -15,6 +15,7 @@ import { callerKortixSessionId } from '../../middleware/caller-session';
 import { mayChangeSessionModel } from '../lib/session-model-change';
 import { resolveDesiredRelease } from '../../config-releases/desired';
 import { ownerMayUseAgent, switchSessionAgent } from '../../config-releases/repoint';
+import { viewAgentSwitchRefusal } from '../../config-releases/view';
 import { resolveAndAuthorizeAgent } from '../lib/http-agent-access';
 import { agentLaunchableInProject } from '../lib/session-token-grant';
 import { recordDaemonConfigReport } from '../../config-releases/quarantine';
@@ -208,6 +209,7 @@ export function registerSessionConfigRoutes(): void {
               project,
               baseRef,
               sessionAgent: visible.row.agentName ?? null,
+              sessionOwner: visible.row.createdBy ?? null,
               repositoryAccess: repositoryAccessFromSessionMetadata(visible.row.metadata),
               ownerMayUseAgent: (agent) => ownerMayUseAgent(repointSubject, agent),
               // The etag stage above already refreshed this mirror in THIS
@@ -419,6 +421,9 @@ export function registerSessionConfigRoutes(): void {
       if (!to) return c.json({ error: 'agent_name is required' }, 400);
       const from = visible.row.agentName ?? null;
       if (to === from) return c.json({ agent_name: to, previous_agent: from, applied_live: false, detail: 'The session already runs this agent.' });
+      // `path_access` on (OQ2, AD32): the box holds its agent's view of the config; another agent runs in a new session.
+      const switchRefused = await viewAgentSwitchRefusal(loaded.row, from, to, 'store');
+      if (switchRefused) return c.json(switchRefused, 409);
 
       if (!(await agentLaunchableInProject(projectId, to))) {
         return c.json({ error: `This workspace has no agent '${to}' that is turned on.`, code: 'AGENT_NOT_DECLARED' }, 400);

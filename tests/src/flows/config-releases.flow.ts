@@ -28,6 +28,8 @@ import {
 import { withTransientGitRetry } from '../fixtures/git-transient';
 import { isKe2eRetryableError, transientRetryDelayMs } from '../core/client';
 import { lockProjectFirst } from '../fixtures/token-binding-lock';
+import { asPlatformAdmin } from '../fixtures/enterprise-access';
+import { setFeatureAsOperator } from '../fixtures/feature-flags';
 
 /**
  * `fetch` for the idempotent reads and descriptor mints of this file. Bun
@@ -2738,3 +2740,160 @@ flow(
     }
   },
 );
+
+// ── CFG-18 — path_access on: a session's release is its agent's view ───────
+const VIEW_IMPORT = 'POST /v1/admin/api/projects/:id/config-volume/import';
+const VIEW_FEATURES = 'PUT /v1/admin/api/projects/:id/features';
+const VIEW_AGENT_SWITCH = '/v1/workspaces/:projectId/sessions/:sessionId/agent';
+const VIEW_SESSION = '/v1/workspaces/:projectId/sessions/:sessionId';
+const VIEW_MANIFEST = [
+  'project:',
+  '  name: ke2e-config-view',
+  'default_agent: alpha',
+  'skills:',
+  '  research: skills/research',
+  '  vault: skills/vault',
+  'agents:',
+  '  alpha:',
+  '    description: Alpha agent.',
+  '    prompt: You are alpha.',
+  // With path_access off this agent's session reads the repository: the whole tree.
+  '    kortix_permissions: [workspace.gitops.read]',
+  '    skills: [research]',
+  '  beta:',
+  '    description: Beta agent.',
+  '    prompt: You are beta, CFG18-BETA-MARKER.',
+  '    kortix_permissions: [workspace.gitops.read]',
+  '    skills: [vault]',
+  '',
+].join('\n');
+const VIEW_FILES: Record<string, string> = {
+  'kortix.yaml': VIEW_MANIFEST,
+  'AGENTS.md': '# Rules\n',
+  'skills/research/SKILL.md': '---\nname: research\ndescription: Research.\n---\nResearch.\n',
+  'skills/vault/SKILL.md': '---\nname: vault\ndescription: Vault.\n---\nCFG18-VAULT-MARKER\n',
+  'prompts/private.md': 'CFG18-PRIVATE-MARKER\n',
+};
+
+flow(
+  'CFG-18',
+  {
+    domain: 'config-releases',
+    requires: ['database', 'configVolume'],
+    timeoutMs: 240_000,
+    routes: [MINT, DESCRIPTOR, ARCHIVE, VIEW_IMPORT, VIEW_FEATURES, `PUT ${VIEW_AGENT_SWITCH}`, `GET ${VIEW_SESSION}`, ...GIT_PROXY],
+  },
+  async (ctx) => {
+    const fixture = await setup(ctx);
+    const operator = asPlatformAdmin(ctx);
+    const box = async (session: SessionToken): Promise<Descriptor & { source_version?: string | null }> => {
+      const r = await fixture.descriptor(session.secret, session.sessionId, V3);
+      if (r.status !== 200) throw new Error(`descriptor: expected 200, got ${r.status}: ${JSON.stringify(r.body)}`);
+      return r.body;
+    };
+    const paths = (d: Descriptor) => (d.files ?? []).map(([path]) => path).join(',');
+    const storedAccess = async (sessionId: string) =>
+      (await fixture.db.query(`SELECT metadata->'repository_access' AS access FROM kortix.project_sessions WHERE session_id = $1`, [sessionId])).rows[0]?.access;
+    const query = (d: Descriptor) => (d.archive?.url ?? '').replace(/^[^?]*/, '');
+    try {
+      await ctx.step('the config (alpha with skill research, beta with skill vault, AGENTS.md, prompts/private.md) is committed, imported into a config volume, and config_volume is on', async () => {
+        await fixture.commit(VIEW_FILES, 'cfg-18: two agents and a private prompt file');
+        const r = await operator.post('/v1/admin/api/projects/:id/config-volume/import', undefined, { params: { id: fixture.projectId } });
+        r.status(200).body().has('$.status', 'imported');
+        await setFeatureAsOperator(ctx, fixture.projectId, 'config_volume', true);
+      });
+
+      const alpha = await fixture.mint({ agentName: 'alpha' });
+      await ctx.step('path_access off: a session with repository access gets the whole config volume tree, prompts/private.md included, and keeps repository access', async () => {
+        const d = await box(alpha);
+        if (!d.source_version || !(d.files ?? []).some(([path]) => path === 'prompts/private.md')) {
+          throw new Error(`expected the whole volume tree, got ${JSON.stringify({ source_version: d.source_version, files: paths(d) })}`);
+        }
+        // No stored key is repository access (`repositoryAccessFromSessionMetadata`): the request decided true, as stored.
+        if ((await storedAccess(alpha.sessionId)) === false) throw new Error('repository_access false before path_access');
+      });
+
+      await ctx.step('the operator turns path_access on: the switch seeds each agent (PR6b) and writes path_access_seed = { version, at }', async () => {
+        await setFeatureAsOperator(ctx, fixture.projectId, 'path_access', true);
+        const marker = (await fixture.db.query(`SELECT metadata->'path_access_seed' AS seed FROM kortix.projects WHERE project_id = $1`, [fixture.projectId])).rows[0]?.seed;
+        if (typeof marker?.version !== 'string' || typeof marker?.at !== 'string') throw new Error(`seed marker: ${JSON.stringify(marker)}`);
+      });
+
+      const beta = await fixture.mint({ agentName: 'beta' });
+      const views: Record<'alpha' | 'beta', Descriptor> = {} as never;
+      await ctx.step("each session's descriptor is its agent's view: AGENTS.md, its own skill and the agent files the seed opens to every agent (/Agents); no kortix.yaml, no other agent's skill, no prompts/private.md", async () => {
+        views.alpha = await box(alpha);
+        views.beta = await box(beta);
+        // Neither agent holds `project.file.read`: the seed gives each read on /Agents and its own file, none on /Skills or /Config.
+        const expectView = (d: Descriptor, own: string, other: string) => {
+          const files = (d.files ?? []).map(([path]) => path);
+          const outside = files.filter((path) => path !== 'AGENTS.md' && path !== own && !path.startsWith('agents/'));
+          if (outside.length > 0 || !files.includes('AGENTS.md') || !files.includes(own) || files.includes(other)) throw new Error(`view: ${files.join(',')}`);
+          for (const agentFile of ['agents/alpha.yaml', 'agents/beta.yaml']) if (!files.includes(agentFile)) throw new Error(`view lacks ${agentFile}: ${files.join(',')}`);
+        };
+        expectView(views.alpha, 'skills/research/SKILL.md', 'skills/vault/SKILL.md');
+        expectView(views.beta, 'skills/vault/SKILL.md', 'skills/research/SKILL.md');
+        if (views.alpha.config_tree_id === views.beta.config_tree_id) throw new Error('two views with different files share one tree');
+      });
+
+      await ctx.step("the same session loses repository access: its agent does not read the whole config tree, so a clone would bypass its view (OQ3)", async () => {
+        const access = await storedAccess(alpha.sessionId);
+        if (access !== false) throw new Error(`repository_access ${access}`);
+      });
+
+      await ctx.step("alpha's compiled config names neither beta's skill nor beta's prompt", async () => {
+        const text = JSON.stringify(views.alpha);
+        for (const hidden of ['vault', 'CFG18-VAULT-MARKER', 'CFG18-BETA-MARKER', 'CFG18-PRIVATE-MARKER']) {
+          if (text.includes(hidden)) throw new Error(`alpha's descriptor names ${hidden}`);
+        }
+      });
+
+      await ctx.step("alpha's sandbox downloads its own view's archive: 200, exactly the descriptor's files", async () => {
+        const r = await fixture.download(alpha.secret, views.alpha.config_tree_id!, query(views.alpha));
+        if (r.status !== 200) throw new Error(`own archive: ${r.status} ${r.bytes.toString()}`);
+        const files = [...(await extract(r.bytes)).keys()].sort().join(',');
+        if (files !== paths(views.alpha)) throw new Error(`archive holds ${files}`);
+      });
+
+      await ctx.step("alpha's sandbox asking for beta's tree → 403 not this session's view; the same tree named as an agent tree → 403", async () => {
+        for (const q of [query(views.beta), `${query(views.alpha)}&agent=alpha`]) {
+          const tree = q === query(views.beta) ? views.beta.config_tree_id! : views.alpha.config_tree_id!;
+          const r = await fixture.download(alpha.secret, tree, q);
+          if (r.status !== 403 || !r.bytes.toString().includes("not this session's view")) throw new Error(`expected 403, got ${r.status} ${r.bytes.toString()}`);
+        }
+      });
+
+      await ctx.step('the OWNER is a person: the descriptor route → 403 naming GET /config, the archive route → 404', async () => {
+        (await ctx.client
+          .as(ctx.P.OWNER)
+          .post('/v1/projects/:projectId/sessions/:sessionId/config-release', {}, { params: { projectId: fixture.projectId, sessionId: alpha.sessionId } }))
+          .status(403);
+        const token = (ctx.P.OWNER.auth as { token?: string }).token ?? null;
+        const r = await fixture.download(token, views.alpha.config_tree_id!, query(views.alpha));
+        if (r.status !== 404) throw new Error(`a person's archive download: expected 404, got ${r.status}`);
+      });
+
+      await ctx.step("the OWNER switches alpha's session to beta, then to default, with PUT …/agent → 409 agent_switch_needs_new_session each; the session still runs alpha (OQ2)", async () => {
+        const params = { projectId: fixture.projectId, sessionId: alpha.sessionId };
+        for (const agentName of ['beta', 'default']) {
+          const refused = await ctx.client.as(ctx.P.OWNER).put(VIEW_AGENT_SWITCH, { agent_name: agentName }, { params });
+          refused.status(409).body().has('$.code', 'agent_switch_needs_new_session');
+        }
+        (await ctx.client.as(ctx.P.OWNER).get(VIEW_SESSION, { params })).status(200).body().has('$.agent_name', 'alpha');
+      });
+
+      await ctx.step('a session without repository access gets the same view release (its exact agent files no longer decide it)', async () => {
+        const withoutRepo = await fixture.mint({ agentName: 'alpha', repositoryAccess: false });
+        const d = await box(withoutRepo);
+        if (d.release_id !== views.alpha.release_id || paths(d) !== paths(views.alpha)) {
+          throw new Error(`expected alpha's view release, got ${JSON.stringify({ release_id: d.release_id, files: paths(d) })}`);
+        }
+      });
+    } finally {
+      // `config_volume` stays on: turning it off moves the config back to git (45 s on the local stack), and the run's teardown deletes the project.
+      await setFeatureAsOperator(ctx, fixture.projectId, 'path_access', null).catch(() => undefined);
+      await fixture.cleanup();
+    }
+  },
+);
+

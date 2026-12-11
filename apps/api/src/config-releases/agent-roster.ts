@@ -23,14 +23,9 @@ import type { GitBackedProject } from '../projects/git/types';
 import { extractAgents } from '../projects/agents';
 import { parseManifestString } from '../projects/triggers';
 import { ttlMemo } from '../shared/ttl-memo';
-import type { DeclaredAgentRoster } from './session-agent';
+import { rosterFromLoadedAgents, UNAVAILABLE_ROSTER, UNGOVERNED_ROSTER as UNGOVERNED, UNREADABLE_ROSTER as UNREADABLE, type DeclaredAgentRoster } from './session-agent';
 
 const ROSTER_TTL_MS = 60_000;
-
-/** A project that declares nothing: every decision answers "keep what you have". */
-const UNGOVERNED: DeclaredAgentRoster = { enabled: [], defaultAgent: null, readable: true, governed: false };
-/** A read that failed: never a re-point. */
-const UNREADABLE: DeclaredAgentRoster = { enabled: [], defaultAgent: null, readable: false, governed: false };
 
 async function readRoster(project: GitBackedProject, commit: string): Promise<DeclaredAgentRoster> {
   let found: ConfigManifestFile | null;
@@ -38,7 +33,8 @@ async function readRoster(project: GitBackedProject, commit: string): Promise<De
     // A config volume version (`vc_…`) reads the volume at it, no git (Config Volume Plan P3.6); a commit reads git at it.
     found = await (await configReaderAt(project, commit, { gitAuth: 'none' })).readManifestFile({ strictRef: true });
   } catch {
-    return UNREADABLE;
+    // The read itself failed: nothing is known about the manifest (`viewSessionAgent`).
+    return UNAVAILABLE_ROSTER;
   }
   if (!found) return UNGOVERNED;
 
@@ -49,19 +45,9 @@ async function readRoster(project: GitBackedProject, commit: string): Promise<De
     return UNREADABLE;
   }
 
-  const loaded = extractAgents(parsed);
   // A manifest that failed to parse an agent entry proves nothing about which
   // agents exist. Same rule as `grantFromLoadedAgents`: never narrow on an error.
-  if (loaded.errors.length > 0) return UNREADABLE;
-  const enabled = loaded.specs.filter((spec) => spec.enabled).map((spec) => spec.name);
-  if (enabled.length === 0) return UNGOVERNED;
-  return {
-    enabled,
-    defaultAgent: loaded.defaultAgent && enabled.includes(loaded.defaultAgent) ? loaded.defaultAgent : null,
-    readable: true,
-    governed: true,
-    onlyDeclared: true,
-  };
+  return rosterFromLoadedAgents(extractAgents(parsed));
 }
 
 const memo = ttlMemo({

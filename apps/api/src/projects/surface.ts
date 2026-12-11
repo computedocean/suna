@@ -433,6 +433,15 @@ export {
 // A manifest write refused while the default branch's kortix.yaml is not YAML (consumed by the HTTP error handler).
 export { CONFIG_VOLUME_SERVED_CODE, ConfigServedFromVolumeError, ManifestWriteRefusedError } from './manifest-io';
 export { refusedServedConfigPaths, servedConfigVolumeHead, servedConfigWriteRule, volumeServedWriteRule } from './lib/config-volume-head';
+// Workspace content (`memory/`, `apps/<slug>/`): no config grant opens it (consumed by config-releases/view).
+export { isContentPath } from './config-source/config-paths';
+// The agent and skill read scope at one version (consumed by config-releases/view: an owner's view hides what IAM closes).
+export { buildResourceDenier, skillId } from './lib/project-resources';
+export { declaredResourcesAt, type DeclaredResources } from './lib/resource-config-at';
+// The workspace-level part of a manifest, for a session that compiles no agent (consumed by config-releases/view-governance).
+export { observeWorkspaceManifest } from './lib/compile-agent-config';
+/** The file of a declared agent beside the root (`agents/<name>.yaml`): a view's issue cut asks whether its reader reads it. */
+export { agentFilePath } from './agent-files';
 // The config write gates with `path_access` on (Drive-style Access Plan PR4): the connector access route's.
 export { heldBodyOf, isVolumeVersion, routeRefusalOf, saveConfigChange, systemConfigWriter, type ConfigSaveResult, type ConfigWriterContext, type ConfigWriterRef } from './lib/config-save';
 export { HELD_CHANGE_RESPONSE } from './lib/held-change-response';
