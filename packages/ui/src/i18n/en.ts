@@ -2164,7 +2164,7 @@ const catalog = {
       },
       "success": {
         "title": "Password updated",
-        "description": "You can now sign in with your new password.",
+        "description": "You can now sign in with your new password. Your other devices, CLI logins and connected apps were signed out.",
         "signIn": "Go to sign in"
       },
       "form": {

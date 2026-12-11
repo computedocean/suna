@@ -21,6 +21,11 @@ const {
 const { createAppAccessToken } = await import('./access');
 const { appFrameAncestors } = await import('./public-proxy-status');
 const { config } = await import('../config');
+const { __setPasswordChangeLoaderForTests } = await import('../shared/password-change');
+
+// No database here. A test that needs a password change sets one and clears it.
+let passwordChangedAt: Date | null = null;
+__setPasswordChangeLoaderForTests(async () => passwordChangedAt);
 
 describe('Apps public edge', () => {
   const projectApp = {
@@ -196,6 +201,44 @@ describe('Apps public edge', () => {
       async () => true,
     );
     expect(revoked?.status).toBe(401);
+  });
+
+  test('a cookie opened before the person changed their password is refused; one opened after it passes (CASA 2.2.2)', async () => {
+    const app = {
+      appId: '11111111-1111-4111-8111-111111111111',
+      accountId: '99999999-9999-4999-8999-999999999999',
+      projectId: '22222222-2222-4222-8222-222222222222',
+      name: 'Private App',
+      accessMode: 'private',
+      accessPasswordHash: null,
+      accessRevision: 7,
+      createdBy: '33333333-3333-4333-8333-333333333333',
+      updatedAt: new Date('2026-08-07T19:00:00.000Z'),
+    };
+    const host = 'https://dev-private-aaaaaaaaaaaaaaaa.apps.kortix.com';
+    const openedAt = Math.floor(Date.now() / 1000) - 600;
+    const cookieFor = (authTime: number) =>
+      `__Host-kortix_app_access=${createAppAccessToken({
+        appId: app.appId,
+        kind: 'kortix',
+        userId: '33333333-3333-4333-8333-333333333333',
+        authTime,
+        revision: app.accessRevision,
+        expiresAt: new Date(Date.now() + 3600_000),
+      })}`;
+    const asset = (cookie: string) =>
+      authorizeAppRequest(new Request(`${host}/assets/app.js`, { headers: { cookie } }), new URL(`${host}/assets/app.js`), app, async () => true);
+
+    expect(await asset(cookieFor(openedAt))).toBeNull();
+    try {
+      passwordChangedAt = new Date((openedAt + 60) * 1000);
+      __setPasswordChangeLoaderForTests(async () => passwordChangedAt);
+      expect((await asset(cookieFor(openedAt)))?.status).toBe(401);
+      expect(await asset(cookieFor(openedAt + 120))).toBeNull();
+    } finally {
+      passwordChangedAt = null;
+      __setPasswordChangeLoaderForTests(async () => passwordChangedAt);
+    }
   });
 
   test('exchanges local access links into an iframe-compatible partitioned cookie', async () => {

@@ -3420,7 +3420,7 @@
       },
       "success": {
         "title": "Password aggiornata",
-        "description": "Ora puoi accedere con la tua nuova password.",
+        "description": "Ora puoi accedere con la tua nuova password. I tuoi altri dispositivi, gli accessi alla CLI e le app collegate sono stati disconnessi.",
         "signIn": "Vai all'accesso"
       },
       "form": {

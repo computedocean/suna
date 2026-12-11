@@ -11,6 +11,10 @@
 import { describe, expect, test } from 'bun:test';
 import { appAccessCookieName, appAccessSecret, appAccessSessionUrl, createAppAccessToken, verifyAppAccessToken } from './access';
 import { appViewerSessionAal, appViewerSessionProvenance, authorizeAppRequest, renewedAppAccessCookie } from './public-proxy-access';
+import { __setPasswordChangeLoaderForTests } from '../shared/password-change';
+
+// No database here: nobody in this suite changed their password.
+__setPasswordChangeLoaderForTests(async () => null);
 
 const APP_ID = '00000000-0000-4000-a000-0000000000b1';
 const VIEWER = '00000000-0000-4000-a000-0000000000b2';

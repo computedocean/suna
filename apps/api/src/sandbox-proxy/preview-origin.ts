@@ -61,6 +61,7 @@ import {
 } from '../shared/session-public-shares';
 import { notePreviewPortInUse } from './preview-ports-in-use';
 import { logger } from '../lib/logger';
+import { issuedBeforePasswordChange } from '../shared/password-change';
 
 export interface ResolvedPreviewRequest {
   target: ResolvedPreviewHost;
@@ -229,13 +230,31 @@ async function authenticatePublicShare(
 }
 
 /**
- * The session a request already carries, verified against the host it arrived
- * on. Both cookie copies are tried (see preview-session.ts on why there are two).
+ * A person's preview cookie or navigation ticket minted before their last
+ * password change is void (CASA ASVS 2.2.2): the request falls back to
+ * `?token=`, as with no cookie. A failed read keeps it, so a cookie hit stays
+ * free of a hard database dependency; the cookie keeps its 4 h bound.
  */
-export function sessionFromCookies(req: Request, target: ResolvedPreviewHost): PreviewSession | null {
+export async function previewSessionVoided(session: PreviewSession | null): Promise<boolean> {
+  if (!session || session.kind !== 'principal') return false;
+  if (session.principalKind && session.principalKind !== 'user') return false;
+  const issuedAt = session.iat ?? session.exp - PREVIEW_SESSION_TTL_SECONDS;
+  try {
+    return await issuedBeforePasswordChange(session.userId, issuedAt * 1000);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The session a request already carries, verified against the host it arrived
+ * on and against the person's last password change. Both cookie copies are
+ * tried (see preview-session.ts on why there are two).
+ */
+export async function sessionFromCookies(req: Request, target: ResolvedPreviewHost): Promise<PreviewSession | null> {
   for (const value of readPreviewCookies(req.headers.get('Cookie'))) {
     const session = verifyPreviewSession(value, target);
-    if (session) return session;
+    if (session) return (await previewSessionVoided(session)) ? null : session;
   }
   return null;
 }
@@ -465,8 +484,9 @@ export async function handlePreviewOriginRequest(
   // there, which is what keeps the local iframe preview working.
   const secure = proto === 'https' || target.local;
 
-  const ticketSession = verifyPreviewSession(url.searchParams.get('preview_ticket'), target, 'ticket');
-  let session = ticketSession || sessionFromCookies(req, target);
+  const ticket = verifyPreviewSession(url.searchParams.get('preview_ticket'), target, 'ticket');
+  const ticketSession = (await previewSessionVoided(ticket)) ? null : ticket;
+  let session = ticketSession || (await sessionFromCookies(req, target));
   let setCookies: string[] = ticketSession ? cookiesForSession(ticketSession, secure) : [];
 
   if (!session) {

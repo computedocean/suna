@@ -6,6 +6,7 @@ import { isAccountToken, isServiceAccountToken } from '../shared/crypto';
 import { annotateAuditEvent, bindAuditPrincipal } from '../shared/audit-scope';
 import { isAppAdmin, appAccessibleToAgentSession, appAccessibleToUser, appAccessCookie, appAccessCookieName, appAccessSecret, cookieValue, createAppAccessToken, isAppAgentAssertion, verifyAppAccessToken, verifyAppAgentAssertion, type AppAccessMode, type AppAgentSessionPrincipal } from './access';
 import { escapeHtml } from '../shared/html';
+import { issuedBeforePasswordChange } from '../shared/password-change';
 import { appBrowserNavigation, appFrameAncestors, PROXY_PAGE_SYMBOL, PROXY_PAGE_TOKENS } from './public-proxy-status';
 import { appViewerSecret, encodeAppViewerContext, mintAppViewerToken, normalizeViewerTokenScope, resolveAppViewerIdentity } from './viewer';
 
@@ -51,7 +52,21 @@ async function accessTokenAuthorizesRequest(
 ): Promise<boolean> {
   if (!accessTokenMatchesMode(token, app)) return false;
   if (token!.kind === 'password') return true;
-  return Boolean(token!.userId && await verifyUserAccess(app, token!.userId));
+  if (!token!.userId) return false;
+  // A person's link or cookie issued before their last password change is
+  // void (CASA ASVS 2.2.2): they open the App from Kortix again.
+  if (await issuedBeforePasswordChange(token!.userId, appAccessIssuedAt(token!) * 1000)) return false;
+  return verifyUserAccess(app, token!.userId);
+}
+
+/**
+ * When an App access token was issued, for the password-change check:
+ * `authTime`, the access link that proved the sign-in (a renewal keeps it), or
+ * for a cookie minted before every token carried it, its expiry minus the 8 h
+ * session.
+ */
+function appAccessIssuedAt(payload: { authTime?: number; exp: number }): number {
+  return payload.authTime ?? payload.exp - APP_SESSION_SECONDS;
 }
 
 /**
@@ -318,7 +333,7 @@ function resolveAppViewerSession(
   request: Request,
   url: URL,
   app: Pick<AppAccessRow, 'appId' | 'accessMode' | 'accessRevision'>,
-): { userId: string; aal?: 'aal2'; sessionKind?: 'browser' | 'access_link'; authTime?: number } | null {
+): { userId: string; aal?: 'aal2'; sessionKind?: 'browser' | 'access_link'; authTime?: number; issuedAt: number } | null {
   // A PUBLIC App still recognises whoever the gate signed in.
   //
   // This used to bail here for `public`, so the cookie was never even read and
@@ -340,7 +355,24 @@ function resolveAppViewerSession(
   if (!raw) return null;
   const payload = verifyAppAccessToken(raw, app.appId, appAccessSecret());
   if (!payload || payload.kind !== 'kortix' || payload.revision !== app.accessRevision || !payload.userId) return null;
-  return { sessionKind: payload.sessionKind, authTime: payload.authTime, userId: payload.userId, ...(payload.aal === 'aal2' ? { aal: 'aal2' as const } : {}) };
+  return {
+    sessionKind: payload.sessionKind,
+    authTime: payload.authTime,
+    issuedAt: appAccessIssuedAt(payload),
+    userId: payload.userId,
+    ...(payload.aal === 'aal2' ? { aal: 'aal2' as const } : {}),
+  };
+}
+
+/** The cookie's viewer, unless the cookie predates their last password change (CASA ASVS 2.2.2). */
+async function currentAppViewerUserId(
+  request: Request,
+  url: URL,
+  app: Pick<AppAccessRow, 'appId' | 'accessMode' | 'accessRevision'>,
+): Promise<string | null> {
+  const session = resolveAppViewerSession(request, url, app);
+  if (!session) return null;
+  return (await issuedBeforePasswordChange(session.userId, session.issuedAt * 1000)) ? null : session.userId;
 }
 
 /**
@@ -355,7 +387,7 @@ export async function liveAppViewerUserId(
   app: AppAccessRow,
   verifyUserAccess: AppUserAccessVerifier = appAccessibleToUser,
 ): Promise<string | null> {
-  const userId = resolveAppViewerUserId(request, url, app);
+  const userId = await currentAppViewerUserId(request, url, app);
   if (!userId || app.accessMode !== 'public') return userId;
   return (await verifyUserAccess(app, userId)) ? userId : null;
 }
@@ -383,7 +415,7 @@ export async function appViewerContextHeader(
 ): Promise<AppViewerHeaders | null> {
   const scope = normalizeViewerTokenScope(app.viewerTokenScope);
   if (scope === 'off') return null;
-  const userId = resolveAppViewerUserId(request, url, app);
+  const userId = await currentAppViewerUserId(request, url, app);
   if (!userId) return null;
   const [identity, minted] = await Promise.all([
     resolveAppViewerIdentity(userId, app.accountId),
@@ -589,7 +621,8 @@ export function renewedAppAccessCookie(
       // new cookie.
       ...(aalStillProven(payload, nowSeconds) ? { aal: 'aal2' as const } : {}),
       sessionKind: payload.sessionKind,
-      authTime: payload.authTime,
+      // The original issue time, so the password-change check still sees it.
+      authTime: appAccessIssuedAt(payload),
       revision: app.accessRevision,
       expiresAt: new Date(now.getTime() + APP_SESSION_SECONDS * 1000),
     },

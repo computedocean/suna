@@ -77,6 +77,9 @@ const {
   appViewerEndpointResponse,
   resolveAppViewerUserId,
 } = await import('./public-proxy');
+// No database here: nobody in this suite changed their password.
+const { __setPasswordChangeLoaderForTests } = await import('../shared/password-change');
+__setPasswordChangeLoaderForTests(async () => null);
 const { createAppAccessToken, appAccessSecret } = realAccess;
 const { APP_VIEWER_HEADER, APP_VIEWER_TOKEN_HEADER, appViewerSecret, verifyAppViewerContext } = realViewer;
 

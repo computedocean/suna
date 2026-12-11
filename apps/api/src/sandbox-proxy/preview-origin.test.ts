@@ -804,3 +804,31 @@ describe('the ports whose certificate the self-host TLS gate issues', () => {
   });
 });
 
+
+describe('a password change voids the person\'s preview cookies minted before it (CASA 2.2.2)', () => {
+  const PERSON = '00000000-0000-4000-a000-0000000000c1';
+  const base = { sandboxLabel: 'sbx-known', sandboxId: 'sbx_KNOWN', port: 3000, callerSessionId: null, sandboxAuthored: false };
+
+  test('a person\'s cookie minted before the change is void, one minted after is not, a failed read keeps it', async () => {
+    const { previewSessionVoided } = await import('./preview-origin');
+    const { __setPasswordChangeLoaderForTests } = await import('../shared/password-change');
+    const now = Math.floor(Date.now() / 1000);
+    const session = (iat: number, principalKind?: 'user' | 'account') =>
+      ({ ...base, kind: 'principal', userId: PERSON, principalKind, iat, exp: iat + 3600 }) as never;
+    try {
+      __setPasswordChangeLoaderForTests(async () => new Date(now * 1000));
+      expect(await previewSessionVoided(session(now - 60))).toBe(true);
+      expect(await previewSessionVoided(session(now - 60, 'user'))).toBe(true);
+      expect(await previewSessionVoided(session(now))).toBe(false);
+      // A Kortix API key's cookie is not a person's sign-in.
+      expect(await previewSessionVoided(session(now - 60, 'account'))).toBe(false);
+
+      __setPasswordChangeLoaderForTests(async () => {
+        throw new Error('database down');
+      });
+      expect(await previewSessionVoided(session(now - 60))).toBe(false);
+    } finally {
+      __setPasswordChangeLoaderForTests(null);
+    }
+  });
+});

@@ -4991,6 +4991,12 @@ export const oauthRefreshTokens = kortixSchema.table(
   (table) => [
     uniqueIndex('idx_oauth_refresh_token_hash').on(table.tokenHash),
     index('idx_oauth_refresh_tokens_client').on(table.clientId),
+    // The password-change trigger revokes a person's live refresh tokens
+    // inside GoTrue's password write; rotation leaves every used row behind,
+    // so without this the revoke scans the whole table.
+    index('idx_oauth_refresh_tokens_user_live')
+      .on(table.userId)
+      .where(sql`${table.revokedAt} is null`),
   ],
 );
 
@@ -8421,6 +8427,22 @@ export const accountSessionActivity = kortixSchema.table(
     index('idx_account_session_activity_user').on(table.accountId, table.userId),
   ],
 );
+
+/**
+ * When a person's password last changed. The `auth.users` trigger
+ * `revoke_login_credentials_on_password_change` writes it in the same
+ * transaction as the password write, and revokes the credentials that have a
+ * row there. A credential with no row (the App access cookie, the preview
+ * cookie, an open Chrome extension socket) is refused when it predates this
+ * time (apps/api/src/shared/password-change.ts).
+ */
+export const passwordChanges = kortixSchema.table(
+  'password_changes',
+  {
+    userId: uuid('user_id').primaryKey(),
+    changedAt: timestamp('changed_at', { withTimezone: true }).notNull(),
+  },
+).enableRLS();
 
 // Claim-value → IAM group mapping. A SAML user with claim "Engineers" in
 // their token gets added to whichever IAM group is mapped to that claim.

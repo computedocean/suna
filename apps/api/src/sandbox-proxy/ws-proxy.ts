@@ -291,7 +291,7 @@ export async function preparePreviewHostWsUpgrade(
     return { ok: false, status: 403, message: 'cross-site websocket to a preview' };
   }
 
-  let session = sessionFromCookies(req, target);
+  let session = await sessionFromCookies(req, target);
   if (!session) {
     // No cookie yet — accept the same one-shot credential the HTTP handshake
     // takes, so a client that opens a socket before any page load still works.

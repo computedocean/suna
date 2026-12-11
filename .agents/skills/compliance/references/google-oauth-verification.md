@@ -158,6 +158,21 @@ user, and remove both `GOOGLE_REVIEW_*` lines.
 Newest first. Add a line for every submission, Google email, CASA step and
 recertification.
 
+- 2026-12-11: TAC failed ASVS 2.2.2 (end every other session after a
+  password change or reset, across federated login and relying parties).
+  Fix #14178: a trigger on `auth.users`
+  (`revoke_login_credentials_on_password_change`) runs in Supabase Auth's
+  own transaction on every password write. It revokes Kortix OAuth tokens
+  (MCP clients, Kortix in Chrome, App viewer tokens), CLI logins, paired
+  Capture devices and computer setup tokens. It records the time in
+  `kortix.password_changes`, which refuses older preview cookies, App
+  cookies and Chrome sockets. Personal, workspace and service account keys
+  are kept: they are API keys, not sessions. Federated sign-in (Google,
+  Apple, GitHub): Kortix is the relying party, so a change at the provider
+  does not reach Kortix; the guide section "Change or reset your password"
+  says so. No hosted Supabase setting changes. Next: dev deploy and check,
+  then prod at the next release; then answer TAC with the comment, code
+  links and screenshots from the PR.
 - 2026-12-10: TAC shows the assessment at "Assessment Review", with no
   tester question, ticket or vulnerability result yet. The tester runs Burp
   Suite Professional with the ADA audit scan configuration, plus manual

@@ -3420,7 +3420,7 @@
       },
       "success": {
         "title": "Passwort aktualisiert",
-        "description": "Sie können sich jetzt mit Ihrem neuen Passwort anmelden.",
+        "description": "Sie können sich jetzt mit Ihrem neuen Passwort anmelden. Ihre anderen Geräte, CLI-Anmeldungen und verbundenen Apps wurden abgemeldet.",
         "signIn": "Zur Anmeldung"
       },
       "form": {

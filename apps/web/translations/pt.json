@@ -3420,7 +3420,7 @@
       },
       "success": {
         "title": "Senha atualizada",
-        "description": "Agora você pode entrar com sua nova senha.",
+        "description": "Agora você pode entrar com sua nova senha. Seus outros dispositivos, logins da CLI e apps conectados foram desconectados.",
         "signIn": "Ir para o login"
       },
       "form": {

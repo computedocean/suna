@@ -3420,7 +3420,7 @@
       },
       "success": {
         "title": "Contraseña actualizada",
-        "description": "Ahora puedes iniciar sesión con tu nueva contraseña.",
+        "description": "Ya puedes iniciar sesión con tu nueva contraseña. Se cerró la sesión en tus otros dispositivos, inicios de sesión de la CLI y apps conectadas.",
         "signIn": "Ir a iniciar sesión"
       },
       "form": {

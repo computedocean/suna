@@ -20,6 +20,7 @@ import { activeSessionsFor, markOffline, touchChrome, upsertConnection, type Chr
 import { config } from '../config';
 import { logger } from '../lib/logger';
 import { isUuid } from '../shared/validate';
+import { issuedBeforePasswordChange } from '../shared/password-change';
 
 const CHROME_AUTH_TIMEOUT_MS = 10_000;
 const MAX_FRAME_BYTES = 64 * 1024;
@@ -29,6 +30,10 @@ interface ChromeWsData {
   type: 'chrome-extension';
   authTimer?: ReturnType<typeof setTimeout>;
   chromeId?: string;
+  /** Who opened the socket, when (epoch ms), and whether with a sign-in token (`kortix_oat_`). */
+  userId?: string;
+  authAtMs?: number;
+  signInToken?: boolean;
 }
 
 type Socket = ChromeSocket & { data: ChromeWsData };
@@ -92,6 +97,8 @@ function safeClose(ws: ChromeSocket, code: number, reason: string): void {
 interface Principal {
   userId: string;
   accountId: string;
+  /** True for the extension's sign-in token; false for a personal access token. */
+  signInToken: boolean;
 }
 
 /** A `kortix_oat_` token with the `kortix` scope, or a PAT that is not session-scoped. */
@@ -102,12 +109,12 @@ async function resolvePrincipal(token: string): Promise<Principal | null> {
     // Chrome is the person's own surface: a workspace-bound token is refused,
     // as the fence refuses it on every person route.
     if (r.boundWorkspaceId) return null;
-    return { userId: r.userId, accountId: r.accountId ?? (await resolveAccountId(r.userId)) };
+    return { userId: r.userId, accountId: r.accountId ?? (await resolveAccountId(r.userId)), signInToken: true };
   }
   if (isAccountToken(token)) {
     const r = await validateAccountToken(token);
     if (!r.isValid || !r.userId || r.sessionId) return null;
-    return { userId: r.userId, accountId: r.accountId ?? (await resolveAccountId(r.userId)) };
+    return { userId: r.userId, accountId: r.accountId ?? (await resolveAccountId(r.userId)), signInToken: false };
   }
   return null;
 }
@@ -148,6 +155,9 @@ async function authenticate(ws: Socket, frame: Record<string, unknown>): Promise
   });
   if (ws.data.authTimer) clearTimeout(ws.data.authTimer);
   ws.data.chromeId = row.chromeId;
+  ws.data.userId = principal.userId;
+  ws.data.authAtMs = Date.now();
+  ws.data.signInToken = principal.signInToken;
   registerSocket(row.chromeId, ws);
   const sessions = await activeSessionsFor([row.chromeId]);
   ws.send(
@@ -161,11 +171,25 @@ async function authenticate(ws: Socket, frame: Record<string, unknown>): Promise
 
 // ── Frames after auth ───────────────────────────────────────────────────────
 
+/**
+ * An open socket outlives the token that opened it. A password change revokes
+ * the extension's sign-in tokens (CASA ASVS 2.2.2), so a socket one of them
+ * opened before the change closes at its next ping (every 20 s) with 4001; the
+ * extension then finds its refresh token revoked and signs out. A socket a
+ * personal access token opened stays open: those keys survive a password change.
+ */
+async function openedBeforePasswordChange(ws: Socket): Promise<boolean> {
+  const { userId, authAtMs, signInToken } = ws.data;
+  if (!signInToken || !userId || authAtMs === undefined) return false;
+  return issuedBeforePasswordChange(userId, authAtMs);
+}
+
 async function routeFrame(ws: Socket, chromeId: string, frame: Record<string, unknown>): Promise<void> {
   const attachmentId = typeof frame.attachmentId === 'string' ? frame.attachmentId : '';
   if (frame.type !== 'ping' && !isUuid(attachmentId)) return;
   switch (frame.type) {
     case 'ping':
+      if (await openedBeforePasswordChange(ws)) return safeClose(ws, BAD_TOKEN, 'password changed');
       ws.send(JSON.stringify({ type: 'pong' }));
       await touchChrome(chromeId, API_INSTANCE_ID);
       return;

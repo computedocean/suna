@@ -2819,6 +2819,11 @@ curl -X POST "$KORTIX_API/v1/workspaces/$WORKSPACE_ID/tokens" \
 - **It is revoked.** `DELETE /v1/workspaces/<id>/tokens/<token_id>`, or for a
   personal key `DELETE /v1/me/tokens/<token_id>`.
 - **It expires**, or is unused past the workspace's `idle_revoke_days`.
+- **You change or reset your password.** The CLI login (`kortix login`) and
+  every `kortix_oat_` / `kortix_ort_` token you approved stop at once: the
+  next request answers `401`, a refresh answers `400 invalid_grant`. A
+  personal or workspace key you minted yourself keeps working. See
+  [Change or reset your password](/docs/guide#change-or-reset-your-password).
 
 #### How Kortix decides a request
 

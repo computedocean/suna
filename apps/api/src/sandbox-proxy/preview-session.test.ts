@@ -47,8 +47,10 @@ describe('mint / verify', () => {
     ],
   ])('round-trips %s', (_label, grant) => {
     const token = mintPreviewSession(grant, PREVIEW_SESSION_TTL_SECONDS);
-    const { exp, ...session } = verifyPreviewSession(token, TARGET)!;
+    const { exp, iat, ...session } = verifyPreviewSession(token, TARGET)!;
     expect(exp).toBeGreaterThan(Date.now() / 1000);
+    // The mint time rides along for the password-change check (preview-origin.ts).
+    expect(exp - iat!).toBe(PREVIEW_SESSION_TTL_SECONDS);
     expect(session).toEqual(grant);
   });
 

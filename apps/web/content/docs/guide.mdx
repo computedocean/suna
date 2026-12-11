@@ -1643,6 +1643,31 @@ Owners and admins set the workspace's sign-in rules under **Workspace settings**
 
 Each person can see and sign out their own devices under **Settings** → **Security**.
 
+#### Change or reset your password
+
+A password change ends every other way in to your account. It works the same
+when you change the password in the app, reset it from **Forgot password?** on
+the sign-in page, or an admin sets it. Kortix signs out at once:
+
+- every other browser, desktop and mobile app that is signed in as you;
+- every CLI signed in with `kortix login`;
+- every app and MCP client you allowed with **Sign in with Kortix**, including
+  Kortix in Chrome. Each one asks you to sign in again;
+- every Kortix Capture computer you signed in, and every computer you connected.
+
+Open App and preview tabs ask you to open them from Kortix again. The browser
+or app where you made the change stays signed in.
+
+Keys you made on purpose keep working: personal and workspace keys, service
+account keys, gateway keys, and computers IT enrolled with an enrollment
+token. Revoke a key under **Preferences** → **Personal keys** or **Workspace
+settings** → **API keys** if it may be exposed.
+
+When you sign in with Google, Apple or GitHub, that provider holds your
+password, and a change there does not reach Kortix. Sign out your other Kortix
+sessions with **Sign out other devices** under **Settings** → **Security**.
+Revoke CLI logins and connected apps under **Preferences** → **Personal keys**.
+
 ### Admin access to private work
 
 Private sessions, private channels and each person's own folder in Drive are private to their owners, workspace admins included. So is a person's own ChatGPT or Claude login, unless they share it. By default an admin:

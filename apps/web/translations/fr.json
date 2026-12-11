@@ -3420,7 +3420,7 @@
       },
       "success": {
         "title": "Mot de passe mis à jour",
-        "description": "Vous pouvez maintenant vous connecter avec votre nouveau mot de passe.",
+        "description": "Vous pouvez maintenant vous connecter avec votre nouveau mot de passe. Vos autres appareils, connexions CLI et applications connectées ont été déconnectés.",
         "signIn": "Accéder à la connexion"
       },
       "form": {
