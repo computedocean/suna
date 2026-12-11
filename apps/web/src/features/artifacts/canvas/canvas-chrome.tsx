@@ -8,7 +8,7 @@
  * order.
  */
 
-import { CANVAS_FILLS, FILL_HEX, itemBox, noteKind, TASK_STATUSES, type CanvasDoc, type CanvasOp, type TaskStatus } from '@kortix/shared/canvas';
+import { CANVAS_FILLS, CANVAS_INKS, FILL_HEX, INK_CSS, itemBox, noteKind, TASK_STATUSES, type CanvasDoc, type CanvasOp, type TaskStatus } from '@kortix/shared/canvas';
 import { Button } from '@kortix/ui/button';
 import {
   DropdownMenu,
@@ -362,6 +362,10 @@ export function CanvasSelectionBar({
   const kinds = new Set(notes.map((n) => noteKind(n!)));
   const fillable = notes.length > 0 && notes.length === selection.length && [...kinds].every((k) => ['sticky', 'rect', 'oval', 'diamond', 'section', 'task'].includes(k));
   const sized = notes.length > 0 && [...kinds].every((k) => ['sticky', 'text', 'rect', 'oval', 'diamond', 'task'].includes(k));
+  // Words and lines take an ink: text, titles, arrows, lines and pen strokes.
+  const inkable = notes.length > 0 && notes.length === selection.length && [...kinds].every((k) => ['text', 'title1', 'arrow', 'line', 'pen'].includes(k));
+  const lines = notes.length > 0 && notes.length === selection.length && [...kinds].every((k) => ['arrow', 'line'].includes(k));
+  const dashed = lines && notes.every((n) => n!.dash);
   const task = selection.length === 1 && notes[0] && noteKind(notes[0]) === 'task' ? notes[0] : null;
   const board = selection.length === 1 ? doc.boards[selection[0]!] : null;
   const locked = selection.every((id) => (doc.boards[id] ?? doc.notes[id])?.locked);
@@ -388,9 +392,33 @@ export function CanvasSelectionBar({
                 ))}
               </div>
             ) : null}
+            {editable && inkable ? (
+              <div className="flex items-center gap-1 px-1" role="group" aria-label={t('ink')}>
+                {CANVAS_INKS.map((ink) => (
+                  <button
+                    key={ink}
+                    type="button"
+                    aria-label={t(`inks.${ink}`)}
+                    title={t(`inks.${ink}`)}
+                    aria-pressed={notes.every((n) => (n!.color ?? 'ink') === ink)}
+                    onClick={() => setAll({ color: ink })}
+                    className="size-5 rounded-full border border-black/10 transition-transform hover:scale-110 aria-pressed:ring-2 aria-pressed:ring-[var(--cv-accent,#2f6fdf)] aria-pressed:ring-offset-1"
+                    style={{ backgroundColor: INK_CSS[ink] }}
+                  />
+                ))}
+              </div>
+            ) : null}
+            {editable && lines ? (
+              <>
+                <Sep />
+                <Button size="sm" variant="ghost" aria-pressed={dashed} className="aria-pressed:bg-muted" onClick={() => setAll({ dash: !dashed })}>
+                  {t('dashed')}
+                </Button>
+              </>
+            ) : null}
             {editable && sized ? (
               <>
-                {fillable ? <Sep /> : null}
+                {fillable || inkable ? <Sep /> : null}
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button variant="ghost" size="sm" aria-label={t('size')}>{t('size')}<CaretDownIcon aria-hidden /></Button>
@@ -453,7 +481,7 @@ export function CanvasSelectionBar({
             ) : null}
             {editable ? (
               <>
-                {fillable || sized || task || board ? <Sep /> : null}
+                {fillable || inkable || sized || task || board ? <Sep /> : null}
                 <Hint label={t('duplicate')} side="top">
                   <Button size="icon-sm" variant="ghost" aria-label={t('duplicate')} onClick={onDuplicate}><CopyIcon aria-hidden /></Button>
                 </Hint>

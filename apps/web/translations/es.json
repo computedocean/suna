@@ -26363,6 +26363,7 @@
         "textColor": "Color del texto",
         "fill": "Relleno",
         "noFill": "Sin relleno",
+        "lineColor": "Color de línea",
         "align": "Alinear",
         "alignLeft": "Izquierda",
         "alignCenter": "Centro",
@@ -26441,6 +26442,17 @@
         "green": "Verde",
         "gray": "Gris"
       },
+      "ink": "Color",
+      "inks": {
+        "ink": "Negro",
+        "gray": "Gris",
+        "red": "Rojo",
+        "orange": "Naranja",
+        "green": "Verde",
+        "blue": "Azul",
+        "purple": "Morado"
+      },
+      "dashed": "Discontinua",
       "sizes": {
         "s": "Pequeño",
         "m": "Mediano",

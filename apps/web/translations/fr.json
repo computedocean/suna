@@ -26363,6 +26363,7 @@
         "textColor": "Couleur du texte",
         "fill": "Remplissage",
         "noFill": "Aucun remplissage",
+        "lineColor": "Couleur du trait",
         "align": "Aligner",
         "alignLeft": "Gauche",
         "alignCenter": "Centre",
@@ -26441,6 +26442,17 @@
         "green": "Vert",
         "gray": "Gris"
       },
+      "ink": "Couleur",
+      "inks": {
+        "ink": "Noir",
+        "gray": "Gris",
+        "red": "Rouge",
+        "orange": "Orange",
+        "green": "Vert",
+        "blue": "Bleu",
+        "purple": "Violet"
+      },
+      "dashed": "Pointillés",
       "sizes": {
         "s": "Petit",
         "m": "Moyen",

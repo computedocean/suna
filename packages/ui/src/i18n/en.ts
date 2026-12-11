@@ -9637,6 +9637,7 @@ const catalog = {
         "textColor": "Text color",
         "fill": "Fill",
         "noFill": "No fill",
+        "lineColor": "Line color",
         "align": "Align",
         "alignLeft": "Left",
         "alignCenter": "Center",
@@ -9715,6 +9716,17 @@ const catalog = {
         "green": "Green",
         "gray": "Gray"
       },
+      "ink": "Color",
+      "inks": {
+        "ink": "Black",
+        "gray": "Gray",
+        "red": "Red",
+        "orange": "Orange",
+        "green": "Green",
+        "blue": "Blue",
+        "purple": "Purple"
+      },
+      "dashed": "Dashed",
       "sizes": {
         "s": "Small",
         "m": "Medium",

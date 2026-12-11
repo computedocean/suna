@@ -26363,6 +26363,7 @@
         "textColor": "文字色",
         "fill": "塗り",
         "noFill": "塗りなし",
+        "lineColor": "線の色",
         "align": "揃え",
         "alignLeft": "左",
         "alignCenter": "中央",
@@ -26441,6 +26442,17 @@
         "green": "緑",
         "gray": "グレー"
       },
+      "ink": "色",
+      "inks": {
+        "ink": "黒",
+        "gray": "グレー",
+        "red": "赤",
+        "orange": "オレンジ",
+        "green": "緑",
+        "blue": "青",
+        "purple": "紫"
+      },
+      "dashed": "破線",
       "sizes": {
         "s": "小",
         "m": "中",

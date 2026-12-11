@@ -26363,6 +26363,7 @@
         "textColor": "Cor do texto",
         "fill": "Preenchimento",
         "noFill": "Sem preenchimento",
+        "lineColor": "Cor da linha",
         "align": "Alinhar",
         "alignLeft": "Esquerda",
         "alignCenter": "Centro",
@@ -26441,6 +26442,17 @@
         "green": "Verde",
         "gray": "Cinza"
       },
+      "ink": "Cor",
+      "inks": {
+        "ink": "Preto",
+        "gray": "Cinza",
+        "red": "Vermelho",
+        "orange": "Laranja",
+        "green": "Verde",
+        "blue": "Azul",
+        "purple": "Roxo"
+      },
+      "dashed": "Tracejada",
       "sizes": {
         "s": "Pequeno",
         "m": "Médio",

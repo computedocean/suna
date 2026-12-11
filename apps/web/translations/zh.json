@@ -26363,6 +26363,7 @@
         "textColor": "文字颜色",
         "fill": "填充",
         "noFill": "无填充",
+        "lineColor": "线条颜色",
         "align": "对齐",
         "alignLeft": "左对齐",
         "alignCenter": "居中",
@@ -26441,6 +26442,17 @@
         "green": "绿色",
         "gray": "灰色"
       },
+      "ink": "颜色",
+      "inks": {
+        "ink": "黑色",
+        "gray": "灰色",
+        "red": "红色",
+        "orange": "橙色",
+        "green": "绿色",
+        "blue": "蓝色",
+        "purple": "紫色"
+      },
+      "dashed": "虚线",
       "sizes": {
         "s": "小",
         "m": "中",

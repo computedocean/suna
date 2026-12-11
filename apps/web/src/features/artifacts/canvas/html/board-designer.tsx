@@ -124,6 +124,7 @@ export function BoardDesigner({
   const lastPush = useRef<{ key: string; at: number } | null>(null);
   const pendingSelect = useRef<number | null>(null);
   const codeDraft = useRef<string | null>(null);
+  const committed = useRef<(() => void) | null>(null);
   const base = useMemo(() => new URL('.', fileUrl(file)).href, [file, fileUrl]);
   const bridge = useMemo(() => bridgeScript(channel), [channel]);
 
@@ -155,6 +156,7 @@ export function BoardDesigner({
     // Load once per board opened: later versions are this editor's own saves.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [file]);
+
 
   // ── Save ────────────────────────────────────────────────────────────────
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -239,13 +241,45 @@ export function BoardDesigner({
     return el && src.current && editable(el) ? tidOf(src.current.doc, el) : null;
   };
 
+  // A structural change is always its own undo step: two quick deletes undo one at a time.
+  const once = (what: string) => `${what}:${Date.now()}:${Math.random()}`;
+  const placed = () => (info && info.tid === selected ? info.computed.position : '') === 'absolute';
+
   const act = useCallback((what: 'delete' | 'duplicate' | 'up' | 'down') => {
     if (selected === null) return;
-    if (what === 'delete') edit('delete', (s) => remove(s, selected), { redraw: true });
-    if (what === 'duplicate') edit('duplicate', (s) => duplicate(s, selected), { redraw: true });
-    if (what === 'up') edit('move', (s) => move(s, selected, -1), { redraw: true });
-    if (what === 'down') edit('move', (s) => move(s, selected, 1), { redraw: true });
-  }, [edit, selected]);
+    // After a delete nothing is selected: a second Delete never takes the container with it.
+    if (what === 'delete') edit(once('delete'), (s) => { remove(s, selected); return null; }, { redraw: true });
+    if (what === 'duplicate') {
+      // A placed element's copy lands beside it, not exactly on top where nobody sees it.
+      const at = placed() && info ? { left: Number.parseFloat(info.computed.left ?? ''), top: Number.parseFloat(info.computed.top ?? '') } : null;
+      edit(once('duplicate'), (s) => {
+        const copy = duplicate(s, selected);
+        const el = byTid(s.doc, copy);
+        const own = el ? styleOf(el) : {};
+        const left = Number.parseFloat(own.left ?? '');
+        const top = Number.parseFloat(own.top ?? '');
+        if (Number.isFinite(left) && Number.isFinite(top)) setStyles(s, copy, { left: `${Math.round(left + 16)}px`, top: `${Math.round(top + 16)}px` });
+        else if (at && Number.isFinite(at.left) && Number.isFinite(at.top)) setStyles(s, copy, { left: `${Math.round(at.left + 16)}px`, top: `${Math.round(at.top + 16)}px` });
+        return copy;
+      }, { redraw: true });
+    }
+    if (what === 'up') edit(once('move'), (s) => move(s, selected, -1), { redraw: true });
+    if (what === 'down') edit(once('move'), (s) => move(s, selected, 1), { redraw: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [edit, selected, info]);
+
+  /** Nudge a placed element with the arrow keys: 1 px, 10 px with Shift. */
+  const nudge = (dx: number, dy: number) => {
+    if (selected === null || !placed() || !info) return;
+    const el = src.current ? byTid(src.current.doc, selected) : null;
+    const own = el ? styleOf(el) : {};
+    const left = Number.parseFloat(own.left ?? info.computed.left ?? '0') || 0;
+    const top = Number.parseFloat(own.top ?? info.computed.top ?? '0') || 0;
+    const next = { left: `${Math.round(left + dx)}px`, top: `${Math.round(top + dy)}px`, right: '', bottom: '' };
+    edit(`nudge:${selected}`, (s) => setStyles(s, selected, next), {
+      live: Object.entries(next).map(([prop, value]) => ({ type: 'style' as const, tid: selected, prop, value })),
+    });
+  };
 
   /** Set inline styles on the selection, shown at once in the page. */
   const style = useCallback((key: string, styles: Record<string, string>) => {
@@ -258,6 +292,11 @@ export function BoardDesigner({
   // ── Keys and messages ───────────────────────────────────────────────────
   const keyRef = useRef<(key: string, mod: boolean, shift: boolean) => void>(() => {});
   keyRef.current = (key, mod, shift) => {
+    const step = shift ? 10 : 1;
+    if (key === 'ArrowLeft') return nudge(-step, 0);
+    if (key === 'ArrowRight') return nudge(step, 0);
+    if (key === 'ArrowUp') return nudge(0, -step);
+    if (key === 'ArrowDown') return nudge(0, step);
     if (mod && (key === 'z' || key === 'Z')) return shift ? redo() : undo();
     if (mod && key === 'y') return redo();
     if (mod && key === 'd') return act('duplicate');
@@ -292,13 +331,16 @@ export function BoardDesigner({
           keyRef.current(m.key, m.mod, m.shift);
           return;
         case 'move':
-          edit('drag', (s) => moveTo(s, m.tid, m.parent, m.before), { redraw: true });
+          edit(once('drag'), (s) => moveTo(s, m.tid, m.parent, m.before), { redraw: true });
+          return;
+        case 'committed':
+          committed.current?.();
           return;
         case 'dragging':
           setDragging(m.on);
           return;
         case 'place':
-          edit('drag', (s) => setStyles(s, m.tid, { left: `${m.left}px`, top: `${m.top}px` }), { redraw: true });
+          edit(once('drag'), (s) => setStyles(s, m.tid, { left: `${m.left}px`, top: `${m.top}px`, right: '', bottom: '' }), { redraw: true });
           return;
         default:
       }
@@ -332,9 +374,12 @@ export function BoardDesigner({
   const px = Number.parseFloat(computed['font-size'] ?? '16') || 16;
   const textStyle = styleNameOf(px);
   const bold = (Number.parseInt(inline['font-weight'] ?? computed['font-weight'] ?? '400', 10) || 400) >= 600;
-  const italic = (inline['font-style'] ?? '') === 'italic';
+  const italic = (inline['font-style'] ?? computed['font-style'] ?? '') === 'italic';
   const textColor = inline.color ?? computed.color ?? '';
-  const fill = inline.background ?? inline['background-color'] ?? '';
+  const computedFill = computed['background-color'] && !/^(transparent|rgba\(0, 0, 0, 0\))$/.test(computed['background-color']) ? computed['background-color'] : '';
+  const fill = inline.background ?? inline['background-color'] ?? computedFill;
+  const isSvg = el?.tagName.toLowerCase() === 'svg';
+  const lineColor = inline.stroke ?? computed.stroke ?? '';
   const align = inline['text-align'] ?? computed['text-align'] ?? 'left';
   const hasText = !!el && (kindOf(el) === 'text' || (el.textContent ?? '').trim().length > 0);
 
@@ -342,7 +387,13 @@ export function BoardDesigner({
     style('bold', { 'font-weight': bold ? '400' : '700' });
   }
   function toggleItalic() {
-    style('italic', { 'font-style': italic ? '' : 'italic' });
+    // Off: drop our own italic; when the page's CSS makes it italic (an <em>, a class), say normal.
+    style('italic', { 'font-style': italic ? (inline['font-style'] === 'italic' && computed['font-style'] !== 'italic' ? '' : 'normal') : 'italic' });
+  }
+  function pickFill(c: string) {
+    // No fill: drop ours; a fill from the page's CSS is cleared with transparent.
+    if (!c) return style('fill', { background: computedFill && !(inline.background ?? inline['background-color']) ? 'transparent' : '', 'background-color': '' });
+    style('fill', { background: c, 'background-color': '' });
   }
 
   // Where the toolbar goes: above the selected element, inside the canvas.
@@ -360,6 +411,22 @@ export function BoardDesigner({
     const above = top > 64;
     return { left: Math.min(Math.max(x, 200), stage.width - 200), top: above ? top - 10 : bottom + 10, above };
   })();
+
+  /** Done: the words being typed are committed in the page first, then saved, then the editor closes. */
+  function finish() {
+    let closed = false;
+    const close = () => {
+      if (closed) return;
+      closed = true;
+      committed.current = null;
+      void saveNow();
+      onExit();
+    };
+    committed.current = close;
+    post({ type: 'commit' });
+    // A page that never answers (it failed to load) still closes.
+    setTimeout(close, 400);
+  }
 
   const name = title || file.replace(/\.html$/, '');
   const portal = host && srcdoc !== null
@@ -393,7 +460,7 @@ export function BoardDesigner({
       >
         <span className="max-w-64 truncate">{t('editing', { name })}</span>
         <span className="text-white/55" aria-live="polite">{loadError ? t('loadFailed') : t(`status.${status}`)}</span>
-        <button type="button" onClick={() => { void saveNow(); onExit(); }} className="rounded-full bg-white px-3 py-1 font-medium text-[#1d1d1b] hover:bg-white/90">
+        <button type="button" onClick={finish} className="rounded-full bg-white px-3 py-1 font-medium text-[#1d1d1b] hover:bg-white/90">
           {t('done')}
         </button>
       </div>
@@ -444,12 +511,23 @@ export function BoardDesigner({
               />
             </>
           ) : null}
+          {isSvg ? (
+            <Swatches
+              label={t('lineColor')}
+              colors={COLORS}
+              current={lineColor}
+              trigger={<span className="flex size-5 items-center justify-center rounded border border-white/30"><span className="h-[3px] w-3.5 rounded-full" style={{ background: lineColor && lineColor !== 'none' ? lineColor : '#fff' }} /></span>}
+              onPick={(c) => style('line', { stroke: c, color: c })}
+              tool={tool}
+              noneLabel={null}
+            />
+          ) : null}
           <Swatches
             label={t('fill')}
             colors={FILLS}
             current={fill}
-            trigger={<span className="size-5 rounded border border-white/40" style={{ background: fill || 'transparent', backgroundImage: fill ? undefined : 'linear-gradient(135deg, transparent 45%, #d9483b 45%, #d9483b 55%, transparent 55%)' }} />}
-            onPick={(c) => style('fill', { background: c, 'background-color': '' })}
+            trigger={<span className="size-5 rounded border border-white/40" style={{ backgroundColor: fill || 'transparent', backgroundImage: fill ? undefined : 'linear-gradient(135deg, transparent 45%, #d9483b 45%, #d9483b 55%, transparent 55%)' }} />}
+            onPick={pickFill}
             tool={tool}
             noneLabel={t('noFill')}
           />
@@ -568,7 +646,7 @@ function Swatches({ label, colors, current, trigger, onPick, tool, noneLabel }: 
               aria-pressed={current.toLowerCase() === c.toLowerCase()}
               onClick={() => { onPick(c); setOpen(false); }}
               className="size-6 rounded-full border border-black/15 aria-pressed:ring-2 aria-pressed:ring-[var(--cv-accent,#2f6fdf)] aria-pressed:ring-offset-1"
-              style={{ background: c || 'transparent', backgroundImage: c ? undefined : 'linear-gradient(135deg, transparent 45%, #d9483b 45%, #d9483b 55%, transparent 55%)' }}
+              style={{ backgroundColor: c || 'transparent', backgroundImage: c ? undefined : 'linear-gradient(135deg, transparent 45%, #d9483b 45%, #d9483b 55%, transparent 55%)' }}
             />
           ))}
           <label className="text-muted-foreground relative ml-1 size-6 cursor-pointer overflow-hidden rounded-full border border-dashed border-black/30" title={label}>
