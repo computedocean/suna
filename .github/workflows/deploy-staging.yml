@@ -730,8 +730,19 @@ jobs:
           SHA8: ${{ needs.preflight.outputs.sha8 }}
         run: |
           set -euo pipefail
+          # Docker Hub answers 429 when the account's pull limit is spent (2026-12-11):
+          # the same 30/60/120 s retry as deploy-prod's retag.
+          hub() {
+            local pause
+            for pause in 30 60 120 0; do
+              "$@" && return 0
+              [ "$pause" -gt 0 ] || return 1
+              echo "::warning::$* failed; retrying in ${pause} s" >&2
+              sleep "$pause"
+            done
+          }
           for IMAGE in kortix/kortix-api kortix/kortix-gateway kortix/kortix-frontend; do
-            docker buildx imagetools create \
+            hub docker buildx imagetools create \
               --tag "$IMAGE:staging" \
               "$IMAGE:staging-${SHA8}"
             echo "✓ $IMAGE:staging → staging-${SHA8}"
