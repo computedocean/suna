@@ -16,6 +16,8 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import {
   accountDeletionRequests,
+  agentChatRuns,
+  agentChats,
   bots,
   botInboxItems,
   botRuns,
@@ -500,6 +502,8 @@ const SESSION_TABLES: Record<string, 'purged' | 'scrubbed' | `kept: ${string}`> 
   'bot_inbox_items.session_id': 'purged',
   'bot_runs.session_id': 'scrubbed',
   'bot_runs.parent_session_id': 'kept: an id',
+  'agent_chat_runs.session_id': 'scrubbed', // a Bot task: title and steps cleared
+  'agent_chat_runs.parent_session_id': 'kept: an id',
   'browser_account_runs.session_id': 'kept: an id', // a Browser account run: ids and times, no session content
   'session_logs.session_id': 'purged',
   'session_log_threads.session_id': 'purged',
@@ -655,9 +659,15 @@ test('a closed account erases Bot content at day 80, not day 79', async () => {
   if (!bot) throw new Error('Bot fixture missing');
   const [run] = await db.insert(botRuns).values({ botId: bot.botId, sessionId: c.sessionId, trigger: 'schedule', title: 'synthetic content' }).returning();
   await db.insert(botInboxItems).values({ botId: bot.botId, sessionId: c.sessionId, kind: 'report', title: 'synthetic content' });
+  const [chat] = await db.insert(agentChats).values({ projectId: project.project_id, agentName: 'synthetic-bot', userId: USER }).returning();
+  if (!chat) throw new Error('Bot chat fixture missing');
+  const [task] = await db.insert(agentChatRuns).values({ chatId: chat.chatId, sessionId: c.sessionId, trigger: 'chat', title: 'synthetic content',
+    steps: [{ title: 'synthetic step', status: 'completed' }] }).returning();
   expect(await tick(79)).toMatchObject({ sessions: 0, failed: 0 });
   expect(await db.select().from(botRuns).where(eq(botRuns.sessionId, c.sessionId))).toEqual([run]);
+  expect(await db.select().from(agentChatRuns).where(eq(agentChatRuns.sessionId, c.sessionId))).toEqual([task]);
   expect(await tick(80)).toMatchObject({ sessions: 1, failed: 0 });
   expect(await db.select().from(botRuns).where(eq(botRuns.sessionId, c.sessionId))).toEqual([{ ...run, title: '' }]);
+  expect(await db.select().from(agentChatRuns).where(eq(agentChatRuns.sessionId, c.sessionId))).toEqual([{ ...task, title: '', steps: [] }]);
   expect(await db.select().from(botInboxItems).where(eq(botInboxItems.sessionId, c.sessionId))).toEqual([]);
 });

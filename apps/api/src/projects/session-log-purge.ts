@@ -70,6 +70,7 @@
  * Ids go to debug logs only; the info line carries counts.
  */
 import {
+  agentChatRuns,
   botInboxItems,
   botRuns,
   chatTurnStreams,
@@ -251,6 +252,8 @@ async function purgeRows(row: DueSession, now: Date): Promise<void> {
   await db.transaction(async (tx) => {
     await tx.delete(botInboxItems).where(eq(botInboxItems.sessionId, id));
     await tx.update(botRuns).set({ title: '' }).where(eq(botRuns.sessionId, id));
+    // A Bot task (Bots v1): its title and plan steps are session content; ids, status and times stay.
+    await tx.update(agentChatRuns).set({ title: '', steps: [] }).where(eq(agentChatRuns.sessionId, id));
     await tx.delete(sessionLogMessages).where(eq(sessionLogMessages.sessionId, id));
     await tx.delete(sessionLogThreads).where(eq(sessionLogThreads.sessionId, id));
     await tx.delete(sessionLogBlobs).where(eq(sessionLogBlobs.sessionId, id));

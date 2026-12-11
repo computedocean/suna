@@ -11829,6 +11829,9 @@ export const botHandleThrottle = kortixSchema.table(
  * whether its own Drive folder `/Agents/<agent_name>` mounts, and which
  * experimental capabilities it may use. A missing row means the defaults
  * (no owner, Drive folder on, no capabilities).
+ *
+ * SQL-managed: agent_profiles_project_id_workspaces_fk is NO ACTION,
+ * DEFERRABLE INITIALLY DEFERRED (the R2a workspace twin).
  */
 export const agentProfiles = kortixSchema.table(
   'agent_profiles',
@@ -11863,6 +11866,9 @@ export const agentProfiles = kortixSchema.table(
  * per (project, agent, person). The chat runs on one session at a time; the API
  * replaces it when it can no longer continue (`generation` + 1, compare-and-set)
  * and the older sessions stay readable as its history.
+ *
+ * SQL-managed: agent_chats_project_id_workspaces_fk is NO ACTION,
+ * DEFERRABLE INITIALLY DEFERRED (the R2a workspace twin).
  */
 export const agentChats = kortixSchema.table(
   'agent_chats',

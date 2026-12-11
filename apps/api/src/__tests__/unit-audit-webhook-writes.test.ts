@@ -72,6 +72,9 @@ mock.module('../iam', () => ({
   PROJECT_ACTIONS,
   assertAuthorized: async () => {},
   authorize: async (_actor: Actor, _action: string, _obj?: unknown): Promise<Verdict> => ({ allowed: true, reason: 'role' }),
+  // projects/lib/project-resources.ts (reached through projects/surface): allow-all, every object id passes.
+  filterAccessibleObjects: async (_actor: Actor, _projectId: string, _type: string, ids: readonly string[]) => [...ids],
+  objectRuleFor: async () => ({ usable: () => true, everyUsable: true }),
 }));
 mock.module('../iam/actor', () => ({
   actorOf: async (c: Context) => `${c.get('userId')}@actor`,
