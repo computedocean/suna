@@ -48,11 +48,16 @@ mock.module('expo-web-browser', () => ({ maybeCompleteAuthSession: noop }));
 mock.module('expo-apple-authentication', empty);
 mock.module('expo-linking', empty);
 mock.module('expo-file-system/legacy', () => ({ documentDirectory: 'file:///docs/', deleteAsync: async () => {} }));
+// mock.module replaces the module whole: list every export (useAuth reads EMAIL_LINK_STATE_TTL_MS, #14176).
 mock.module('@/lib/auth/callback-state', () => ({
+  EMAIL_LINK_STATE_TTL_MS: 60 * 60 * 1000,
+  createAuthCallbackState: async () => 'state',
+  consumeAuthCallback: async () => ({ ok: true, admission: true }),
   consumeAuthCallbackState: async () => true,
   createAuthCallbackRedirect: async () => 'kortix://auth/callback',
   clearWebRegistrationHandoff: async () => {},
   grantWebRegistrationHandoff: async () => {},
+  consumeWebRegistrationHandoff: async () => false,
 }));
 mock.module('@/lib/auth/mobile-admission', () => ({ admitMobileOAuthSession: async () => true }));
 mock.module('@/lib/auth/session-expiry-monitor', () => ({ sessionExpiry: { disarm: noop } }));
