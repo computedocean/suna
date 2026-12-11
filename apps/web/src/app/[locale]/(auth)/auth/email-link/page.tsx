@@ -2,13 +2,17 @@ import type { Metadata } from 'next';
 import { cookies, headers } from 'next/headers';
 
 import {
+  desktopAppHandoffLink,
   EMAIL_LINK_COOKIE,
   emailLinkRecipient,
+  isDesktopAppLink,
   isEmailLinkType,
   resolveEmailLinkAction,
+  withoutDesktopMarker,
 } from '@/lib/auth/email-link';
 import { resolveAuthRedirectBaseUrl } from '@/lib/auth/return-url';
 import { getServerPublicEnv } from '@/lib/public-env-server';
+import { isDesktopShell } from '@/lib/workspace-redirects';
 
 import { EmailLinkCard } from './email-link-card';
 
@@ -38,13 +42,34 @@ export default async function EmailLinkPage({ searchParams }: { searchParams: Pr
   const origin = resolveAuthRedirectBaseUrl(`${protocol}://${host}`, getServerPublicEnv().APP_URL);
 
   const type = one(query.type);
-  const link = resolveEmailLinkAction({
+  let link = resolveEmailLinkAction({
     tokenHash: one(query.token_hash),
     type,
     redirectTo: one(query.redirect_to),
     origin,
   });
   const recipient = emailLinkRecipient({ e: one(query.e), email: one(query.email) });
+
+  // A link asked for in the desktop app, opened in a computer's browser: offer
+  // the app first, and never continue here by itself (the app needs the token).
+  // In the app itself, or on a phone, the link finishes where it was opened.
+  const userAgent = requestHeaders.get('user-agent');
+  if (link && isDesktopAppLink(link)) {
+    const inBrowserLink = withoutDesktopMarker(link);
+    const onComputerBrowser = !isDesktopShell(userAgent) && !/iPhone|iPad|iPod|Android/i.test(userAgent ?? '');
+    if (onComputerBrowser) {
+      return (
+        <EmailLinkCard
+          link={inBrowserLink}
+          kind={isEmailLinkType(type) ? type : 'magiclink'}
+          autoContinue={false}
+          desktopAppLink={desktopAppHandoffLink(link, recipient)}
+        />
+      );
+    }
+    link = inBrowserLink;
+  }
+
   const autoContinue = Boolean(
     link && recipient && (await cookies()).get(EMAIL_LINK_COOKIE)?.value === recipient,
   );

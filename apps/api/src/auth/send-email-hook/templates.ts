@@ -1,6 +1,12 @@
 // Auth email bodies — magic link, signup confirmation, password recovery,
 // email change, reauthentication code.
 //
+// Sign-in and sign-up emails carry the link only, never GoTrue's numeric OTP:
+// a person activates an account or signs in with the link's token hash, which
+// the web app spends on a POST (apps/web/src/lib/auth/email-link.ts). The
+// reauthentication email is the one code email: GoTrue issues it only to a
+// person who is already signed in, and no Kortix client asks for it.
+//
 // GoTrue can only render its own plain templates and can only send over SMTP.
 // Routing it through the send-email hook means these use the same Kortix shell,
 // the same sender identity and the same provider chain as invites, so an
@@ -38,7 +44,7 @@ const COPY: Record<Exclude<AuthEmailActionType, 'reauthentication'>, Copy> = {
   signup: {
     subject: 'Confirm your email',
     title: 'Confirm your email address',
-    lead: 'Confirm this address to finish creating your Kortix account.',
+    lead: 'Confirm this address to finish creating your Kortix account. The link expires shortly and can be used once.',
     cta: 'Confirm email',
     note: 'If you did not create a Kortix account, you can ignore this email.',
   },
@@ -110,6 +116,10 @@ function renderCode(token: string): AuthEmailContent {
   };
 }
 
+/**
+ * `token` is GoTrue's numeric OTP. Only the reauthentication email shows it;
+ * every other email is the link alone.
+ */
 export function renderAuthEmail(input: {
   actionType: AuthEmailActionType;
   actionUrl: string;
@@ -118,11 +128,9 @@ export function renderAuthEmail(input: {
   if (input.actionType === 'reauthentication') return renderCode(input.token);
 
   const copy = COPY[input.actionType];
-  const code = input.actionType === 'signup' || input.actionType === 'magiclink' ? input.token : undefined;
   const body = `
     <p style="${S.p}">${escapeHtml(copy.lead)}</p>
     ${actionButton(input.actionUrl, copy.cta)}
-    ${code ? `<p style="${S.p}">Or enter this code on the sign-in screen:</p><div style="${S.chipWrap}"><span style="${S.code}">${escapeHtml(code)}</span></div>` : ''}
     <p style="${S.smallNote}">${escapeHtml(copy.note)}</p>
   `;
   return {
@@ -132,7 +140,6 @@ export function renderAuthEmail(input: {
       title: copy.title,
       paragraphs: [copy.lead],
       cta: { url: input.actionUrl, label: copy.cta },
-      code,
       note: copy.note,
     }),
     category: `auth-${input.actionType.replace(/_/g, '-')}`,

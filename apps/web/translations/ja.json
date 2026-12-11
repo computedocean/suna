@@ -3350,7 +3350,7 @@
       "oneMoment": "少々お待ちください…",
       "useDifferentEmail": "別のメールアドレスを使用",
       "usePasswordInstead": "パスワードを使用",
-      "emailLinkInstead": "コードをメールで受け取る",
+      "emailLinkInstead": "リンクをメールで受け取る",
       "forgotPassword": "パスワードをお忘れですか？",
       "automaticAccount": "ログインまたはアカウントを作成します。",
       "sso": {
@@ -3364,10 +3364,10 @@
       },
       "link": {
         "title": "メールを確認してください",
-        "description": "<address>{email}</address> に送信したコードを入力してください。",
+        "description": "<address>{email}</address> に送信したリンクを開いてください。",
         "confirmDescription": "<address>{email}</address> に送信したメールを確認して続行してください。",
-        "unknownDescription": "<address>{email}</address> に送信したコードを入力してください。",
-        "closedDescription": "<address>{email}</address> にアカウントがある場合、コードが届きます。",
+        "unknownDescription": "<address>{email}</address> に送信したリンクを開いてください。",
+        "closedDescription": "<address>{email}</address> にアカウントがある場合、サインインリンクが届きます。",
         "resendIn": "{seconds}秒後に再送信",
         "resend": "再送信"
       },
@@ -3393,8 +3393,7 @@
         "ssoRequired": "組織でシングルサインオンが必須です。SSOで続行してください。",
         "incorrectPassword": "パスワードが正しくありません。",
         "existingAccountWrongPassword": "このメールアドレスにはアカウントがあります。パスワードを入力してください。",
-        "confirmAccount": "メールを確認してアカウントを認証してください",
-        "invalidCode": "コードが無効か、有効期限が切れています"
+        "confirmAccount": "メールを確認してアカウントを認証してください"
       },
       "or": "または"
     },
@@ -3457,6 +3456,12 @@
       "description": "続行して完了してください。この手順により、メールのセキュリティスキャナーがあなたより先にリンクを使うことを防ぎます。",
       "continue": "続行",
       "continuing": "続行中…",
+      "desktop": {
+        "title": "Kortix アプリで続行",
+        "description": "このリンクは Kortix デスクトップアプリでリクエストされました。アプリを開いて続行してください。",
+        "open": "Kortix アプリを開く",
+        "inBrowser": "このブラウザで続行"
+      },
       "invalid": {
         "title": "このリンクは不完全です",
         "description": "サインインページから新しいメールをリクエストしてください。"

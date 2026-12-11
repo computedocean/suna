@@ -3350,7 +3350,7 @@
       "oneMoment": "Un momento…",
       "useDifferentEmail": "Usar otro correo electrónico",
       "usePasswordInstead": "Usar contraseña",
-      "emailLinkInstead": "Enviarme un código",
+      "emailLinkInstead": "Enviarme un enlace",
       "forgotPassword": "¿Olvidaste tu contraseña?",
       "automaticAccount": "Inicia sesión o crea una cuenta.",
       "sso": {
@@ -3364,10 +3364,10 @@
       },
       "link": {
         "title": "Revisa tu correo electrónico",
-        "description": "Introduce el código enviado a <address>{email}</address>.",
+        "description": "Abre el enlace que enviamos a <address>{email}</address>.",
         "confirmDescription": "Confirma el correo que enviamos a <address>{email}</address> para continuar.",
-        "unknownDescription": "Introduce el código enviado a <address>{email}</address>.",
-        "closedDescription": "Si <address>{email}</address> tiene una cuenta, le llegará un código.",
+        "unknownDescription": "Abre el enlace que enviamos a <address>{email}</address>.",
+        "closedDescription": "Si <address>{email}</address> tiene una cuenta, le llegará un enlace de inicio de sesión.",
         "resendIn": "Reenviar en {seconds} s",
         "resend": "Reenviar"
       },
@@ -3393,8 +3393,7 @@
         "ssoRequired": "Tu organización requiere inicio de sesión único. Continúa con SSO.",
         "incorrectPassword": "Contraseña incorrecta.",
         "existingAccountWrongPassword": "Este correo ya tiene una cuenta. Introduce su contraseña.",
-        "confirmAccount": "Revisa tu correo electrónico para confirmar tu cuenta",
-        "invalidCode": "Código no válido o caducado"
+        "confirmAccount": "Revisa tu correo electrónico para confirmar tu cuenta"
       },
       "or": "o"
     },
@@ -3457,6 +3456,12 @@
       "description": "Continúa para terminar. Este paso evita que los escáneres de seguridad del correo usen tu enlace antes que tú.",
       "continue": "Continuar",
       "continuing": "Continuando…",
+      "desktop": {
+        "title": "Continúa en la app de Kortix",
+        "description": "Pediste este enlace en la app de escritorio de Kortix. Abre la app para terminar allí.",
+        "open": "Abrir la app de Kortix",
+        "inBrowser": "Continuar en este navegador"
+      },
       "invalid": {
         "title": "Este enlace está incompleto",
         "description": "Solicita un nuevo correo desde la página de inicio de sesión."

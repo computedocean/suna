@@ -51,9 +51,6 @@ mock.module('@/lib/auth/session-api', () => ({
     authUser = null;
     return { error: null };
   },
-  verifyEmailCode: async () => {
-    throw new Error('not used');
-  },
 }));
 mock.module('@/lib/auth/browser-session', () => ({
   adoptBrowserSession: () => {},
@@ -142,7 +139,7 @@ test('the mobile SSO handoff waits until the auth check settles', async () => {
 });
 
 // KRTX-1716: the app asks for SSO after the API refused its session with
-// `sso_required`. A password, email-code or social session this browser
+// `sso_required`. A password, email-link or social session this browser
 // already holds is that refused identity: handing it back looped the app.
 test('an existing non-SSO web session is signed out here, not handed to the app, and SSO starts', async () => {
   ssoCalls = [];

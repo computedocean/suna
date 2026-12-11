@@ -129,6 +129,7 @@ export function signInWithPassword(input: { email: string; password: string }, o
   return call<AuthSessionResult>('/auth/sign-in/password', { body: input }, opts);
 }
 
+/** Emails a sign-in link. The email carries the link only, never a code. */
 export function sendMagicLink(
   input: { email: string; create_user?: boolean; redirect_to?: string; data?: Record<string, unknown> },
   opts?: AuthRequestOptions,
@@ -136,7 +137,21 @@ export function sendMagicLink(
   return call<{ sent: true }>('/auth/sign-in/magic-link', { body: input }, opts);
 }
 
-export function verifyOtp(input: { email: string; token: string; type: AuthOtpType }, opts?: AuthRequestOptions) {
+/**
+ * Exchanges the token hash of an emailed link (sign-in, sign-up, recovery,
+ * email change) for a session. Read `token_hash` and `type` from the link's
+ * query string. The token works once.
+ */
+export function verifyOtp(input: { token_hash: string; type: AuthOtpType }, opts?: AuthRequestOptions): Promise<AuthSessionResult>;
+/**
+ * @deprecated Auth emails carry no code, and the API answers 400 to this form.
+ * Pass `{ token_hash, type }` from the emailed link. Kept permanently.
+ */
+export function verifyOtp(input: { email: string; token: string; type: AuthOtpType }, opts?: AuthRequestOptions): Promise<AuthSessionResult>;
+export function verifyOtp(
+  input: { token_hash: string; type: AuthOtpType } | { email: string; token: string; type: AuthOtpType },
+  opts?: AuthRequestOptions,
+): Promise<AuthSessionResult> {
   return call<AuthSessionResult>('/auth/verify-otp', { body: input }, opts);
 }
 

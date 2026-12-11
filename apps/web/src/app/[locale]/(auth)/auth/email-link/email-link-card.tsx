@@ -21,15 +21,21 @@ const TITLE_KEY: Record<EmailLinkType, string> = {
  * The button that spends an emailed token. A plain HTML form, so it works
  * before hydration and without JavaScript; `autoContinue` submits it once on
  * mount for the browser that asked for the email.
+ *
+ * `desktopAppLink`: the link was asked for in the desktop app. The first
+ * button opens the app with the token (`kortix://auth/callback`); the form
+ * below it finishes in this browser instead.
  */
 export function EmailLinkCard({
   link,
   kind,
   autoContinue,
+  desktopAppLink,
 }: {
   link: EmailLinkAction | null;
   kind: EmailLinkType;
   autoContinue: boolean;
+  desktopAppLink?: string;
 }) {
   const t = useTranslations('auth.emailLink');
   const frame = useKortixAuthFrame();
@@ -56,7 +62,16 @@ export function EmailLinkCard({
   }
 
   return (
-    <AuthCardShell frame={frame} title={t(TITLE_KEY[kind])} description={t('description')}>
+    <AuthCardShell
+      frame={frame}
+      title={desktopAppLink ? t('desktop.title') : t(TITLE_KEY[kind])}
+      description={desktopAppLink ? t('desktop.description') : t('description')}
+    >
+      {desktopAppLink && (
+        <Button asChild size="lg" className="mb-2 w-full">
+          <a href={desktopAppLink}>{t('desktop.open')}</a>
+        </Button>
+      )}
       <form
         ref={form}
         method="post"
@@ -71,8 +86,15 @@ export function EmailLinkCard({
         {link.fields.map(([name, value], index) => (
           <input key={`${name}-${index}`} type="hidden" name={name} value={value} />
         ))}
-        <Button type="submit" size="lg" disabled={pending} className="w-full" autoFocus>
-          {pending ? t('continuing') : t('continue')}
+        <Button
+          type="submit"
+          size="lg"
+          variant={desktopAppLink ? 'ghost' : 'default'}
+          disabled={pending}
+          className="w-full"
+          autoFocus={!desktopAppLink}
+        >
+          {pending ? t('continuing') : desktopAppLink ? t('desktop.inBrowser') : t('continue')}
         </Button>
       </form>
     </AuthCardShell>

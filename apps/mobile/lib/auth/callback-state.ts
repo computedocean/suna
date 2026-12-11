@@ -5,6 +5,12 @@ import { armOAuthAdmission } from './oauth-admission';
 const AUTH_CALLBACK_STATE_KEY = '@kortix_auth_callback_state';
 const WEB_REGISTRATION_HANDOFF_KEY = '@kortix_web_registration_handoff';
 const AUTH_CALLBACK_STATE_TTL_MS = 10 * 60 * 1000;
+/**
+ * An emailed link is the only way in by email (the email carries no code), and
+ * a person may open it well after the send. One hour: the link's own lifetime
+ * on a default GoTrue (`mailer_otp_exp`).
+ */
+export const EMAIL_LINK_STATE_TTL_MS = 60 * 60 * 1000;
 
 function randomState(): string {
   const bytes = new Uint8Array(24);
@@ -19,6 +25,8 @@ function randomState(): string {
 export type AuthCallbackOptions = {
   /** Minted for a direct OAuth attempt: consuming it arms the admission check. */
   admission?: boolean;
+  /** How long the state stays valid. Default 10 minutes; an emailed link uses {@link EMAIL_LINK_STATE_TTL_MS}. */
+  ttlMs?: number;
 };
 
 export async function createAuthCallbackState(options: AuthCallbackOptions = {}): Promise<string> {
@@ -27,7 +35,7 @@ export async function createAuthCallbackState(options: AuthCallbackOptions = {})
     AUTH_CALLBACK_STATE_KEY,
     JSON.stringify({
       state,
-      expiresAt: Date.now() + AUTH_CALLBACK_STATE_TTL_MS,
+      expiresAt: Date.now() + (options.ttlMs ?? AUTH_CALLBACK_STATE_TTL_MS),
       admission: options.admission === true,
     })
   );

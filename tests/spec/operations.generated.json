@@ -8604,7 +8604,7 @@
     "operation_id": "auth.password.reset",
     "action": "none",
     "exposure": "human",
-    "summary": "Email a password-recovery link / code (headless)",
+    "summary": "Email a password-recovery link (headless)",
     "tags": [
       "auth"
     ]
@@ -8640,7 +8640,7 @@
     "operation_id": "auth.sign_in.magic_link",
     "action": "none",
     "exposure": "human",
-    "summary": "Email a magic link / one-time code (headless)",
+    "summary": "Email a sign-in link (headless)",
     "tags": [
       "auth"
     ]
@@ -8712,7 +8712,7 @@
     "operation_id": "auth.otp.verify",
     "action": "none",
     "exposure": "human",
-    "summary": "Exchange an emailed code for a session (headless)",
+    "summary": "Exchange an emailed link's token hash for a session (headless)",
     "tags": [
       "auth"
     ]

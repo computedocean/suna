@@ -5,9 +5,12 @@ import (
 	"html/template"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 )
+
+var numericCode = regexp.MustCompile(`\.Token\s*}}`)
 
 // Mail scanners open every link in an email before its recipient does. Every
 // auth template must link to the web app's /auth/email-link page, which spends
@@ -27,6 +30,11 @@ func TestEveryTemplateLinksToTheEmailLinkPage(t *testing.T) {
 		}
 		if strings.Contains(string(source), ".ConfirmationURL") {
 			t.Fatalf("%s links to .ConfirmationURL, which spends the token on GET", file)
+		}
+		// Sign-in and sign-up are by link only: GoTrue's numeric code ({{ .Token }})
+		// never appears in an email (apps/api/src/auth/send-email-hook/templates.ts).
+		if numericCode.MatchString(string(source)) {
+			t.Fatalf("%s renders the numeric code {{ .Token }}", file)
 		}
 		tpl, err := template.New(file).Parse(string(source))
 		if err != nil {
@@ -54,6 +62,9 @@ func TestEveryTemplateLinksToTheEmailLinkPage(t *testing.T) {
 					t.Fatal(err)
 				}
 				rendered := b.String()
+				if strings.Contains(rendered, "123456") {
+					t.Fatalf("%s rendered the numeric code", file)
+				}
 				start := strings.Index(rendered, `href="`) + 6
 				end := strings.Index(rendered[start:], `"`) + start
 				link, err := url.Parse(strings.ReplaceAll(rendered[start:end], "&amp;", "&"))

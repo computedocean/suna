@@ -3350,7 +3350,7 @@
       "oneMoment": "请稍候…",
       "useDifferentEmail": "使用其他邮箱",
       "usePasswordInstead": "使用密码",
-      "emailLinkInstead": "通过邮件发送验证码",
+      "emailLinkInstead": "通过邮件发送链接",
       "forgotPassword": "忘记密码？",
       "automaticAccount": "登录或创建账户。",
       "sso": {
@@ -3364,10 +3364,10 @@
       },
       "link": {
         "title": "查看您的邮箱",
-        "description": "输入发送到 <address>{email}</address> 的验证码。",
+        "description": "打开发送到 <address>{email}</address> 的链接。",
         "confirmDescription": "确认我们发送到 <address>{email}</address> 的邮件以继续。",
-        "unknownDescription": "输入发送到 <address>{email}</address> 的验证码。",
-        "closedDescription": "如果 <address>{email}</address> 有账户，验证码已在发送途中。",
+        "unknownDescription": "打开发送到 <address>{email}</address> 的链接。",
+        "closedDescription": "如果 <address>{email}</address> 有账户，登录链接已在发送途中。",
         "resendIn": "{seconds} 秒后重新发送",
         "resend": "重新发送"
       },
@@ -3393,8 +3393,7 @@
         "ssoRequired": "您的组织要求使用单点登录。请改用 SSO 继续。",
         "incorrectPassword": "密码错误。",
         "existingAccountWrongPassword": "此邮箱已有账户。请输入密码。",
-        "confirmAccount": "请查看您的邮箱以确认账户",
-        "invalidCode": "验证码无效或已过期"
+        "confirmAccount": "请查看您的邮箱以确认账户"
       },
       "or": "或"
     },
@@ -3457,6 +3456,12 @@
       "description": "继续以完成操作。此步骤可防止邮件安全扫描程序在你之前使用你的链接。",
       "continue": "继续",
       "continuing": "正在继续…",
+      "desktop": {
+        "title": "在 Kortix 应用中继续",
+        "description": "你在 Kortix 桌面应用中请求了此链接。打开应用以在那里完成。",
+        "open": "打开 Kortix 应用",
+        "inBrowser": "在此浏览器中继续"
+      },
       "invalid": {
         "title": "此链接不完整",
         "description": "请在登录页面重新请求一封邮件。"

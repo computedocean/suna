@@ -120,10 +120,27 @@ test('same-origin session caller clamps TTL while preserving explicit refresh', 
   expect(readSession).toHaveBeenLastCalledWith({ minTtlSeconds: 0, forceRefresh: false });
 });
 
-test('OTP refusal preserves upstream error code without writing session cookies', async () => {
-  const response = await otp.POST(request('verify-otp', 'POST', JSON.stringify({ email: 'agent@example.test', token: '123456', type: 'email' })));
+test('a token hash refusal preserves the upstream error code without writing session cookies', async () => {
+  const tokenHash = 'c'.repeat(56);
+  const response = await otp.POST(request('verify-otp', 'POST', JSON.stringify({ token_hash: tokenHash, type: 'magiclink' })));
   expect(response.status).toBe(400);
   expect(await response.json()).toEqual({ error: { message: 'Expired code', code: 'otp_expired' } });
-  expect(verifyOtp).toHaveBeenCalledWith({ email: 'agent@example.test', token: '123456', type: 'email' });
+  expect(verifyOtp).toHaveBeenCalledWith({ token_hash: tokenHash, type: 'magiclink' });
+  expect(markCookies).not.toHaveBeenCalled();
+});
+
+test('the emailed numeric code is refused with 400 before GoTrue, also beside a token hash', async () => {
+  locale = 'en';
+  for (const body of [
+    { email: 'agent@example.test', token: '123456', type: 'email' },
+    { email: 'agent@example.test', token: '123456', type: 'magiclink' },
+    { email: 'agent@example.test', token: '123456', token_hash: 'c'.repeat(56), type: 'magiclink' },
+    { token_hash: 'not-a-token-hash', type: 'magiclink' },
+  ]) {
+    const response = await otp.POST(request('verify-otp', 'POST', JSON.stringify(body)));
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: { message: en.auth.routeErrors.invalidRequest } });
+  }
+  expect(verifyOtp).not.toHaveBeenCalled();
   expect(markCookies).not.toHaveBeenCalled();
 });

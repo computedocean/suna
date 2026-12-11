@@ -5556,12 +5556,15 @@ re-points the one process-wide config.
 
 | Flow | Calls |
 |---|---|
-| Sign up | `auth.signUp({ email, password, data?, redirect_to? })` returns `{ user, session, requires_email_confirmation }`. When `requires_email_confirmation` is `true`, `session` is `null` until the person confirms with the emailed link or with `verifyOtp({ type: 'signup' })`. |
+| Sign up | `auth.signUp({ email, password, data?, redirect_to? })` returns `{ user, session, requires_email_confirmation }`. When `requires_email_confirmation` is `true`, `session` is `null` until the person opens the emailed link. A headless client trades the link's token hash: `verifyOtp({ token_hash, type: 'signup' })`. |
 | Password | `auth.signInWithPassword({ email, password })` |
-| Magic link or code | `auth.sendMagicLink({ email, create_user?, redirect_to?, data? })`, then `auth.verifyOtp({ email, token, type: 'magiclink' })` with the code from the email |
+| Magic link | `auth.sendMagicLink({ email, create_user?, redirect_to?, data? })`. The email carries a link and no code. A headless client reads `token_hash` from the link and calls `auth.verifyOtp({ token_hash, type: 'magiclink' })`. The token works once. |
 | Social login (PKCE) | `auth.signInWithProvider({ provider, redirect_to, scopes? })` returns `{ url, code_verifier }`. Keep `code_verifier`. Send the browser to `url`. Then call `auth.exchangeCode({ code, code_verifier })` with the `code` from the redirect. `provider` is one the instance has configured, for example `google` or `github`. |
 | Enterprise SSO | `auth.signInWithSso({ domain, redirect_to? })` returns `{ url }`. A `404` means the domain has no identity provider. See [Security](/docs/guide#security). |
-| Password reset | `auth.resetPassword({ email, redirect_to? })`, then `auth.verifyOtp({ email, token, type: 'recovery' })`, then `auth.updatePassword({ password }, accessToken)` with the access token from that session. The password is 8 to 256 characters. |
+| Password reset | `auth.resetPassword({ email, redirect_to? })`, then `auth.verifyOtp({ token_hash, type: 'recovery' })` with the token hash from the emailed link, then `auth.updatePassword({ password }, accessToken)` with the access token from that session. The password is 8 to 256 characters. |
+
+Auth emails carry a link only. `verifyOtp({ email, token, type })`, the form
+that took the emailed code, is deprecated: the API answers `400` to it.
 
 Every flow that returns a session returns `{ session, user }`. Pass both to
 `session.set(...)`. `redirect_to` is an absolute `http` or `https` URL that the

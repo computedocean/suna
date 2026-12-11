@@ -158,21 +158,48 @@ describe('/v1/auth headless routes', () => {
     expect((await auto.json()).requires_email_confirmation).toBe(false);
   });
 
-  test('magic link, otp verify and password reset hit /otp, /verify, /recover; reset never reveals an unknown address', async () => {
+  test('magic link, link verify and password reset hit /otp, /verify, /recover; reset never reveals an unknown address', async () => {
     respond = () => Response.json({});
     expect(await (await post('/sign-in/magic-link', { email: 'a@b.test', redirect_to: 'https://app.example/cb' })).json()).toEqual({ sent: true });
     expect(seen[0].url).toBe('http://supabase.internal:8000/auth/v1/otp?redirect_to=https%3A%2F%2Fapp.example%2Fcb');
     expect(seen[0].body).toEqual({ email: 'a@b.test', create_user: true, data: {} });
     respond = () => Response.json(SESSION);
-    const v = await post('/verify-otp', { email: 'a@b.test', token: '123456', type: 'magiclink' });
+    const v = await post('/verify-otp', { token_hash: 'a'.repeat(56), type: 'magiclink' });
     expect(v.status).toBe(200);
     expect(seen[1].url).toBe('http://supabase.internal:8000/auth/v1/verify');
-    expect(seen[1].body).toEqual({ email: 'a@b.test', token: '123456', type: 'magiclink' });
+    expect(seen[1].body).toEqual({ token_hash: 'a'.repeat(56), type: 'magiclink' });
     respond = () => Response.json({ code: 404, msg: 'User not found' }, { status: 404 });
     const reset = await post('/password/reset', { email: 'ghost@b.test' });
     expect(reset.status).toBe(200);
     expect(await reset.json()).toEqual({ sent: true });
     expect(seen[2].url).toBe('http://supabase.internal:8000/auth/v1/recover');
+  });
+
+  test('verify-otp refuses the emailed numeric code: 400 before GoTrue, with or without a token hash beside it', async () => {
+    respond = () => Response.json(SESSION);
+    for (const body of [
+      { email: 'a@b.test', token: '123456', type: 'magiclink' },
+      { email: 'a@b.test', token: '123456', type: 'email' },
+      { email: 'a@b.test', token: '123456', type: 'signup' },
+      { email: 'a@b.test', token: '123456', token_hash: 'a'.repeat(56), type: 'magiclink' },
+    ]) {
+      const res = await post('/verify-otp', body, '198.51.100.40');
+      expect(res.status).toBe(400);
+    }
+    expect(seen).toHaveLength(0);
+  });
+
+  test('verify-otp: a token hash whose account must use SSO is signed out again and answers 403 sso_required', async () => {
+    respond = (s) =>
+      s.url.endsWith('/verify') ? Response.json({ ...SESSION, user: { id: 'u2', email: 'person@sso.test' } }) : Response.json({});
+    const res = await post('/verify-otp', { token_hash: 'b'.repeat(56), type: 'magiclink' }, '198.51.100.41');
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toBe('sso_required');
+    expect(seen.map((s) => s.url)).toEqual([
+      'http://supabase.internal:8000/auth/v1/verify',
+      'http://supabase.internal:8000/auth/v1/logout?scope=local',
+    ]);
+    expect(seen[1].headers.authorization).toBe('Bearer sb_at');
   });
 
   test('social sign-in: PKCE challenge goes to /authorize, the provider URL and the verifier come back, exchange uses grant_type=pkce', async () => {

@@ -47,20 +47,6 @@ async function postJson<T>(path: string, body: unknown): Promise<T> {
   return payload as T;
 }
 
-/** Sign in with the six-digit email code. The session cookie is set on the response. */
-export async function verifyEmailCode(input: {
-  email: string;
-  token: string;
-  mobileCallbackState?: string | null;
-}): Promise<{ session: BrowserSession; mobileHandoffUrl: string | null }> {
-  const result = await postJson<{ session: BrowserSession; mobileHandoffUrl: string | null }>(
-    '/api/auth/verify-otp',
-    { type: 'email', email: input.email, token: input.token, mobileCallbackState: input.mobileCallbackState ?? null },
-  );
-  adoptBrowserSession(result.session);
-  return result;
-}
-
 /** Sign in with a one-time magic-link token hash (the Kortix in Chrome side panel). */
 export async function verifyMagicLinkTokenHash(tokenHash: string): Promise<BrowserSession> {
   const result = await postJson<{ session: BrowserSession }>('/api/auth/verify-otp', {

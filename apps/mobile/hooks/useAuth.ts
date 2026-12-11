@@ -10,6 +10,7 @@ import {
   clearWebRegistrationHandoff,
   consumeAuthCallbackState,
   createAuthCallbackRedirect,
+  EMAIL_LINK_STATE_TTL_MS,
   grantWebRegistrationHandoff,
 } from '@/lib/auth/callback-state';
 import { readCallbackTokens } from '@/lib/auth/callback-tokens';
@@ -378,7 +379,7 @@ export function useAuth() {
           password,
           options: {
             data: fullName ? { full_name: fullName } : undefined,
-            emailRedirectTo: await createAuthCallbackRedirect(),
+            emailRedirectTo: await createAuthCallbackRedirect(undefined, { ttlMs: EMAIL_LINK_STATE_TTL_MS }),
           },
         });
 
@@ -841,9 +842,11 @@ export function useAuth() {
         analytics.authStarted('email');
         setError(null);
 
-        const emailRedirectTo = await createAuthCallbackRedirect({
-          terms_accepted: acceptedTerms ? 'true' : undefined,
-        });
+        // The email carries the link only: it opens the app signed in.
+        const emailRedirectTo = await createAuthCallbackRedirect(
+          { terms_accepted: acceptedTerms ? 'true' : undefined },
+          { ttlMs: EMAIL_LINK_STATE_TTL_MS },
+        );
 
         log.log('📱 Magic link redirect URL:', emailRedirectTo);
 

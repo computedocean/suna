@@ -24,7 +24,7 @@ test('every call targets /v1/auth/* on the configured backend with the documente
   await signUp({ email: 'a@b', password: 'secret123' });
   await signInWithPassword({ email: 'a@b', password: 'secret123' });
   await sendMagicLink({ email: 'a@b', redirect_to: 'https://app/cb' });
-  await verifyOtp({ email: 'a@b', token: '123456', type: 'magiclink' });
+  await verifyOtp({ token_hash: 'a'.repeat(56), type: 'magiclink' });
   await signInWithProvider({ provider: 'google', redirect_to: 'https://app/cb' });
   await exchangeCode({ code: 'c', code_verifier: 'v' });
   await refreshSession({ refresh_token: 'rt' });
@@ -56,9 +56,24 @@ test('every call targets /v1/auth/* on the configured backend with the documente
     ['GET', '/v1/auth/user', 'Bearer at'],
     ['POST', '/v1/auth/sign-out', 'Bearer at'],
   ]);
-  expect(calls[3].body).toEqual({ email: 'a@b', token: '123456', type: 'magiclink' });
+  expect(calls[3].body).toEqual({ token_hash: 'a'.repeat(56), type: 'magiclink' });
   expect(calls[9].body).toEqual({ data: { name: 'Ada' } });
   expect(calls[14].body).toEqual({ scope: 'local' });
+});
+
+test('verifyOtp sends the token hash from the emailed link, the one email credential the API accepts', async () => {
+  nextBody = { session: { access_token: 'at', refresh_token: 'rt', token_type: 'bearer', expires_in: 3600 }, user: { id: 'u1' } };
+  const result = await verifyOtp({ token_hash: `pkce_${'b'.repeat(56)}`, type: 'signup' });
+  expect(calls[0].body).toEqual({ token_hash: `pkce_${'b'.repeat(56)}`, type: 'signup' });
+  expect(result.session.access_token).toBe('at');
+});
+
+test('verifyOtp with the retired email code still compiles; the API refuses it with a HeadlessAuthError 400', async () => {
+  nextStatus = 400;
+  nextBody = { error: 'validation_failed', error_description: 'Validation failed' };
+  const err = await verifyOtp({ email: 'a@b', token: '123456', type: 'email' }).catch((e) => e);
+  expect(err).toBeInstanceOf(HeadlessAuthError);
+  expect(err).toMatchObject({ status: 400 });
 });
 
 test('an upstream error becomes an HeadlessAuthError carrying code, description and status', async () => {

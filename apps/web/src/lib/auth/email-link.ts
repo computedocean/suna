@@ -1,11 +1,15 @@
 /**
  * Emailed auth links: a GET never spends the token.
  *
+ * Sign-in and sign-up by email are by link only. The email carries no code
+ * (apps/api/src/auth/send-email-hook/templates.ts), and every Kortix route
+ * that trades an email credential for a session accepts only the link's
+ * token hash.
+ *
  * Mail security scanners (Microsoft Defender Safe Links, Mimecast,
  * Proofpoint) open every link in a message before its recipient does, some
  * in a full browser. A link that verified its token on GET was spent by the
- * scanner, and the six-digit code in the same email (the same GoTrue token)
- * then failed with `otp_expired`: a company mailbox could never sign in.
+ * scanner: a company mailbox could never sign in.
  *
  * Every auth email therefore links to `/auth/email-link`, a page that renders
  * a button and does nothing else. Only the button's POST verifies the token.
@@ -20,8 +24,15 @@
  *  - anything else (the native app's `kortix://`, an SDK host's own domain):
  *    `/auth/email-link/continue` redirects to GoTrue's verify URL, which
  *    applies the project's redirect allowlist exactly as the old link did.
+ *
+ * A link asked for in the desktop app (`/auth/callback?desktop=true`) opens in
+ * the system browser. The page offers the app first:
+ * {@link desktopAppHandoffLink} carries the token to `kortix://auth/callback`,
+ * which the app loads as this web app's `/auth/callback`.
  */
 import { createHash } from 'node:crypto';
+
+import { buildDesktopDeepLink } from './desktop-bounce';
 
 /** The `type` values `verifyOtp({ token_hash, type })` accepts for email. */
 export const EMAIL_LINK_TYPES = ['signup', 'invite', 'magiclink', 'recovery', 'email_change', 'email'] as const;
@@ -146,10 +157,36 @@ export function emailLinkPageUrl(input: {
   tokenHash: string;
   type: string;
   redirectTo: string;
+  /** The recipient hash `e`, so the browser that asked for the email continues. */
+  recipient?: string | null;
 }): URL {
   const url = new URL(EMAIL_LINK_PATH, input.origin);
   url.searchParams.set('token_hash', input.tokenHash);
   url.searchParams.set('type', input.type);
   url.searchParams.set('redirect_to', input.redirectTo);
+  if (input.recipient) url.searchParams.set('e', input.recipient);
   return url;
+}
+
+/** True when the link's POST carries the desktop marker: it was asked for in the desktop app. */
+export function isDesktopAppLink(link: EmailLinkAction): boolean {
+  return link.action === '/auth/callback' && link.fields.some(([key, value]) => key === 'desktop' && value === 'true');
+}
+
+/**
+ * The `kortix://auth/callback` link that hands an emailed token to the
+ * desktop app. The app loads it as `<app>/auth/callback?token_hash=…`, which
+ * renders this page in the app; `e` lets it continue there without a click,
+ * because the app's own cookie jar asked for the email. The desktop marker is
+ * dropped, so the page in the app spends the token instead of handing it on.
+ */
+export function desktopAppHandoffLink(link: EmailLinkAction, recipient: string | null): string {
+  const params = new URLSearchParams(link.fields);
+  if (recipient) params.set('e', recipient);
+  return buildDesktopDeepLink(params);
+}
+
+/** The form fields for finishing a desktop app's link in this browser instead. */
+export function withoutDesktopMarker(link: EmailLinkAction): EmailLinkAction {
+  return { action: link.action, fields: link.fields.filter(([key]) => key !== 'desktop') };
 }

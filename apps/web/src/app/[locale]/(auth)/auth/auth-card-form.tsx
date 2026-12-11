@@ -39,13 +39,12 @@ import {
 } from '@kortix/ui/internal/auth/auth-primitives';
 import { useAuth } from '@/features/providers/auth-provider';
 import { adoptBrowserSession, type BrowserSession } from '@/lib/auth/browser-session';
-import { AuthRouteError, authorizeUrl, verifyEmailCode } from '@/lib/auth/session-api';
+import { authorizeUrl } from '@/lib/auth/session-api';
 import { ENTRY_EMAIL_STASH_KEY, ENTRY_SUBMIT_FLAG_KEY } from '@/lib/auth/entry-hydration-guard';
 import {
   seedBrowserPkceVerifier,
   stashBrowserPkceVerifier,
 } from '@/lib/auth/pkce-resume';
-import { resolveNewAccountReturnUrl, sanitizeAuthReturnUrl } from '@/lib/auth/return-url';
 import {
   AUTH_EMAIL_COOLDOWN_SECONDS,
   type CredentialsMode,
@@ -277,8 +276,6 @@ export function AuthCardForm({
   // races the re-render (state alone still reads stale `pending`).
   const submitInFlight = useRef(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(callbackError ? tI18nComplete.raw('text301fe0058472') : null);
-  const [code, setCode] = useState('');
-  const emailCodeReturnUrl = useRef<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [sentEmail, setSentEmail] = useState<string | null>(null);
   // The flow mode the send action resolved — which email GoTrue minted: the
@@ -295,7 +292,7 @@ export function AuthCardForm({
   useEffect(() => {
     // The cooldown ticks on every step, not just the link step: a rate-limited
     // send cools the button that fired it (the password form's and the SSO
-    // interstitial's "Email me a code" — KRTX-1882), so the countdown
+    // interstitial's "Email me a link" — KRTX-1882), so the countdown
     // must keep running wherever the visitor is.
     if (resendIn <= 0) return;
     const t = setTimeout(() => setResendIn((prev) => prev - 1), 1000);
@@ -374,7 +371,6 @@ export function AuthCardForm({
   const goToEntry = () => {
     clearNotices();
     setSentEmail(null);
-    setCode('');
     setSsoUrl(null);
     ssoFallbackMode.current = 'unknown';
     setCredEmailEditable(false);
@@ -466,10 +462,6 @@ export function AuthCardForm({
       };
 
       if (result.success) {
-        setCode('');
-        emailCodeReturnUrl.current = result.redirectTo
-          ? sanitizeAuthReturnUrl(result.redirectTo)
-          : resolveNewAccountReturnUrl(returnUrl);
         setSentEmail(result.email || target);
         setLinkMode(result.mode ?? 'unknown');
         // The server owns the window: inside it the action answers "already
@@ -746,7 +738,7 @@ export function AuthCardForm({
     if (!target) {
       // No address yet: open the password step with its own address field.
       // The mode resolves when the visitor submits both. The password choice is
-      // not remembered here: "Email me a code" must lead straight back to the
+      // not remembered here: "Email me a link" must lead straight back to the
       // email-first entry step, and a remembered choice would reroute Continue.
       clearNotices();
       setCredMode('unknown');
@@ -878,7 +870,6 @@ export function AuthCardForm({
         // "Continue" live, and every click mailed the address again.
         setSentEmail((result.email as string) || email);
         setLinkMode('signup');
-        setCode('');
         setResendIn(
           typeof result.retryAfterSeconds === 'number'
             ? result.retryAfterSeconds
@@ -892,49 +883,6 @@ export function AuthCardForm({
       await establishSessionAndRedirect(result);
     } catch (err: any) {
       failWith(err?.message || t('errors.unexpected'));
-    } finally {
-      submitInFlight.current = false;
-      setPendingAction(null);
-    }
-  };
-
-  // The six-box input completes before React commits `code`, so it passes the
-  // finished value; the submit button reads state.
-  const handleVerifyCode = async (value: string = code) => {
-    if (submitInFlight.current || !sentEmail || !/^\d{6}$/.test(value)) return;
-    submitInFlight.current = true;
-    clearNotices();
-    setPendingAction('continue');
-    try {
-      // The server verifies the code and writes the HttpOnly session cookie;
-      // the page gets the public part of the session, never the refresh token.
-      let verified: Awaited<ReturnType<typeof verifyEmailCode>>;
-      try {
-        verified = await verifyEmailCode({
-          email: sentEmail,
-          token: value,
-          mobileCallbackState,
-        });
-      } catch (error) {
-        if (error instanceof AuthRouteError) {
-          // A rejected code is cleared: the next six digits are a fresh attempt,
-          // never a correction that verifies on every keystroke.
-          setCode('');
-          failWith(t('errors.invalidCode'));
-          return;
-        }
-        throw error;
-      }
-      // The send action resolves the httpOnly bounce owner before sending.
-      // Never reconstruct that policy from the raw query in the browser.
-      await establishSessionAndRedirect({
-        session: verified.session,
-        redirectTo: emailCodeReturnUrl.current ?? resolveNewAccountReturnUrl(returnUrl),
-        mobileHandoffUrl: verified.mobileHandoffUrl,
-      });
-    } catch {
-      setCode('');
-      failWith(t('errors.networkFailed'));
     } finally {
       submitInFlight.current = false;
       setPendingAction(null);
@@ -1025,9 +973,6 @@ export function AuthCardForm({
   if (step === 'link') {
     return (
       <EmailLinkStep
-        code={code}
-        onCodeChange={setCode}
-        onVerify={(value) => void handleVerifyCode(value)}
         sentEmail={sentEmail}
         mode={linkMode}
         errorMessage={errorMessage}

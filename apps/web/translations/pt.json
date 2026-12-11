@@ -3350,7 +3350,7 @@
       "oneMoment": "Aguarde um momento…",
       "useDifferentEmail": "Usar outro e-mail",
       "usePasswordInstead": "Usar senha",
-      "emailLinkInstead": "Enviar-me um código",
+      "emailLinkInstead": "Enviar-me um link",
       "forgotPassword": "Esqueceu a senha?",
       "automaticAccount": "Entre ou crie uma conta.",
       "sso": {
@@ -3364,10 +3364,10 @@
       },
       "link": {
         "title": "Verifique seu e-mail",
-        "description": "Digite o código enviado para <address>{email}</address>.",
+        "description": "Abra o link enviado para <address>{email}</address>.",
         "confirmDescription": "Confirme o e-mail enviado para <address>{email}</address> para continuar.",
-        "unknownDescription": "Digite o código enviado para <address>{email}</address>.",
-        "closedDescription": "Se <address>{email}</address> tiver uma conta, um código está a caminho.",
+        "unknownDescription": "Abra o link enviado para <address>{email}</address>.",
+        "closedDescription": "Se <address>{email}</address> tiver uma conta, um link de login está a caminho.",
         "resendIn": "Reenviar em {seconds} s",
         "resend": "Reenviar"
       },
@@ -3393,8 +3393,7 @@
         "ssoRequired": "Sua organização exige login único. Continue com SSO.",
         "incorrectPassword": "Senha incorreta.",
         "existingAccountWrongPassword": "Este e-mail já tem uma conta. Digite a senha.",
-        "confirmAccount": "Verifique seu e-mail para confirmar sua conta",
-        "invalidCode": "Código inválido ou expirado"
+        "confirmAccount": "Verifique seu e-mail para confirmar sua conta"
       },
       "or": "ou"
     },
@@ -3457,6 +3456,12 @@
       "description": "Continue para concluir. Esta etapa impede que scanners de segurança de e-mail usem seu link antes de você.",
       "continue": "Continuar",
       "continuing": "Continuando…",
+      "desktop": {
+        "title": "Continue no app Kortix",
+        "description": "Você pediu este link no app Kortix para desktop. Abra o app para concluir lá.",
+        "open": "Abrir o app Kortix",
+        "inBrowser": "Continuar neste navegador"
+      },
       "invalid": {
         "title": "Este link está incompleto",
         "description": "Solicite um novo e-mail na página de login."

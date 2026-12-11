@@ -54,6 +54,15 @@ for (const query of [
     expect(response.headers.get('cache-control')).toBe('no-store');
   });
 }
+test('the desktop hand-off (kortix://auth/callback?…&e=…) keeps the recipient hash on the page, not in the callback', async () => {
+  const page = location(await GET(request('token_hash=synthetic&type=magiclink&returnUrl=/workspaces&e=0123456789abcdef')));
+  expect(verifyOtp).not.toHaveBeenCalled();
+  expect(page.pathname).toBe('/auth/email-link');
+  expect(page.searchParams.get('e')).toBe('0123456789abcdef');
+  const target = new URL(page.searchParams.get('redirect_to') ?? '');
+  expect(target.searchParams.has('e')).toBe(false);
+  expect(target.searchParams.get('returnUrl')).toBe('/workspaces');
+});
 test('a GET keeps the callback parameters for the page to POST back', async () => {
   const page = location(await GET(request('token_hash=synthetic&type=signup&returnUrl=/invites/synthetic&terms_accepted=true')));
   const target = new URL(page.searchParams.get('redirect_to') ?? '');

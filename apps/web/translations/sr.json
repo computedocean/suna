@@ -3350,7 +3350,7 @@
       "oneMoment": "Само тренутак…",
       "useDifferentEmail": "Користи другу имејл адресу",
       "usePasswordInstead": "Користи лозинку",
-      "emailLinkInstead": "Пошаљи ми код",
+      "emailLinkInstead": "Пошаљи ми линк",
       "forgotPassword": "Заборавио си лозинку?",
       "automaticAccount": "Пријави се или направи налог.",
       "sso": {
@@ -3364,10 +3364,10 @@
       },
       "link": {
         "title": "Проверите имејл",
-        "description": "Унеси код послат на <address>{email}</address>.",
+        "description": "Отвори линк послат на <address>{email}</address>.",
         "confirmDescription": "Потврди имејл који смо послали на <address>{email}</address> да наставиш.",
-        "unknownDescription": "Унеси код послат на <address>{email}</address>.",
-        "closedDescription": "Ако <address>{email}</address> има налог, код стиже.",
+        "unknownDescription": "Отвори линк послат на <address>{email}</address>.",
+        "closedDescription": "Ако <address>{email}</address> има налог, линк за пријаву стиже.",
         "resendIn": "Поново пошаљи за {seconds} s",
         "resend": "Пошаљи поново"
       },
@@ -3393,8 +3393,7 @@
         "ssoRequired": "Ваша организација захтева јединствену пријаву. Уместо тога наставите са SSO пријавом.",
         "incorrectPassword": "Нетачна лозинка.",
         "existingAccountWrongPassword": "Овај имејл већ има налог. Унеси лозинку.",
-        "confirmAccount": "Проверите имејл да бисте потврдили налог",
-        "invalidCode": "Неважећи или истекао код"
+        "confirmAccount": "Проверите имејл да бисте потврдили налог"
       },
       "or": "или"
     },
@@ -3457,6 +3456,12 @@
       "description": "Nastavite da biste završili. Ovaj korak sprečava bezbednosne skenere imejla da iskoriste vaš link pre vas.",
       "continue": "Nastavi",
       "continuing": "Nastavlja se…",
+      "desktop": {
+        "title": "Nastavite u Kortix aplikaciji",
+        "description": "Ovaj link ste zatražili u Kortix desktop aplikaciji. Otvorite aplikaciju da završite tamo.",
+        "open": "Otvori Kortix aplikaciju",
+        "inBrowser": "Nastavi u ovom pregledaču"
+      },
       "invalid": {
         "title": "Ovaj link je nepotpun",
         "description": "Zatražite novi imejl sa stranice za prijavu."

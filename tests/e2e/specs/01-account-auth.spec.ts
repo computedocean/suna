@@ -71,11 +71,7 @@ async function requestEmailAuthentication(page: Page, email: string) {
 }
 
 async function completeEmailAuthentication(page: Page, action: AuthEmailAction) {
-  if (action.kind === "link") {
-    await page.goto(action.value, { waitUntil: "domcontentloaded" });
-  } else {
-    await page.getByLabel("Digit 1").fill(action.value);
-  }
+  await page.goto(action.value, { waitUntil: "domcontentloaded" });
   await expect(page).not.toHaveURL(/\/auth(?:[/?]|$)/, { timeout: 60_000 });
 }
 

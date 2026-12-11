@@ -103,7 +103,7 @@ ab close
 ```
 
 `preview-sign-in.sh` creates `pr-demo-<epoch>@example.test` and requests the sign-in email.
-On a local origin it reads the link or code from local Supabase's Mailpit
+On a local origin it reads the sign-in link from local Supabase's Mailpit
 (`127.0.0.1:54324`), and it waits until the browser leaves `/auth`. Load
 `agent-browser skills get core` for the full command set.
 

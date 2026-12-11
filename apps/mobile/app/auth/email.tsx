@@ -6,13 +6,15 @@
  * primary button; the account switch sits at the bottom.
  * Google and Apple live only on the welcome screen.
  *
- * Email methods come from env (lib/auth/auth-config): a one-time code and/or a
- * password. The code step replaces the form in place; back returns to the form.
+ * Email methods come from env (lib/auth/auth-config): an emailed sign-in link
+ * and/or a password. The email carries the link only, never a code: the link
+ * opens the app signed in (`kortix://auth/callback`, handled by app/_layout).
+ * The "check your email" step replaces the form in place; back returns to it.
  *
  * `?method=sso` (the welcome screen's "Continue with SSO", self-hosted instances):
  * the email alone, then the domain's identity provider in the browser.
  *
- * SSO required (KRTX-1716, lib/auth/sso-required): before a password, code,
+ * SSO required (KRTX-1716, lib/auth/sso-required): before a password, link,
  * sign-up or password-reset attempt the screen asks the API whether the
  * email's domain requires single sign-on. If it does, GoTrue is not called:
  * the SSO form replaces the form, the email kept, with the reason above it.
@@ -33,18 +35,15 @@ import * as Haptics from 'expo-haptics';
 import { checkAccessEmail } from '@kortix/sdk';
 
 import { PillInput } from '@/components/kortix/pill-input';
-import { useFieldRefocus } from '@/lib/ui/use-field-refocus';
 import { SettingsGroup } from '@/components/kortix/settings-list';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { API_URL } from '@/api/config';
-import { supabase } from '@/api/supabase';
 import { useAuthContext, useLanguage } from '@/contexts';
 import { magicLinkEnabled, passwordEnabled, type AuthMethod } from '@/lib/auth/auth-config';
 import { emailRequiresSso } from '@/lib/auth/sso-required';
 import { log } from '@/lib/logger';
-import { analytics } from '@/lib/analytics';
 
 /**
  * Email and password sit in one settings group (Jay, 2026-10-08): each field is
@@ -58,8 +57,6 @@ const FIELD_ROW_STYLE = {
   paddingHorizontal: 16,
 } as const;
 
-/** Supabase email OTP length; the code field submits itself at this length. */
-const OTP_LENGTH = 6;
 const MIN_PASSWORD_LENGTH = 8;
 
 const friendlySignInError = (msg?: string): string => {
@@ -77,8 +74,8 @@ const friendlySsoError = (email: string, msg?: string): string | null => {
   return msg;
 };
 
-const friendlyCodeError = (msg?: string): string => {
-  if (!msg) return 'Could not send a code.';
+const friendlyLinkError = (msg?: string): string => {
+  if (!msg) return 'Could not send the link.';
   if (/signups? not allowed|not allowed for otp|user not found|no user/i.test(msg)) {
     return 'No account uses this email. Create an account first.';
   }
@@ -103,7 +100,7 @@ export default function EmailAuthScreen() {
 
   const [mode, setMode] = React.useState<'signin' | 'signup'>('signin');
   // Password first, like web (#9103): typing a password costs no auth email,
-  // and the email code stays one tap away ("Use email code").
+  // and the email link stays one tap away ("Use email link").
   const [method, setMethod] = React.useState<AuthMethod>(passwordEnabled ? 'password' : 'magic');
   const [email, setEmail] = React.useState(params.email ?? '');
   const [password, setPassword] = React.useState('');
@@ -113,22 +110,17 @@ export default function EmailAuthScreen() {
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
   const [info, setInfo] = React.useState<string | null>(null);
   const [sentEmail, setSentEmail] = React.useState<string | null>(null);
-  const [otpCode, setOtpCode] = React.useState('');
-  const [verifying, setVerifying] = React.useState(false);
 
   const passwordRef = React.useRef<TextInputInstance>(null);
-  // Back from Mail with the code: the keyboard comes back on a tap and on return.
-  const codeRef = React.useRef<TextInputInstance>(null);
-  const refocusCode = useFieldRefocus(codeRef, !verifying);
   // Set when the user switches to a password, so the new field takes focus.
   const focusPasswordOnMount = React.useRef(false);
 
   const isSignup = !ssoOnly && mode === 'signup';
-  // Creating an account always takes a password; signing in may use a code.
+  // Creating an account always takes a password; signing in may use a link.
   const showPasswordField = !ssoOnly && (isSignup || method === 'password');
   const canSwitchMethod = !ssoOnly && !isSignup && magicLinkEnabled && passwordEnabled;
-  const awaitingCode = !isSignup && method === 'magic' && !!sentEmail;
-  const busy = loading || verifying;
+  const awaitingLink = !isSignup && method === 'magic' && !!sentEmail;
+  const busy = loading;
 
   const emailValid = /\S+@\S+\.\S+/.test(email.trim());
   const canSubmit = showPasswordField
@@ -142,7 +134,6 @@ export default function EmailAuthScreen() {
 
   const resetToForm = React.useCallback(() => {
     setSentEmail(null);
-    setOtpCode('');
     clearMessages();
   }, [clearMessages]);
 
@@ -181,7 +172,7 @@ export default function EmailAuthScreen() {
     [email, clearMessages, switchToSso]
   );
 
-  // ── Sign in: send a code, or check the password ───────────────────────────
+  // ── Sign in: send a link, or check the password ───────────────────────────
   const handleSignIn = React.useCallback(() => {
     const resending = !!sentEmail;
     return submitEmail(emailValid ? null : 'Enter a valid email address.', async (trimmedEmail) => {
@@ -189,12 +180,11 @@ export default function EmailAuthScreen() {
         if (method === 'magic') {
           const res = await signInWithMagicLink({ email: trimmedEmail });
           if (!res?.success) {
-            setErrorMessage(friendlyCodeError(res?.error?.message));
+            setErrorMessage(friendlyLinkError(res?.error?.message));
             return;
           }
           setSentEmail(trimmedEmail);
-          setOtpCode('');
-          if (resending) setInfo('New code sent.');
+          if (resending) setInfo('New link sent.');
           return;
         }
         const res = await signIn({ email: trimmedEmail, password });
@@ -253,55 +243,6 @@ export default function EmailAuthScreen() {
 
   const submit = ssoOnly ? handleSso : isSignup ? handleSignUp : handleSignIn;
 
-  // ── Verify the emailed code ───────────────────────────────────────────────
-  // `codeArg` lets the field submit the digits it just received, before the
-  // `otpCode` state update has re-rendered this callback.
-  const handleVerifyCode = React.useCallback(
-    async (codeArg?: string) => {
-      const code = (codeArg ?? otpCode).trim();
-      if (code.length < OTP_LENGTH) {
-        setErrorMessage(`Enter the ${OTP_LENGTH}-digit code from your email.`);
-        return;
-      }
-      setVerifying(true);
-      clearMessages();
-      // The app may have restarted since the code was sent: this launch finishes the sign-in.
-      analytics.authStarted('email');
-      try {
-        const { data, error } = await supabase.auth.verifyOtp({
-          email: (sentEmail ?? email).trim().toLowerCase(),
-          token: code,
-          type: 'email',
-        });
-        if (error) {
-          setErrorMessage(
-            /expired|invalid/i.test(error.message)
-              ? 'This code is expired or incorrect. Request a new one.'
-              : error.message
-          );
-          return;
-        }
-        if (data.session) router.replace('/');
-      } catch (err: any) {
-        setErrorMessage(err?.message || 'Could not verify the code.');
-      } finally {
-        setVerifying(false);
-      }
-    },
-    [otpCode, sentEmail, email, clearMessages, router]
-  );
-
-  // Digits only; the code submits itself once complete.
-  const handleCodeChange = React.useCallback(
-    (value: string) => {
-      const digits = value.replace(/\D/g, '').slice(0, OTP_LENGTH);
-      setOtpCode(digits);
-      setErrorMessage(null);
-      if (digits.length === OTP_LENGTH && !verifying) void handleVerifyCode(digits);
-    },
-    [handleVerifyCode, verifying]
-  );
-
   // ── Forgot password ───────────────────────────────────────────────────────
   // A recovery link would sign in the password identity the org closed.
   const handleForgotPassword = React.useCallback(
@@ -338,26 +279,26 @@ export default function EmailAuthScreen() {
     passwordRef.current?.focus();
   }, [method]);
 
-  // ── Back: the code step returns to the form; the form leaves the screen ──
+  // ── Back: the link step returns to the form; the form leaves the screen ──
   const handleBack = React.useCallback(() => {
-    if (awaitingCode) {
+    if (awaitingLink) {
       resetToForm();
       return;
     }
     if (router.canGoBack()) router.back();
     else router.replace('/auth');
-  }, [awaitingCode, resetToForm, router]);
+  }, [awaitingLink, resetToForm, router]);
 
   React.useEffect(() => {
-    if (!awaitingCode) return;
+    if (!awaitingLink) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       resetToForm();
       return true;
     });
     return () => sub.remove();
-  }, [awaitingCode, resetToForm]);
+  }, [awaitingLink, resetToForm]);
 
-  const title = awaitingCode
+  const title = awaitingLink
     ? 'Check your email'
     : ssoOnly
       ? 'Sign in with SSO'
@@ -375,7 +316,7 @@ export default function EmailAuthScreen() {
       : 'Create account'
     : method === 'magic'
       ? loading
-        ? 'Sending code…'
+        ? 'Sending link…'
         : 'Continue'
       : loading
         ? 'Signing in…'
@@ -393,9 +334,9 @@ export default function EmailAuthScreen() {
 
   return (
     <>
-      {/* During the code step, swipe-back would skip the form; the header
+      {/* During the link step, swipe-back would skip the form; the header
           back button and Android back return to it instead. */}
-      <Stack.Screen options={{ headerShown: false, gestureEnabled: !awaitingCode }} />
+      <Stack.Screen options={{ headerShown: false, gestureEnabled: !awaitingLink }} />
       <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
 
       <View className="flex-1 bg-background">
@@ -405,7 +346,7 @@ export default function EmailAuthScreen() {
             variant="outline"
             size="icon"
             className="rounded-full"
-            accessibilityLabel={awaitingCode ? 'Back to email' : 'Back'}
+            accessibilityLabel={awaitingLink ? 'Back to email' : 'Back'}
             onPress={handleBack}>
             <Icon as={ChevronLeft} size={20} />
           </Button>
@@ -425,46 +366,24 @@ export default function EmailAuthScreen() {
             paddingTop: 16,
             paddingBottom: insets.bottom + 16,
           }}>
-          {awaitingCode ? (
-            /* ── Code step ── */
+          {awaitingLink ? (
+            /* ── Link step: the email holds a link, never a code ── */
             <View>
-              <Text variant="muted">Enter the code we sent to</Text>
+              <Text variant="muted">Open the link we sent to</Text>
               <Text variant="small" className="mt-1.5">
                 {sentEmail}
               </Text>
-
-              <PillInput
-                ref={codeRef}
-                onPressIn={refocusCode}
-                value={otpCode}
-                onChangeText={handleCodeChange}
-                placeholder="Code"
-                accessibilityLabel="Verification code"
-                keyboardType="number-pad"
-                textContentType="oneTimeCode"
-                autoComplete="one-time-code"
-                maxLength={OTP_LENGTH}
-                editable={!verifying}
-                autoFocus
-                style={{ marginTop: 20, fontVariant: ['tabular-nums'] }}
-              />
+              <Text variant="muted" className="mt-4">
+                Open it on this phone to sign in to the app.
+              </Text>
 
               {messageText}
 
-              <Button
-                size="lg"
-                variant={verifying ? 'secondary' : 'default'}
-                className="mt-3 rounded-full"
-                disabled={verifying || otpCode.length < OTP_LENGTH}
-                onPress={() => void handleVerifyCode()}>
-                <Text>{verifying ? 'Verifying…' : 'Verify'}</Text>
-              </Button>
-
-              <View className="mt-2 flex-row items-center justify-center">
+              <View className="mt-5 flex-row items-center justify-center">
                 <Button variant="ghost" size="sm" disabled={busy} onPress={() => void handleSignIn()}>
-                  <Text>Resend code</Text>
+                  <Text>Resend link</Text>
                 </Button>
-                <Button variant="ghost" size="sm" disabled={verifying} onPress={resetToForm}>
+                <Button variant="ghost" size="sm" disabled={busy} onPress={resetToForm}>
                   <Text>Change email</Text>
                 </Button>
               </View>
@@ -559,22 +478,22 @@ export default function EmailAuthScreen() {
               method switch. */}
           <View className="flex-1" />
           <View className="pt-8">
-            {!awaitingCode && !ssoOnly && (
+            {!awaitingLink && !ssoOnly && (
               <Button size="lg" className="rounded-full" disabled={busy} onPress={toggleMode}>
                 <Text>{isSignup ? 'Sign in' : 'Create account'}</Text>
               </Button>
             )}
-            {/* Also shown on the code step: switching to a password leaves the
-                code step for the form, keeps the email, and focuses the
+            {/* Also shown on the link step: switching to a password leaves the
+                link step for the form, keeps the email, and focuses the
                 password field. */}
             {canSwitchMethod && (
               <Button
                 size="lg"
                 variant="secondary"
-                className={awaitingCode ? 'rounded-full' : 'mt-3 rounded-full'}
+                className={awaitingLink ? 'rounded-full' : 'mt-3 rounded-full'}
                 disabled={busy}
                 onPress={toggleMethod}>
-                <Text>{method === 'magic' ? 'Use password' : 'Use email code'}</Text>
+                <Text>{method === 'magic' ? 'Use password' : 'Use email link'}</Text>
               </Button>
             )}
           </View>

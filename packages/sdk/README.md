@@ -1842,7 +1842,8 @@ await session.set(s, user);
 const asUser = createKortix({ backendUrl, getToken: session.getToken });
 ```
 
-Also `signUp`, `sendMagicLink` + `verifyOtp`, `signInWithProvider` +
+Also `signUp`, `sendMagicLink` + `verifyOtp({ token_hash, type })` (the token
+hash of the emailed link: auth emails carry no code), `signInWithProvider` +
 `exchangeCode` (PKCE), `resetPassword`, `updatePassword`, `user`, `signOut` —
 all `/v1/auth/*`, no Supabase in the client. Guide: <https://kortix.com/docs/#sdk-authentication>.
 

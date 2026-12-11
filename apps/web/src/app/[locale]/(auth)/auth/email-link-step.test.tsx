@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { EmailLinkStep } from './email-link-step';
 
 describe('emailed link confirmation', () => {
-  test('renders the delivered mechanism rather than a six-digit code entry', () => {
+  test('renders the emailed link with no code entry: auth emails carry a link only', () => {
     const markup = renderToStaticMarkup(
       <EmailLinkStep
         sentEmail={null}
@@ -21,13 +21,14 @@ describe('emailed link confirmation', () => {
         onPassword={() => {}}
       />,
     );
-    expect(markup).toContain('Enter the code sent to');
-    expect(markup).toContain('Resend');
+    expect(markup).toContain('Open the link we sent to');
+    expect(markup).toContain('Resend link');
     expect(markup).toContain('Use a different email');
     expect(markup).toContain('Use a password');
     expect(markup).not.toContain('autocomplete="one-time-code"');
     expect(markup).not.toContain('inputMode="numeric"');
     expect(markup).not.toContain('six-digit');
+    expect(markup).not.toMatch(/\bcode\b/i);
   });
 });
 
@@ -68,7 +69,7 @@ test('the resend countdown is plain text after "Use a password", then a button',
   expect(counting.indexOf('Resend in 53s')).toBeGreaterThan(counting.indexOf('Use a password'));
   expect(counting).not.toMatch(/<button[^>]*>Resend in 53s/);
   const ready = renderToStaticMarkup(<EmailLinkStep {...props} resendIn={0} />);
-  expect(ready).toMatch(/<button[^>]*>Resend code<\/button>/);
+  expect(ready).toMatch(/<button[^>]*>Resend link<\/button>/);
 });
 
 const SIGN_IN_WORDING: Record<string, RegExp> = {
@@ -134,8 +135,8 @@ test('mode=signup: the copy names the confirmation email the mailbox actually re
     />,
   );
   expect(markup).toContain('Confirm the email we sent to');
-  expect(markup).toContain('Resend code');
-  expect(markup).not.toContain('Enter the code sent');
+  expect(markup).toContain('Resend link');
+  expect(markup).not.toContain('Open the link we sent');
 });
 
 test('modes without their own send knowledge keep the generic link copy (fail-open, KRTX-2516)', () => {
@@ -155,8 +156,8 @@ test('modes without their own send knowledge keep the generic link copy (fail-op
         onPassword={() => {}}
       />,
     );
-    expect(markup).toContain('Enter the code sent to');
-    expect(markup).toContain('Resend code');
+    expect(markup).toContain('Open the link we sent to');
+    expect(markup).toContain('Resend link');
     expect(markup).not.toContain('Confirm the email');
   }
 });
@@ -178,7 +179,7 @@ test('mode=unknown: the copy names both emails the mailbox may receive (KRTX-350
     />,
   );
   // Names no email kind: GoTrue may mint a sign-in or a confirmation email.
-  expect(markup).toContain('Enter the code sent to');
+  expect(markup).toContain('Open the link we sent to');
   expect(markup).not.toMatch(/sign-in|confirmation/i);
 });
 
@@ -199,10 +200,10 @@ test('mode=closed: the copy claims a sign-in link only when the account exists (
     />,
   );
   expect(markup).toContain('If');
-  expect(markup).toContain('has an account, a code is on its way');
+  expect(markup).toContain('has an account, a sign-in link is on its way');
   // Neither the delivery promise (an unknown address gets no mail) nor the
   // confirmation copy may render for a closed send.
-  expect(markup).not.toContain('Enter the code sent to');
+  expect(markup).not.toContain('Open the link we sent to');
   expect(markup).not.toContain('Confirm the email');
 });
 
@@ -233,11 +234,11 @@ test('every locale carries the confirmation copy with the address placeholder', 
 
 for (const [mode, expected] of [
   ['signup', 'Confirm the email we sent to'],
-  ['unknown', 'Enter the code sent to'],
-  ['closed', 'has an account, a code is on its way'],
-  ['signin', 'Enter the code sent to'],
+  ['unknown', 'Open the link we sent to'],
+  ['closed', 'has an account, a sign-in link is on its way'],
+  ['signin', 'Open the link we sent to'],
 ] as const) {
-  test(`${mode}: the code input shows at once, beside the link`, () => {
+  test(`${mode}: the step names the emailed link and renders no code input`, () => {
     const markup = renderToStaticMarkup(
       <EmailLinkStep
         mode={mode}
@@ -251,37 +252,12 @@ for (const [mode, expected] of [
         onResend={() => {}}
         onChangeEmail={() => {}}
         onPassword={() => {}}
-        onCodeChange={() => {}}
-        onVerify={() => {}}
       />,
     );
     const document = new Window().document;
     document.body.innerHTML = markup;
-    const codeInput = document.querySelector('input[autocomplete="one-time-code"]');
-    expect(codeInput).not.toBeNull();
-    expect(codeInput?.closest('details')).toBeNull();
+    expect(document.querySelector('input')).toBeNull();
     expect(markup).toContain(expected);
+    expect(markup).not.toMatch(/\bcode\b/i);
   });
 }
-
-test('a verifying code says so: a status line replaces the removed Continue button', () => {
-  const props = {
-    sentEmail: 'synthetic@example.test',
-    errorMessage: null,
-    info: null,
-    resendIn: 0,
-    pending: true,
-    passwordEnabled: false,
-    onResend: () => {},
-    onChangeEmail: () => {},
-    onPassword: () => {},
-    code: '123456',
-    onCodeChange: () => {},
-    onVerify: () => {},
-  };
-  const verifying = renderToStaticMarkup(<EmailLinkStep {...props} pendingAction="continue" />);
-  expect(verifying).toContain('role="status"');
-  expect(verifying).toContain('One moment');
-  const idle = renderToStaticMarkup(<EmailLinkStep {...props} pending={false} pendingAction={null} />);
-  expect(idle).not.toContain('One moment');
-});

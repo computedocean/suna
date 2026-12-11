@@ -3350,7 +3350,7 @@
       "oneMoment": "Un momento…",
       "useDifferentEmail": "Usa un'altra email",
       "usePasswordInstead": "Usa una password",
-      "emailLinkInstead": "Inviami un codice",
+      "emailLinkInstead": "Inviami un link",
       "forgotPassword": "Password dimenticata?",
       "automaticAccount": "Accedi o crea un account.",
       "sso": {
@@ -3364,10 +3364,10 @@
       },
       "link": {
         "title": "Controlla la tua email",
-        "description": "Inserisci il codice inviato a <address>{email}</address>.",
+        "description": "Apri il link inviato a <address>{email}</address>.",
         "confirmDescription": "Conferma l’email inviata a <address>{email}</address> per continuare.",
-        "unknownDescription": "Inserisci il codice inviato a <address>{email}</address>.",
-        "closedDescription": "Se <address>{email}</address> ha un account, il codice è in arrivo.",
+        "unknownDescription": "Apri il link inviato a <address>{email}</address>.",
+        "closedDescription": "Se <address>{email}</address> ha un account, il link di accesso è in arrivo.",
         "resendIn": "Invia di nuovo tra {seconds} s",
         "resend": "Invia di nuovo"
       },
@@ -3393,8 +3393,7 @@
         "ssoRequired": "La tua organizzazione richiede il single sign-on. Continua invece con SSO.",
         "incorrectPassword": "Password errata.",
         "existingAccountWrongPassword": "Questa email ha già un account. Inserisci la password.",
-        "confirmAccount": "Controlla la tua email per confermare l'account",
-        "invalidCode": "Codice non valido o scaduto"
+        "confirmAccount": "Controlla la tua email per confermare l'account"
       },
       "or": "oppure"
     },
@@ -3457,6 +3456,12 @@
       "description": "Continua per completare. Questo passaggio impedisce agli scanner di sicurezza email di usare il tuo link prima di te.",
       "continue": "Continua",
       "continuing": "Continuazione…",
+      "desktop": {
+        "title": "Continua nell’app Kortix",
+        "description": "Hai richiesto questo link nell’app desktop di Kortix. Apri l’app per completare lì.",
+        "open": "Apri l’app Kortix",
+        "inBrowser": "Continua in questo browser"
+      },
       "invalid": {
         "title": "Questo link è incompleto",
         "description": "Richiedi una nuova email dalla pagina di accesso."

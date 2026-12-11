@@ -51,10 +51,13 @@ export async function GET(request: NextRequest) {
     if (!isEmailLinkType(type)) return NextResponse.redirect(`${baseUrl}/auth?error=invalid_otp_type`);
     const callback = new URL(`${baseUrl}/auth/callback`);
     for (const [key, value] of searchParams) {
-      if (key !== 'token_hash' && key !== 'token' && key !== 'type' && key !== 'code') callback.searchParams.append(key, value);
+      if (key !== 'token_hash' && key !== 'token' && key !== 'type' && key !== 'code' && key !== 'e') callback.searchParams.append(key, value);
     }
+    // `e` (the recipient hash) stays on the page URL: the desktop app's hand-off
+    // (`kortix://auth/callback?…&e=…`) arrives here, and the page continues
+    // without a click in the app whose cookie jar asked for the email.
     return NextResponse.redirect(
-      emailLinkPageUrl({ origin: baseUrl, tokenHash, type, redirectTo: callback.toString() }),
+      emailLinkPageUrl({ origin: baseUrl, tokenHash, type, redirectTo: callback.toString(), recipient: searchParams.get('e') }),
       { headers: { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } },
     );
   }

@@ -1,8 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 
 import {
+  desktopAppHandoffLink,
   EMAIL_LINK_CONTINUE_PATH,
   emailLinkPageUrl,
+  isDesktopAppLink,
+  withoutDesktopMarker,
   emailLinkRecipient,
   emailLinkRecipientHash,
   goTrueVerifyUrl,
@@ -131,4 +134,52 @@ test('the recipient comes from the hook hash, or from the address a GoTrue templ
   expect(emailLinkRecipient({ e: 'not-a-hash', email: null })).toBeNull();
   expect(emailLinkRecipient({ e: null, email: 'no-at-sign' })).toBeNull();
   expect(emailLinkRecipient({ e: null, email: null })).toBeNull();
+});
+
+describe('desktop app hand-off', () => {
+  const desktop = resolveEmailLinkAction({
+    tokenHash: 'pkce_synthetic',
+    type: 'magiclink',
+    redirectTo: `${ORIGIN}/auth/callback?returnUrl=%2Fworkspaces&desktop=true`,
+    origin: ORIGIN,
+  });
+
+  test('a link asked for in the desktop app is marked; a web link is not', () => {
+    if (!desktop) throw new Error('expected a link action');
+    expect(isDesktopAppLink(desktop)).toBe(true);
+    const web = resolveEmailLinkAction({
+      tokenHash: 'pkce_synthetic',
+      type: 'magiclink',
+      redirectTo: `${ORIGIN}/auth/callback?returnUrl=%2Fworkspaces`,
+      origin: ORIGIN,
+    });
+    if (!web) throw new Error('expected a link action');
+    expect(isDesktopAppLink(web)).toBe(false);
+  });
+
+  test('the app link carries the token, the callback parameters and the recipient, never the desktop marker', () => {
+    if (!desktop) throw new Error('expected a link action');
+    const link = new URL(desktopAppHandoffLink(desktop, '0123456789abcdef'));
+    expect(link.protocol).toBe('kortix:');
+    expect(`${link.host}${link.pathname}`).toBe('auth/callback');
+    expect(link.searchParams.get('token_hash')).toBe('pkce_synthetic');
+    expect(link.searchParams.get('type')).toBe('magiclink');
+    expect(link.searchParams.get('returnUrl')).toBe('/workspaces');
+    expect(link.searchParams.get('e')).toBe('0123456789abcdef');
+    expect(link.searchParams.has('desktop')).toBe(false);
+    expect(link.hash).toBe('');
+  });
+
+  test('finishing in this browser posts the same fields without the desktop marker', () => {
+    if (!desktop) throw new Error('expected a link action');
+    const browser = withoutDesktopMarker(desktop);
+    expect(browser.action).toBe('/auth/callback');
+    expect(browser.fields).toEqual([['returnUrl', '/workspaces'], ['token_hash', 'pkce_synthetic'], ['type', 'magiclink']]);
+  });
+});
+
+test('emailLinkPageUrl carries the recipient hash when one is given', () => {
+  const url = emailLinkPageUrl({ origin: ORIGIN, tokenHash: 'h', type: 'magiclink', redirectTo: `${ORIGIN}/auth/callback`, recipient: '0123456789abcdef' });
+  expect(url.searchParams.get('e')).toBe('0123456789abcdef');
+  expect(emailLinkPageUrl({ origin: ORIGIN, tokenHash: 'h', type: 'magiclink', redirectTo: `${ORIGIN}/auth/callback` }).searchParams.has('e')).toBe(false);
 });
