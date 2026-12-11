@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, mock, test } from 'bun:test';
 import { type AgentGrant, accountMembers, accountTokens, accounts, connectorCalls, connectorHeldCalls, iamRoles, projectSecrets, projectSessions, projects, roleAssignments, serviceAccounts, sessionSandboxes } from '@kortix/db';
 import { and, eq, sql } from 'drizzle-orm';
+import type { Secret } from '@kortix/api-contract';
 import { config } from '../config';
 import { db } from '../shared/db';
 import { type Actor } from '../iam/actor';
@@ -244,6 +245,12 @@ test('HTTP caller matrix: approved session requests store a credential without r
     const [persisted] = await db.select({ onBehalfOfUserId: accountTokens.onBehalfOfUserId })
       .from(accountTokens).where(eq(accountTokens.sessionId, sessionId));
     expect(persisted?.onBehalfOfUserId).toBe(onBehalfOfUserId);
+    // The secret list reports the lock the delivery-strategy route enforces.
+    const listed = await request('/secrets', person.secretKey);
+    expect(listed.status).toBe(200);
+    const { items }: { items: Secret[] } = await listed.json();
+    const view = items.find(row => row.identifier === secretName);
+    expect({ label, view }).toMatchObject({ label, view: { strategy: 'runtime', consumer: 'connector', strategy_locked: true } });
   }
 }, 30_000);
 

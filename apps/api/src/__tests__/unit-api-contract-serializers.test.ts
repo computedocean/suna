@@ -450,6 +450,16 @@ describe('buildSecretView ⇄ SecretSchema', () => {
     });
   });
 
+  test('strategy lock: an App-only credential reports locked; a stale lock on a broker connector row does not', () => {
+    const view = (shared: ReturnType<typeof secretRow>) =>
+      buildSecretView({ identifier: 'APP_TOKEN', name: 'APP_TOKEN', shared, canManageShared: true }).strategy_locked;
+
+    expect(view(secretRow({ strategy: 'runtime', consumer: 'connector', strategyLocked: true }))).toBe(true);
+    expect(view(secretRow({ strategy: 'runtime', consumer: 'connector', strategyLocked: false }))).toBe(false);
+    expect(view(secretRow({ strategy: 'broker', consumer: 'connector', strategyLocked: true }))).toBe(false);
+    expect(view(secretRow({ strategy: 'broker', consumer: 'llm_gateway', strategyLocked: true }))).toBe(true);
+  });
+
   test('two identifiers sharing the same key parse as independent secrets', () => {
     const primary = buildSecretView({
       identifier: 'GMAPS-primary',
