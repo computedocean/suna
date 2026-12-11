@@ -86,6 +86,7 @@ mock.module('@/features/providers/auth-provider', () => ({
 // `input` events.
 const { createRoot } = await import('react-dom/client');
 const { FolderAccessDialog } = await import('./folder-access-dialog');
+const { FolderAccessPanel } = await import('./folder-access-panel');
 
 // The app's defaults (`react-query-provider.tsx`): a cached copy stays fresh
 // for 5 minutes, so an opening with a fresh cache fetches nothing.
@@ -109,6 +110,19 @@ async function render(path: string, open: boolean) {
     mounted.render(
       <QueryClientProvider client={client}>
         <FolderAccessDialog driveId="drive-1" projectId="project-1" path={path} open={open} onOpenChange={() => {}} />
+      </QueryClientProvider>,
+    ),
+  );
+  await settle();
+}
+
+/** The access panel beside the explorer, for one folder. */
+async function renderPanel(path: string) {
+  const mounted = (root ??= createRoot(document.body.appendChild(document.createElement('div'))));
+  await act(async () =>
+    mounted.render(
+      <QueryClientProvider client={client}>
+        <FolderAccessPanel driveId="drive-1" path={path} onManage={() => {}} />
       </QueryClientProvider>,
     ),
   );
@@ -193,4 +207,91 @@ test('switching the folder while open gives a fresh draft for the new folder', a
   await render('/Ops', true);
   expect(listedAgents()).toEqual(['runner']);
   expect(button('Save')?.disabled).toBe(true);
+});
+
+test('a grant Kortix derives (grantId null, the caller’s /Project level): a read-only row that says why, no level control and no remove button', async () => {
+  const shared = view('/Project', ['scout']);
+  server.set('/Project', {
+    ...shared,
+    grants: [
+      { grantId: null, path: '/Project', inherited: false, system: true, principalType: 'user', principalId: 'user-1', label: 'ana@example.test', level: 'write' },
+      ...shared.grants,
+    ],
+  });
+  await render('/Project', true);
+  const rows = Array.from(document.querySelectorAll('[role="dialog"] li')).map((li) => li.textContent ?? '');
+  // The avatar's initial, then the label, the reason and the level: text only, no control.
+  expect(rows).toContain('AYouFollows repository accessCan edit');
+  // The stored share keeps its controls; the derived grant has none.
+  expect(button('Remove access for scout')).toBeDefined();
+  expect(button('Remove access for You')).toBeUndefined();
+  expect(button('Remove access for ana@example.test')).toBeUndefined();
+  expect(document.querySelector('[aria-label="Access for ana@example.test"]')).toBeNull();
+  expect(document.querySelector('[aria-label="Access for You"]')).toBeNull();
+});
+
+// Review round 2: /Project follows repository access. No surface calls it "Admins only", and
+// where it cannot be shared it says why, with the caller's own access under it.
+const PROJECT_TEXT =
+  "This folder follows repository access: whoever may read the workspace's repository opens it, and whoever may push to it edits it. It can't be shared here.";
+const TREE_TEXT = "This folder holds the tree together and can't be shared. Share a folder inside it.";
+/** The caller's /Project level, as the API answers it (`grantId: null`), on `path` or inherited from /Project. */
+function projectView(path: string, grantable: boolean): FolderAccessView {
+  return {
+    path,
+    access: 'write',
+    grantable,
+    grants: [{ grantId: null, path: '/Project', inherited: path !== '/Project', system: true, principalType: 'user', principalId: 'user-1', label: 'ana@example.test', level: 'write' }],
+  };
+}
+const rowTexts = () => Array.from(document.querySelectorAll('li')).map((li) => li.textContent ?? '');
+
+test('/Project with path_access off (not grantable): the dialog and the panel say it follows repository access, and show your own access', async () => {
+  for (const path of ['/Project', '/Project/docs']) {
+    server.set(path, projectView(path, false));
+    await render(path, true);
+    expect(document.body.textContent).toContain(PROJECT_TEXT);
+    expect(document.body.textContent).not.toContain(TREE_TEXT);
+    expect(rowTexts()).toContain('AYouFollows repository accessCan edit');
+    await act(async () => root?.unmount());
+    root = null;
+    await renderPanel(path);
+    expect(document.body.textContent).toContain(PROJECT_TEXT);
+    expect(rowTexts()).toContain('AYouFollows repository accessCan edit');
+    expect(document.body.textContent).not.toContain('Admins only');
+    await act(async () => root?.unmount());
+    root = null;
+  }
+});
+
+test('/Project with path_access on (grantable): no "Admins only" anywhere; the choice and the result name repository access', async () => {
+  for (const path of ['/Project', '/Project/docs']) {
+    server.set(path, projectView(path, true));
+    await render(path, true);
+    expect(document.body.textContent).not.toContain('Admins only');
+    expect(document.body.textContent).toContain('Whoever may read the repository opens it. No agent gets it until you add one.');
+    expect(document.querySelector('[data-testid="folder-access-result"]')?.textContent).toBe("Whoever may read the workspace's repository can open this folder.");
+    await act(async () => root?.unmount());
+    root = null;
+    await renderPanel(path);
+    expect(document.body.textContent).not.toContain('Admins only');
+    await act(async () => root?.unmount());
+    root = null;
+  }
+});
+
+test('any other folder keeps its words: a folder nobody shares is "Admins only", /Users holds the tree together', async () => {
+  server.set('/Sales', view('/Sales', []));
+  await render('/Sales', true);
+  expect(document.body.textContent).toContain('Admins only');
+  await act(async () => root?.unmount());
+  root = null;
+  await renderPanel('/Sales');
+  expect(document.body.textContent).toContain('Admins only');
+  await act(async () => root?.unmount());
+  root = null;
+  server.set('/Users', { ...view('/Users', []), grantable: false });
+  await render('/Users', true);
+  expect(document.body.textContent).toContain(TREE_TEXT);
+  expect(document.body.textContent).not.toContain(PROJECT_TEXT);
 });

@@ -1615,6 +1615,8 @@ import {
 
 const view = await getFolderAccess(driveId, "/Agents/writer.yaml");
 // view.grants: principalType "user" | "group" | "agent", principalId, label, level
+// grantId: what unshareFolder takes; null for a grant Kortix derives (your level on /Project
+// follows repository access): no stored row, nothing to unshare
 // view.generalAccess: the role rule of a config path ({ action, level, others: "read" }); undefined on a Files folder
 
 try {

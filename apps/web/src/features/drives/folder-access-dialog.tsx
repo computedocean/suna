@@ -36,9 +36,13 @@ import { type ReactNode, useId, useMemo, useState } from 'react';
 
 import {
   type FolderAccessDraft,
-  type FolderAudienceMode,
+  type FolderShareMode,
   type NamedAccess,
+  derivedFrom,
   folderAudience,
+  grantKey,
+  inProjectFolder,
+  isDerivedGrant,
   namedKey,
   planFolderAccess,
 } from './folder-audience';
@@ -82,6 +86,46 @@ export function AccessRow({
       </span>
       {action}
     </li>
+  );
+}
+
+/**
+ * The caller's own access that Kortix derives on each request (`grantId:
+ * null`): why it exists and its level, with no control. No row stores it, so
+ * nothing here changes or removes it.
+ */
+export function DerivedAccessRow({ grant }: { grant: FolderGrant }) {
+  const t = useTranslations('drives');
+  const { user } = useAuth();
+  return (
+    <AccessRow
+      avatar={<GrantAvatar type={grant.principalType} label={grant.label} />}
+      label={grant.principalId === user?.id ? t('you') : grant.label}
+      meta={t(derivedFrom(grant) === 'repository' ? 'followsRepository' : 'givenByKortix')}
+      action={<span className="text-muted-foreground shrink-0 text-xs">{t(`level.${grant.level}`)}</span>}
+    />
+  );
+}
+
+/**
+ * Why a folder cannot be shared here: `/Project` follows repository access;
+ * any other such folder holds the tree together. Under it, the caller's own
+ * access Kortix derives there or above it (`grantId: null`).
+ */
+export function NotGrantableNote({ path, grants, textClassName }: { path: string; grants: readonly FolderGrant[]; textClassName: string }) {
+  const t = useTranslations('drives');
+  const derived = grants.filter(isDerivedGrant);
+  return (
+    <div className="space-y-2">
+      <p className={textClassName}>{t(inProjectFolder(path) ? 'projectFolderNotGrantable' : 'notGrantable')}</p>
+      {derived.length > 0 ? (
+        <ul className="space-y-2">
+          {derived.map((g) => (
+            <DerivedAccessRow key={grantKey(g)} grant={g} />
+          ))}
+        </ul>
+      ) : null}
+    </div>
   );
 }
 
@@ -192,7 +236,8 @@ function FolderAccessForm({
   const [edited, setEdited] = useState<FolderAccessDraft | null>(null);
   const draft: FolderAccessDraft = edited ?? {
     // A grant to everyone is not served any more; a stale one reads as none.
-    mode: current.mode === 'everyone' ? 'restricted' : current.mode,
+    // Nothing shared: a derived audience (/Project follows repository access) is the same choice.
+    mode: current.mode === 'everyone' || current.mode === 'derived' ? 'restricted' : current.mode,
     everyoneLevel: current.everyoneLevel,
     named: current.named,
   };
@@ -206,12 +251,21 @@ function FolderAccessForm({
   const dirty = plan.put.length + plan.remove.length > 0;
   const locked = !canManage || saving;
 
+  // A folder a derived grant covers is never "admins only": /Project follows repository access.
+  const repository = current.derivedReason === 'repository';
   const restrictedLabel = current.owner
     ? current.owner.principalId === user?.id
       ? t('audienceOnlyYou')
       : t('audienceOnlyOwner', { name: current.owner.label })
-    : t('audienceAdmins');
-  const restrictedDescription = current.owner ? t('audienceOwnerDescription') : t('audienceAdminsDescription');
+    : current.derivedReason
+      ? t(repository ? 'followsRepository' : 'givenByKortix')
+      : t('audienceAdmins');
+  const restrictedDescription = current.owner
+    ? t('audienceOwnerDescription')
+    : current.derivedReason
+      ? t(repository ? 'audienceRepositoryDescription' : 'audienceDerivedDescription')
+      : t('audienceAdminsDescription');
+  const restrictedResult = current.derivedReason ? t(repository ? 'resultRepository' : 'resultDerived') : t('resultAdmins');
 
   // New picks join the list at "Can edit"; the picker itself stays empty.
   const onPick = (next: PrincipalSelection) => {
@@ -246,21 +300,21 @@ function FolderAccessForm({
     draft.mode === 'restricted' || draft.named.length === 0
         ? current.owner
           ? restrictedLabel
-          : t('resultAdmins')
+          : restrictedResult
         : t('resultSpecific', { count: draft.named.length });
 
   return (
     <>
       <ModalBody className="max-h-[60vh] space-y-4 overflow-y-auto">
         {!grantable ? (
-          <p className="text-muted-foreground text-sm">{t('notGrantable')}</p>
+          <NotGrantableNote path={path} grants={grants} textClassName="text-muted-foreground text-sm" />
         ) : (
           <>
             <Field className="gap-1.5">
               <FieldLabel>{t('whoCanAccess')}</FieldLabel>
               <RadioGroup
                 value={draft.mode}
-                onValueChange={(mode) => setDraft((d) => ({ ...d, mode: mode as FolderAudienceMode }))}
+                onValueChange={(mode) => setDraft((d) => ({ ...d, mode: mode as FolderShareMode }))}
                 className="space-y-2"
               >
                 <RadioGroupItem
@@ -283,6 +337,14 @@ function FolderAccessForm({
                 />
               </RadioGroup>
             </Field>
+
+            {current.derived.length > 0 ? (
+              <ul className="space-y-2">
+                {current.derived.map((g) => (
+                  <DerivedAccessRow key={grantKey(g)} grant={g} />
+                ))}
+              </ul>
+            ) : null}
 
             {showNamed ? (
               <Field className="gap-1.5">
@@ -352,7 +414,7 @@ function FolderAccessForm({
                 <ul className="space-y-2">
                   {current.inherited.map((g) => (
                     <AccessRow
-                      key={g.grantId}
+                      key={grantKey(g)}
                       muted
                       avatar={<GrantAvatar type={g.principalType} label={g.label} />}
                       label={g.principalType === 'agent' ? t('agentLabel', { name: g.label }) : g.label}

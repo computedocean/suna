@@ -7,13 +7,13 @@ import { errorToast, successToast } from '@kortix/ui/toast';
 import { useFolderAccess } from '@kortix/ui/files';
 import { cn } from '@kortix/ui';
 import { goalHref } from '@kortix/ui/workspace';
-import type { ProjectGoal } from '@kortix/sdk';
+import type { FolderGrant, ProjectGoal } from '@kortix/sdk';
 import { LinkIcon, ShieldCheckIcon } from '@phosphor-icons/react';
 import { useMemo, useState, type ReactNode } from 'react';
 
 import { FolderAccessDialog, GrantAvatar } from '@/features/drives/folder-access-dialog';
 import { AdminOpens } from '@/features/drives/folder-access-panel';
-import { folderAudience } from '@/features/drives/folder-audience';
+import { derivedFrom, folderAudience, grantKey, inProjectFolder, isDerivedGrant } from '@/features/drives/folder-audience';
 import { useAuth } from '@/features/providers/auth-provider';
 import { useTranslations } from '@/i18n/use-translations';
 
@@ -53,6 +53,17 @@ export function GoalShareModal({
     }
   };
 
+  // Access Kortix derives (grantId null): why it exists, with no control.
+  const derivedRow = (g: FolderGrant) => (
+    <ShareRow
+      key={grantKey(g)}
+      avatar={<GrantAvatar type={g.principalType} label={g.label} />}
+      label={g.principalId === user?.id ? td('you') : g.label}
+      meta={td(derivedFrom(g) === 'repository' ? 'followsRepository' : 'givenByKortix')}
+      role={td(`level.${g.level}`)}
+    />
+  );
+
   let body: ReactNode;
   if (access.isError) {
     body = <p className="text-muted-foreground text-sm">{t('shareLoadError')}</p>;
@@ -64,11 +75,18 @@ export function GoalShareModal({
       </div>
     );
   } else if (!access.data.grantable) {
-    body = <p className="text-muted-foreground text-sm text-pretty">{td('notGrantable')}</p>;
+    // /Project follows repository access; any other such folder holds the tree together.
+    const derived = access.data.grants.filter(isDerivedGrant);
+    body = (
+      <>
+        <p className="text-muted-foreground text-sm text-pretty">{td(inProjectFolder(goal.folder) ? 'projectFolderNotGrantable' : 'notGrantable')}</p>
+        {derived.length > 0 ? <ul className="-mx-2 flex flex-col">{derived.map(derivedRow)}</ul> : null}
+      </>
+    );
   } else {
     const everyone = audience.everyoneGrant ?? audience.inheritedEveryone;
     // Admins say something only on a person's own folder, or where nobody else is named.
-    const showAdmins = !!audience.owner || (!everyone && audience.named.length === 0);
+    const showAdmins = !!audience.owner || (!everyone && audience.mode === 'restricted');
     body = (
       <>
       <ul className="-mx-2 flex flex-col" data-testid="goal-share-audience">
@@ -86,6 +104,7 @@ export function GoalShareModal({
             role={td(`level.${everyone.level}`)}
           />
         ) : null}
+        {audience.derived.map(derivedRow)}
         {audience.named.map((n) => (
           <ShareRow
             key={`${n.type}:${n.id}`}
@@ -98,7 +117,7 @@ export function GoalShareModal({
           .filter((g) => g.principalType !== 'project' && g !== audience.owner)
           .map((g) => (
             <ShareRow
-              key={g.grantId}
+              key={grantKey(g)}
               muted
               avatar={<GrantAvatar type={g.principalType} label={g.label} />}
               label={g.principalType === 'agent' ? td('agentLabel', { name: g.label }) : g.label}

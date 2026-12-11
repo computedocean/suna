@@ -23882,6 +23882,13 @@
     "shared": "Accès mis à jour",
     "shareFailed": "Impossible de modifier l’accès",
     "inheritedFrom": "Depuis {path}",
+    "followsRepository": "Suit l’accès au dépôt",
+    "givenByKortix": "Accordé par Kortix",
+    "projectFolderNotGrantable": "Ce dossier suit l’accès au dépôt : qui peut lire le dépôt de l’espace de travail l’ouvre, et qui peut y pousser le modifie. Il ne peut pas être partagé ici.",
+    "audienceRepositoryDescription": "Qui peut lire le dépôt l’ouvre. Aucun agent ne le reçoit tant que vous n’en ajoutez pas un.",
+    "resultRepository": "Qui peut lire le dépôt de l’espace de travail peut ouvrir ce dossier.",
+    "audienceDerivedDescription": "Kortix décide qui l’ouvre. Aucun agent ne le reçoit tant que vous n’en ajoutez pas un.",
+    "resultDerived": "Kortix décide qui peut ouvrir ce dossier.",
     "ownFolder": "Son propre dossier",
     "level": {
       "read": "Peut consulter",

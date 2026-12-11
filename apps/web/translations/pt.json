@@ -23882,6 +23882,13 @@
     "shared": "Acesso atualizado",
     "shareFailed": "Não foi possível alterar o acesso",
     "inheritedFrom": "De {path}",
+    "followsRepository": "Segue o acesso ao repositório",
+    "givenByKortix": "Concedido pela Kortix",
+    "projectFolderNotGrantable": "Esta pasta segue o acesso ao repositório: quem pode ler o repositório do espaço de trabalho a abre, e quem pode fazer push nele a edita. Ela não pode ser compartilhada aqui.",
+    "audienceRepositoryDescription": "Quem pode ler o repositório a abre. Nenhum agente a recebe até você adicionar um.",
+    "resultRepository": "Quem pode ler o repositório do espaço de trabalho pode abrir esta pasta.",
+    "audienceDerivedDescription": "A Kortix decide quem a abre. Nenhum agente a recebe até você adicionar um.",
+    "resultDerived": "A Kortix decide quem pode abrir esta pasta.",
     "ownFolder": "Pasta própria",
     "level": {
       "read": "Pode ver",

@@ -369,7 +369,14 @@ export interface DriveVersion {
  * path (`path_access` on) the grants are its config grants.
  */
 export interface FolderGrant {
-  grantId: string;
+  /**
+   * The stored grant, for {@link unshareFolder}. `null`: Kortix derives the
+   * grant on each request and stores no row, so it cannot be unshared. It is
+   * the caller's own level on `/Project` (it follows repository access), on a
+   * Space's folder, a Bot's folder or an agent's own folder. An API before
+   * 2026-12-11 omitted the key for such a grant.
+   */
+  grantId: string | null;
   path: string;
   inherited: boolean;
   /** Made by Kortix: a person's own folder, a private channel's members, an agent's seeded access to the config. */

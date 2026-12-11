@@ -1,4 +1,5 @@
 import { openAsBlob } from 'node:fs';
+import { PROJECT_FOLDER_DIR } from '@kortix/shared';
 import {
   deleteDriveFile,
   type Drive,
@@ -55,7 +56,9 @@ Subcommands:
   rm <path> [-r]                    Delete a file, or a folder with -r.
   access <path>                     Show who has access to a path: each share
                                     with its id, and on a config path the role
-                                    rule (general access).
+                                    rule (general access). Access Kortix gives
+                                    has no id and no share to stop: /Project
+                                    follows the repository.
   share <path> --agent <name> | --user <email|id> | --team <name|id>
         [--level read|write|manage] Give an agent, a person or a team access
                                     (default: read). An agent's sessions mount
@@ -265,9 +268,18 @@ async function driveAccess(driveId: string, path: string, json: boolean): Promis
   for (const g of view.grants) {
     const from = g.inherited ? ` ${C.faded}(from ${g.path})${C.reset}` : '';
     const kind = view.generalAccess ? `${pad(GRANT_KIND[g.principalType], 7)} ` : '';
-    process.stdout.write(`  ${kind}${pad(g.label, 32)} ${pad(g.level, 7)} ${C.faded}${g.grantId}${C.reset}${from}\n`);
+    process.stdout.write(`  ${kind}${pad(g.label, 32)} ${pad(g.level, 7)} ${C.faded}${g.grantId ?? derivedFrom(g)}${C.reset}${from}\n`);
   }
   return 0;
+}
+
+/**
+ * Why a grant Kortix derives (`grantId: null`) exists, printed in place of its
+ * id: no stored row, so `drive unshare` cannot take it.
+ */
+function derivedFrom(g: FolderGrant): string {
+  const inProjectFolder = g.path === PROJECT_FOLDER_DIR || g.path.startsWith(`${PROJECT_FOLDER_DIR}/`);
+  return inProjectFolder ? 'follows the repository' : 'given by Kortix';
 }
 
 /** The word `drive access` prints for a grant's principal on a config path. */

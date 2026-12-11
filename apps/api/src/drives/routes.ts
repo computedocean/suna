@@ -202,7 +202,13 @@ const DriveSchema = z
 
 const FolderGrantSchema = z
   .object({
-    grantId: z.string(),
+    /**
+     * The stored grant, for `DELETE …/access/{grantId}`. `null`: Kortix derives
+     * the grant on each request and stores no row, so it cannot be unshared:
+     * the caller's level on `/Project` (it follows repository access), on a
+     * Space's folder, a Bot's folder or an agent's own folder.
+     */
+    grantId: z.string().nullable(),
     path: z.string(),
     /** Granted on a folder above this one. */
     inherited: z.boolean(),
@@ -1822,6 +1828,7 @@ drivesApp.openapi(
     summary: 'Who has access to a folder',
     description:
       'The grants on the folder and the ones it inherits from folders above it. ' +
+      'A grant Kortix derives on each request has `grantId: null`: no stored row, so `DELETE` cannot remove it. It is the caller\'s own level on `/Project` (it follows repository access), on a Space\'s folder, a Bot\'s folder or an agent\'s own folder. ' +
       '`grantable` is false for the project folder (`/Project`) and every path in it while Kortix made it or `config_volume` is on, unless `path_access` is on. ' +
       'With `path_access` on, a path of the config tree (`/Agents`, `/Skills`, `/Config` and below) lists its config grants, and `generalAccess` names the role rule: ' +
       'who holds `action` has `level`; everyone else with project access (a plain member) has `others`: `read` in `/Agents`, `none` in `/Skills` and `/Config`. ' +
@@ -1856,7 +1863,8 @@ drivesApp.openapi(
       access,
       grantable,
       grants: covering.map((g) => ({
-        grantId: g.grantId!,
+        // A grant Kortix derives per request (`/Project`, a Space, a Bot, an agent's own folder) has no row.
+        grantId: g.grantId ?? null,
         path: g.path,
         inherited: g.path !== path,
         system: g.source === 'system',

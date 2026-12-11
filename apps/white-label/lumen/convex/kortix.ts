@@ -76,7 +76,9 @@ async function bootstrap(known: { projectId?: string; accountId?: string; driveI
     // session. In a project of many firms nothing may reach every session.
     const company = await withRetry(() => getFolderAccess(driveId, "/Company")).catch(() => null);
     for (const g of company?.grants ?? []) {
-      if (g.principalType === "project" && !g.inherited) await withRetry(() => unshareFolder(driveId, g.grantId));
+      // A grant Kortix derives has no id (grantId null) and is never a project grant: nothing to remove.
+      const grantId = g.grantId;
+      if (g.principalType === "project" && !g.inherited && grantId) await withRetry(() => unshareFolder(driveId, grantId));
     }
     for (const p of [LUMEN_ROOT, KIT_ROOT, FIRMS_ROOT, WALLED_ROOT]) await ensureFolder(driveId, p);
     await withRetry(() =>

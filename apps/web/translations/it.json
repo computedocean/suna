@@ -23882,6 +23882,13 @@
     "shared": "Accesso aggiornato",
     "shareFailed": "Impossibile modificare l’accesso",
     "inheritedFrom": "Da {path}",
+    "followsRepository": "Segue l’accesso al repository",
+    "givenByKortix": "Concesso da Kortix",
+    "projectFolderNotGrantable": "Questa cartella segue l’accesso al repository: chi può leggere il repository del workspace la apre, e chi può fare push la modifica. Non si può condividere qui.",
+    "audienceRepositoryDescription": "Chi può leggere il repository la apre. Nessun agente la riceve finché non ne aggiungi uno.",
+    "resultRepository": "Chi può leggere il repository del workspace può aprire questa cartella.",
+    "audienceDerivedDescription": "Kortix decide chi la apre. Nessun agente la riceve finché non ne aggiungi uno.",
+    "resultDerived": "Kortix decide chi può aprire questa cartella.",
     "ownFolder": "La sua cartella",
     "level": {
       "read": "Può vedere",

@@ -23882,6 +23882,13 @@
     "shared": "アクセス権を更新しました",
     "shareFailed": "アクセス権を変更できませんでした",
     "inheritedFrom": "{path} から",
+    "followsRepository": "リポジトリのアクセス権に従います",
+    "givenByKortix": "Kortix が付与",
+    "projectFolderNotGrantable": "このフォルダーはリポジトリのアクセス権に従います。ワークスペースのリポジトリを読める人が開け、プッシュできる人が編集できます。ここでは共有できません。",
+    "audienceRepositoryDescription": "リポジトリを読める人が開けます。エージェントを追加するまで、どのエージェントも受け取りません。",
+    "resultRepository": "ワークスペースのリポジトリを読める人がこのフォルダーを開けます。",
+    "audienceDerivedDescription": "誰が開けるかは Kortix が決めます。エージェントを追加するまで、どのエージェントも受け取りません。",
+    "resultDerived": "このフォルダーを開ける人は Kortix が決めます。",
     "ownFolder": "本人のフォルダー",
     "level": {
       "read": "閲覧可",

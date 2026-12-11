@@ -8594,6 +8594,13 @@ const catalog = {
     "shared": "Access updated",
     "shareFailed": "Couldn't change access",
     "inheritedFrom": "From {path}",
+    "followsRepository": "Follows repository access",
+    "givenByKortix": "Given by Kortix",
+    "projectFolderNotGrantable": "This folder follows repository access: whoever may read the workspace's repository opens it, and whoever may push to it edits it. It can't be shared here.",
+    "audienceRepositoryDescription": "Whoever may read the repository opens it. No agent gets it until you add one.",
+    "resultRepository": "Whoever may read the workspace's repository can open this folder.",
+    "audienceDerivedDescription": "Kortix decides who opens it. No agent gets it until you add one.",
+    "resultDerived": "Kortix decides who can open this folder.",
     "ownFolder": "Their own folder",
     "level": {
       "read": "Can view",

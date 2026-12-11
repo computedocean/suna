@@ -23882,6 +23882,13 @@
     "shared": "Zugriff aktualisiert",
     "shareFailed": "Zugriff konnte nicht geändert werden",
     "inheritedFrom": "Von {path}",
+    "followsRepository": "Folgt dem Repository-Zugriff",
+    "givenByKortix": "Von Kortix vergeben",
+    "projectFolderNotGrantable": "Dieser Ordner folgt dem Repository-Zugriff: Wer das Repository des Workspace lesen darf, öffnet ihn, und wer darauf pushen darf, bearbeitet ihn. Er kann hier nicht geteilt werden.",
+    "audienceRepositoryDescription": "Wer das Repository lesen darf, öffnet ihn. Kein Agent erhält ihn, bis du einen hinzufügst.",
+    "resultRepository": "Wer das Repository des Workspace lesen darf, kann diesen Ordner öffnen.",
+    "audienceDerivedDescription": "Kortix entscheidet, wer ihn öffnet. Kein Agent erhält ihn, bis du einen hinzufügst.",
+    "resultDerived": "Kortix entscheidet, wer diesen Ordner öffnen kann.",
     "ownFolder": "Eigener Ordner",
     "level": {
       "read": "Kann ansehen",

@@ -89,6 +89,19 @@ function startApi() {
         if (path === SKILL && pathAccess) {
           return Response.json({ path, access: 'write', grantable: false, grants: [], generalAccess: { action: 'project.skill.write', level: 'write', others: 'none' } });
         }
+        // The caller's own level Kortix derives on each request (`grantId: null`): /Project follows repository access, a Bot's folder its use.
+        if (path === '/Project' || path === '/Project/docs' || path === '/Bots/b1') {
+          const derived = { grantId: null, path: path === '/Bots/b1' ? path : '/Project', system: true, principalType: 'user', principalId: USER_ID, label: EMAIL, level: 'read' };
+          return Response.json({
+            path,
+            access: 'read',
+            grantable: false,
+            grants: [
+              { ...derived, inherited: derived.path !== path },
+              { grantId: 'grant-p', path: derived.path, inherited: derived.path !== path, system: false, principalType: 'agent', principalId: 'sa-1', label: 'scout', level: 'write' },
+            ],
+          });
+        }
         return Response.json({
           path,
           access: 'manage',
@@ -258,6 +271,25 @@ describe('kortix drive access', () => {
       `  agent   ${'scout'.padEnd(32)} read    grant-a (from /Agents)`,
       '',
     ]);
+  });
+
+  test('a grant Kortix derives (grantId null) prints why in place of an id: /Project follows the repository, any other is given by Kortix; never "undefined" or "null"', async () => {
+    const project = await runCli(['drive', 'access', '/Project']);
+    expect(project.code).toBe(0);
+    expect(project.stdout.split('\n').map((line) => line.trimEnd())).toEqual([
+      '  /Project · your access: read',
+      `  ${EMAIL.padEnd(32)} read    follows the repository`,
+      `  ${'scout'.padEnd(32)} write   grant-p`,
+      '',
+    ]);
+    const below = await runCli(['drive', 'access', '/Project/docs']);
+    expect(below.stdout.split('\n').map((line) => line.trimEnd())).toContain(`  ${EMAIL.padEnd(32)} read    follows the repository (from /Project)`);
+    const bot = await runCli(['drive', 'access', '/Bots/b1']);
+    expect(bot.stdout.split('\n').map((line) => line.trimEnd())).toContain(`  ${EMAIL.padEnd(32)} read    given by Kortix`);
+    for (const run of [project, below, bot]) expect(run.stdout).not.toMatch(/undefined|null/);
+    // --json passes the API's answer through: the derived grant keeps grantId null.
+    const json = await runCli(['drive', 'access', '/Project', '--json']);
+    expect((JSON.parse(json.stdout) as { grants: Array<{ grantId: string | null }> }).grants.map((g) => g.grantId)).toEqual([null, 'grant-p']);
   });
 
   test("a config path a plain member may not open (others: 'none', /Skills and /Config): general access says nobody else opens it, never that everyone reads it", async () => {

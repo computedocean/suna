@@ -495,7 +495,7 @@ function PlaceTitle({ icon: Glyph, title, meta }: { icon: DriveGlyph; title: str
   );
 }
 
-/** A folder's name and who can open it: Everyone, Admins only, how many people, or its owner. */
+/** A folder's name and who can open it: Everyone, Admins only, how many people, its owner, or what Kortix derives it from (/Project: repository access). */
 function FolderTitle({ drive, path, label, isDrive }: { drive: Drive; path: string; label: string; isDrive: boolean }) {
   const t = useTranslations('drives');
   const access = useFolderAccess(drive.driveId, path);
@@ -520,6 +520,8 @@ function FolderTitle({ drive, path, label, isDrive }: { drive: Drive; path: stri
       {t('folderInfo.audienceOwnerAndAdmins')}
     </>
   );
+  // Nothing shared, and a grant Kortix derives covers it: /Project follows repository access, never "Admins only".
+  else if (audience?.mode === 'derived') meta = t(audience.derivedReason === 'repository' ? 'followsRepository' : 'givenByKortix');
   else if (audience?.mode === 'restricted') meta = (
     <>
       <LockSimpleIcon className="size-3" />

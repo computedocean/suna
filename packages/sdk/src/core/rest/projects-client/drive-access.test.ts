@@ -21,6 +21,7 @@ import {
   type DriveAccessRefusal,
   type FolderAccessView,
   type FolderGeneralAccess,
+  type FolderGrant,
 } from './drives';
 import { CONFIG_HOLD_REASON_CODES, type ConfigChangeHeld, type ConfigHoldReasonCode } from './config-versions';
 
@@ -94,6 +95,27 @@ test('general access says what everyone else gets: none in /Skills and /Config f
   expect(view.generalAccess?.others).toBe('none');
   const others: FolderGeneralAccess['others'][] = ['read', 'none'];
   expect(others).toContain(view.generalAccess!.others);
+});
+
+test('a grant Kortix derives (the caller’s /Project level, which follows repository access) has grantId null: only a grant with an id is unshared', async () => {
+  respond(200, {
+    path: '/Project',
+    access: 'read',
+    grantable: false,
+    grants: [
+      { grantId: null, path: '/Project', inherited: false, system: true, principalType: 'user', principalId: PERSON, label: 'ana@example.test', level: 'read' },
+      { grantId: 'g-stored', path: '/Project', inherited: false, system: false, principalType: 'agent', principalId: 'sa-1', label: 'helper', level: 'write' },
+    ],
+  });
+  const view = await getFolderAccess(D, '/Project');
+  const ids: Array<FolderGrant['grantId']> = view.grants.map((g) => g.grantId);
+  expect(ids).toEqual([null, 'g-stored']);
+  // @ts-expect-error a grant may have no id: check it before passing it to `unshareFolder`.
+  const unchecked: string = view.grants[0]!.grantId;
+  expect(unchecked).toBeNull();
+  respond(204, null);
+  for (const g of view.grants) if (g.grantId !== null) await unshareFolder(D, g.grantId);
+  expect(calls.filter((c) => c.method === 'DELETE').map((c) => c.url)).toEqual([`http://test.local/drives/${D}/access/g-stored`]);
 });
 
 test('a config path is shared with a person, a team or an agent: the body names the principal as the API takes it', async () => {

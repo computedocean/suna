@@ -23882,6 +23882,13 @@
     "shared": "访问权限已更新",
     "shareFailed": "无法更改访问权限",
     "inheritedFrom": "来自 {path}",
+    "followsRepository": "跟随仓库访问权限",
+    "givenByKortix": "由 Kortix 授予",
+    "projectFolderNotGrantable": "此文件夹跟随仓库访问权限：可以读取工作区仓库的人可以打开它，可以推送到仓库的人可以编辑它。无法在此共享。",
+    "audienceRepositoryDescription": "可以读取仓库的人可以打开它。在你添加智能体之前，没有智能体会获得它。",
+    "resultRepository": "可以读取工作区仓库的人可以打开此文件夹。",
+    "audienceDerivedDescription": "由 Kortix 决定谁可以打开它。在你添加智能体之前，没有智能体会获得它。",
+    "resultDerived": "由 Kortix 决定谁可以打开此文件夹。",
     "ownFolder": "其个人文件夹",
     "level": {
       "read": "可查看",

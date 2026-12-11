@@ -31,7 +31,11 @@
  * - with `path_access` on (Drive-style Access Plan A2.7), every grant counts:
  *   a write grant on a folder in `/Project` mounts it read-write and its
  *   Files write lands, while `/Project` itself keeps the level Kortix
- *   computes from repository access.
+ *   computes from repository access;
+ * - the share list names a stored grant by its id, and the grant Kortix
+ *   derives from repository access with `grantId: null` (no stored row, so
+ *   nothing to unshare), with `path_access` off and on; the OpenAPI
+ *   document says `grantId` is a string or null.
  */
 import { afterEach, beforeAll, describe, expect, test } from 'bun:test';
 import {
@@ -58,6 +62,7 @@ const { getDrive, removeFolderGrant, setFolderGrant } = await import('../drives/
 const { moveFolderGrants } = await import('../drives/queries');
 const { pathWithinFolder } = await import('../drives/folders');
 const { headOf, platinum } = await import('./helpers/config-import');
+const { app } = await import('../index');
 
 installProjectFolderAccessSuite('project-folder-stored-grants');
 
@@ -194,5 +199,44 @@ describe('with path_access on, a grant in /Project counts (A2.7)', () => {
     expect(await sessionWrites('/Project/other.md')).toEqual({ status: 403, written: false });
     expect((await listing('/Project')).entries.find((e) => e.path === '/Project/docs')).toMatchObject({ access: 'write' });
     expect(inProject(await agentMountPaths())).toContain('/Project/docs');
+  });
+});
+
+describe('the share list names each stored grant by its id; the grant Kortix derives from repository access has none', () => {
+  for (const pathAccess of [false, true]) {
+    test(`path_access ${pathAccess ? 'on' : 'off'}: READER's /Project grant has grantId null, the stored grant of helper its id, on /Project and below`, async () => {
+      await setProject({ configVolume: true, made: true, pathAccess });
+      await storeGrant('/Project');
+      const storedId = stored.at(-1)!;
+      for (const path of ['/Project', '/Project/docs']) {
+        const res = await accessOf(READER, path);
+        expect(res.status).toBe(200);
+        const { grants } = (await res.json()) as { grants: Array<Record<string, unknown>> };
+        // Every grant carries the key: a string for a stored row, null for one Kortix derives.
+        expect(grants.every((g) => 'grantId' in g && (g.grantId === null || typeof g.grantId === 'string'))).toBe(true);
+        expect(grants).toContainEqual({
+          grantId: null,
+          path: '/Project',
+          inherited: path !== '/Project',
+          system: true,
+          principalType: 'user',
+          principalId: READER,
+          label: expect.stringContaining('@example.test'),
+          level: 'read',
+        });
+        expect(grants).toContainEqual(expect.objectContaining({ grantId: storedId, path: '/Project', principalType: 'agent', principalId: HELPER }));
+      }
+      // No id, nothing to remove: what `kortix drive access` printed before (`undefined`) and `null` answer 404.
+      for (const id of ['undefined', 'null']) expect((await as(OWNER, `/v1/drives/${driveId}/access/${id}`, { method: 'DELETE' })).status).toBe(404);
+    });
+  }
+
+  test('the OpenAPI document says so: FolderGrant.grantId is required, a string or null', async () => {
+    const spec = (await (await app.request('http://localhost/v1/openapi.json')).json()) as {
+      components: { schemas: Record<string, { required?: string[]; properties?: Record<string, { type?: string | string[] }> }> };
+    };
+    const schema = spec.components.schemas.FolderGrant!;
+    expect(schema.required).toContain('grantId');
+    expect(schema.properties?.grantId?.type).toEqual(['string', 'null']);
   });
 });
