@@ -11009,8 +11009,8 @@ export const artifacts = kortixSchema.table('artifacts', {
   index('idx_artifacts_gallery_folder').on(table.galleryFolderId).where(sql`${table.galleryFolderId} is not null`),
   index('idx_artifacts_project_updated').on(table.projectId, table.updatedAt),
   uniqueIndex('idx_artifacts_drive_path').on(table.driveId, table.root, table.entry),
-  check('artifacts_type_check', sql`${table.type} in ('doc', 'html', 'file')`),
-  check('artifacts_kind_check', sql`${table.kind} is null or ${table.kind} in ('slides', 'sheet', 'doc', 'pdf', 'page')`),
+  check('artifacts_type_check', sql`${table.type} in ('doc', 'html', 'file', 'canvas')`),
+  check('artifacts_kind_check', sql`${table.kind} is null or ${table.kind} in ('slides', 'sheet', 'doc', 'pdf', 'page', 'canvas')`),
   check('artifacts_visibility_check', sql`${table.visibility} in ('private', 'project', 'public')`),
 ]);
 

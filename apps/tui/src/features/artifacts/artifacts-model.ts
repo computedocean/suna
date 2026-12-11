@@ -9,7 +9,7 @@ export interface ArtifactLike {
   artifact_id: string;
   title: string;
   description: string | null;
-  type: 'doc' | 'html' | 'file';
+  type: 'doc' | 'html' | 'file' | 'canvas';
   path: string;
   entry: string;
   visibility: 'private' | 'project' | 'public';

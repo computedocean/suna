@@ -26211,6 +26211,8 @@
     "newDoc": "New doc",
     "untitledDoc": "Untitled doc",
     "untitledSheet": "Untitled sheet",
+    "untitledCanvas": "Untitled canvas",
+    "canvasCreateFailed": "Could not create the canvas.",
     "history": "History",
     "historyEmpty": "No saves in the recent history of Files.",
     "saves": "{count} saves",
@@ -26325,6 +26327,126 @@
       "undo": "Undo",
       "editTitle": "Edit title",
       "chat": "Chat"
+    },
+    "canvas": {
+      "editDesign": "Edit design",
+      "design": {
+        "frameTitle": "Editing {file}",
+        "editing": "Editing {name}",
+        "hint": "Click anything to change it. Double-click words to retype. Drag to move.",
+        "toolbar": "Selection",
+        "status": {
+          "saved": "Saved",
+          "saving": "Saving…",
+          "unsaved": "Unsaved",
+          "error": "Not saved"
+        },
+        "done": "Done",
+        "loadFailed": "Could not open this board",
+        "textStyle": "Text style",
+        "styles": {
+          "title": "Title",
+          "heading": "Heading",
+          "subheading": "Subheading",
+          "body": "Body",
+          "small": "Small"
+        },
+        "bold": "Bold",
+        "italic": "Italic",
+        "textColor": "Text color",
+        "fill": "Fill",
+        "noFill": "No fill",
+        "align": "Align",
+        "alignLeft": "Left",
+        "alignCenter": "Center",
+        "alignRight": "Right",
+        "more": "More",
+        "duplicate": "Duplicate",
+        "moveUp": "Move up",
+        "moveDown": "Move down",
+        "editHtml": "Edit HTML",
+        "htmlTitle": "HTML of {name}",
+        "apply": "Apply",
+        "delete": "Delete"
+      },
+      "loadFailed": "This canvas could not be opened.",
+      "retry": "Try again",
+      "empty": "Pick a tool below, or ask Kortix to lay out the canvas.",
+      "emptyReadOnly": "This canvas is empty.",
+      "newBoard": "Board {n}",
+      "newSection": "Section",
+      "pageN": "Page {n}",
+      "addPage": "Add page",
+      "renamePage": "Rename page",
+      "deletePage": "Delete page",
+      "ask": "Ask Kortix",
+      "send": "Send",
+      "askPlaceholder": "Ask Kortix about this canvas…",
+      "askPlaceholderSelection": "Ask Kortix about the {n} selected…",
+      "askCanvas": "{text}\n\n(On the canvas \"{title}\".)",
+      "askSelection": "{text}\n\n(On the canvas \"{title}\", about: {items}.)",
+      "zoomIn": "Zoom in",
+      "zoomOut": "Zoom out",
+      "zoomFit": "Zoom to fit",
+      "zoomSelection": "Zoom to selection",
+      "zoom100": "Zoom to 100%",
+      "fill": "Fill",
+      "size": "Size",
+      "interact": "Interact",
+      "openBoard": "Open in a new tab",
+      "duplicate": "Duplicate",
+      "more": "Arrange",
+      "front": "Bring to front",
+      "back": "Send to back",
+      "arrangeRow": "Arrange in a row",
+      "arrangeColumn": "Arrange in a column",
+      "arrangeGrid": "Arrange in a grid",
+      "alignLeft": "Align left edges",
+      "alignTop": "Align top edges",
+      "lock": "Lock",
+      "unlock": "Unlock",
+      "delete": "Delete",
+      "release": "Release from {owner}",
+      "tools": {
+        "select": "Select",
+        "hand": "Hand",
+        "text": "Text",
+        "board": "Artboard",
+        "sticky": "Sticky note",
+        "pen": "Pen",
+        "shapes": "Shapes",
+        "rect": "Rectangle",
+        "oval": "Ellipse",
+        "diamond": "Diamond",
+        "arrow": "Arrow",
+        "line": "Line",
+        "section": "Section",
+        "task": "Task"
+      },
+      "fills": {
+        "yellow": "Yellow",
+        "orange": "Orange",
+        "red": "Red",
+        "pink": "Pink",
+        "purple": "Purple",
+        "blue": "Blue",
+        "teal": "Teal",
+        "green": "Green",
+        "gray": "Gray"
+      },
+      "sizes": {
+        "s": "Small",
+        "m": "Medium",
+        "l": "Large",
+        "xl": "Extra large",
+        "xxl": "Huge"
+      },
+      "status": {
+        "todo": "To do",
+        "doing": "In progress",
+        "blocked": "Blocked",
+        "done": "Done"
+      }
     },
     "sheet": {
       "loadError": "This sheet could not be opened.",
@@ -28552,6 +28674,7 @@
     "artifactSheet": "Sheet",
     "artifactSlides": "Slides",
     "artifactPdf": "PDF",
+    "artifactCanvas": "Canvas",
     "artifactUpdated": "Updated {date}"
   },
   "subscriptionUsage": {
@@ -29515,7 +29638,8 @@
       "sheet": "Sheets",
       "doc": "Docs",
       "pdf": "PDFs",
-      "page": "Pages"
+      "page": "Pages",
+      "canvas": "Canvases"
     },
     "kind": {
       "app": "App",
@@ -29524,6 +29648,7 @@
       "doc": "Doc",
       "pdf": "PDF",
       "page": "Page",
+      "canvas": "Canvas",
       "folder": "Folder"
     },
     "empty": {
@@ -29542,6 +29667,10 @@
       "page": {
         "title": "No pages yet",
         "description": "Web pages agents publish show up here."
+      },
+      "canvas": {
+        "title": "No canvases yet",
+        "description": "Canvases you and your agents make show up here."
       },
       "app": {
         "title": "No Apps yet",

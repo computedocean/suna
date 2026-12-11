@@ -182,6 +182,8 @@ export type FeatureFlagKey =
   | 'untrusted_sessions'
   /** Artifact editors: docs, sheets and slides open as editors in the app, and Create makes them. Off, they open read-only. Client-only, off by default. */
   | 'artifact_feature_flag'
+  /** Canvas: the canvas artifact type (canvas.json with HTML artboards), its editor, its ops API (`getCanvas`, `applyCanvasOps`), `kortix canvas` and the kortix-canvas skill. Off by default. */
+  | 'canvas'
   /** @deprecated Withdrawn — agents messaging people left the product. The API no longer lists, resolves, or accepts it. Removed in the next major. */
   | 'human_messaging';
 
@@ -264,6 +266,7 @@ export const FEATURE_FLAG_KEYS: readonly FeatureFlagKey[] = [
   'library',
   'untrusted_sessions',
   'artifact_feature_flag',
+  'canvas',
 ] as const;
 
 /**

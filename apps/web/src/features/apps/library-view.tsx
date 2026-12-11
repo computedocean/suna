@@ -189,6 +189,8 @@ export function LibraryView({
   const libraryFlag = useFeatureFlag(projectId, 'library');
   const editorsFlag = useFeatureFlag(projectId, 'artifact_feature_flag');
   const editorsOn = editorsFlag.enabled === true;
+  // Canvases exist only where the `canvas` flag is on: no tab, no Create entry otherwise.
+  const canvasOn = useFeatureFlag(projectId, 'canvas').enabled === true;
   const mode: LibrarySection = libraryFlag.enabled === true ? 'library' : section;
   const showsApps = mode !== 'artifacts';
   const showsArtifacts = mode !== 'apps';
@@ -231,8 +233,9 @@ export function LibraryView({
     name: tSort('name'),
     created: tSort('created'),
   };
-  const tabs =
-    mode === 'artifacts' ? ARTIFACT_TABS : mode === 'apps' ? APP_TABS : artifactsOn || flag.isLoading ? LIBRARY_TABS : APP_TABS;
+  const tabs = (
+    mode === 'artifacts' ? ARTIFACT_TABS : mode === 'apps' ? APP_TABS : artifactsOn || flag.isLoading ? LIBRARY_TABS : APP_TABS
+  ).filter((t) => t !== 'canvas' || canvasOn);
   // A project without artifacts has no kind tab to stay on.
   const tab: LibraryTab = tabs.includes(pickedTab) ? pickedTab : 'all';
   // Nor a scope: the scope menu is gone, so a scope picked earlier must not hide every App.
@@ -326,6 +329,21 @@ export function LibraryView({
       errorToast(t('sheetCreateFailed'));
     }
   };
+  const newCanvas = async () => {
+    if (tab !== 'all' && tab !== 'canvas') setTab('all');
+    try {
+      // An empty canvas, opened at once: its tools and Ask Kortix lay it out.
+      const title = t('untitledCanvas');
+      const a = await create.mutateAsync({
+        folder_id: folderId,
+        title,
+        files: { 'canvas.json': { content: `${JSON.stringify({ v: 1, title, launch: { view: 'canvas' }, pages: [], boards: {}, order: [], notes: {} }, null, 2)}\n` } },
+      });
+      router.push(artifactHref(projectId, a.artifact_id));
+    } catch {
+      errorToast(t('canvasCreateFailed'));
+    }
+  };
   /** A blank deck, opened at once in the deck editor. `replace`: the sidebar's `?create=deck` asked. */
   const newDeck = async (replace = false) => {
     if (tab !== 'all' && tab !== 'slides') setTab('all');
@@ -405,6 +423,7 @@ export function LibraryView({
   // A blank doc or sheet opens in its editor: Create makes them only while the editors are on.
   const onDoc = canFile && editorsOn ? newDoc : undefined;
   const onSheet = canFile && editorsOn ? newSheet : undefined;
+  const onCanvas = canFile && canvasOn ? newCanvas : undefined;
   const onDeck = canFile && editorsOn ? () => void newDeck() : undefined;
   // The sidebar's Create → Slides lands here as `?create=deck`: make the deck once, in its place.
   // Where it cannot run (no write, no artifacts, the editors off), the parameter just goes away.
@@ -434,6 +453,7 @@ export function LibraryView({
     pending: create.isPending,
     onDoc,
     onSheet,
+    onCanvas,
     onDeck,
     onFolder: canFile ? () => setCreatingFolder(true) : undefined,
     sessionHref,
@@ -749,8 +769,8 @@ export function LibraryView({
                       onOpen={() => setFolderId(folder.folder_id)}
                     />
                   ))}
-                  {/* The new doc while the server writes it: the click shows at once. */}
-                  {create.isPending ? <CreatingCard /> : null}
+                  {/* The new artifact while the server writes it: the click shows at once. */}
+                  {create.isPending ? <CreatingCard title={create.variables?.title} /> : null}
                   {items.map((item) =>
                     item.type === 'app' ? (
                       <AppArtifactCard
@@ -814,6 +834,7 @@ function CreateMenu({
   pending,
   onDoc,
   onSheet,
+  onCanvas,
   onDeck,
   onFolder,
   sessionHref,
@@ -822,6 +843,7 @@ function CreateMenu({
   pending: boolean;
   onDoc?: () => void;
   onSheet?: () => void;
+  onCanvas?: () => void;
   onDeck?: () => void;
   onFolder?: () => void;
   sessionHref?: string;
@@ -833,6 +855,7 @@ function CreateMenu({
   if (!onDoc && !onFolder && !sessionHref) return null;
   const DocGlyph = KIND_GLYPH.doc;
   const SheetGlyph = KIND_GLYPH.sheet;
+  const CanvasGlyph = KIND_GLYPH.canvas;
   const DeckGlyph = KIND_GLYPH.slides;
   return (
     <DropdownMenu>
@@ -851,6 +874,11 @@ function CreateMenu({
         {onSheet ? (
           <DropdownMenuItem onSelect={onSheet} disabled={pending}>
             <SheetGlyph /> {tApps('kind.sheet')}
+          </DropdownMenuItem>
+        ) : null}
+        {onCanvas ? (
+          <DropdownMenuItem onSelect={onCanvas} disabled={pending}>
+            <CanvasGlyph /> {tApps('kind.canvas')}
           </DropdownMenuItem>
         ) : null}
         {onDeck ? (

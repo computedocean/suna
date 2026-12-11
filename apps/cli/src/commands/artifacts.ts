@@ -283,7 +283,7 @@ export async function runArtifacts(argv: string[]): Promise<number> {
   const unknown = rest.find((arg) => arg.startsWith('-') && arg !== '-');
   if (unknown) return fail(`unknown option "${unknown}". Run \`kortix artifacts --help\`.`);
   if (!KNOWN.includes(sub)) return fail(`unknown subcommand "${sub}". Run \`kortix artifacts --help\`.`);
-  if (f.type && !TYPES.includes(f.type)) return fail(`--type must be doc, html or file.`);
+  if (f.type && !TYPES.includes(f.type)) return fail(`--type must be doc, html, file or canvas.`);
   if (f.kind !== undefined && !(KINDS as readonly string[]).includes(f.kind)) return fail(`--kind must be slides, sheet, doc, pdf or page.`);
   if (f.visibility && !VISIBILITIES.includes(f.visibility)) return fail(`--visibility must be private, workspace or public.`);
   if (f.space !== undefined && !/^[a-z0-9][a-z0-9_-]{0,62}$/.test(f.space)) return fail(`--space "${f.space}" is not a space slug (lowercase letters, digits, "-" or "_", at most 63 characters).`);

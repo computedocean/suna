@@ -26207,6 +26207,8 @@
     "newDoc": "Nuovo documento",
     "untitledDoc": "Documento senza titolo",
     "untitledSheet": "Foglio senza titolo",
+    "untitledCanvas": "Tela senza titolo",
+    "canvasCreateFailed": "Impossibile creare la tela.",
     "history": "Cronologia",
     "historyEmpty": "Nessun salvataggio nella cronologia recente di File.",
     "saves": "{count} salvataggi",
@@ -26325,6 +26327,126 @@
       "undo": "Annulla",
       "editTitle": "Modifica titolo",
       "chat": "Chat"
+    },
+    "canvas": {
+      "editDesign": "Modifica design",
+      "design": {
+        "frameTitle": "Modifica di {file}",
+        "editing": "Modifica di {name}",
+        "hint": "Fai clic su qualcosa per cambiarlo. Doppio clic sul testo per riscriverlo. Trascina per spostare.",
+        "toolbar": "Selezione",
+        "status": {
+          "saved": "Salvato",
+          "saving": "Salvataggio…",
+          "unsaved": "Non salvato",
+          "error": "Non salvato"
+        },
+        "done": "Fine",
+        "loadFailed": "Impossibile aprire questa tavola",
+        "textStyle": "Stile del testo",
+        "styles": {
+          "title": "Titolo",
+          "heading": "Intestazione",
+          "subheading": "Sottotitolo",
+          "body": "Corpo",
+          "small": "Piccolo"
+        },
+        "bold": "Grassetto",
+        "italic": "Corsivo",
+        "textColor": "Colore del testo",
+        "fill": "Riempimento",
+        "noFill": "Nessun riempimento",
+        "align": "Allinea",
+        "alignLeft": "Sinistra",
+        "alignCenter": "Centro",
+        "alignRight": "Destra",
+        "more": "Altro",
+        "duplicate": "Duplica",
+        "moveUp": "Sposta su",
+        "moveDown": "Sposta giù",
+        "editHtml": "Modifica HTML",
+        "htmlTitle": "HTML di {name}",
+        "apply": "Applica",
+        "delete": "Elimina"
+      },
+      "loadFailed": "Impossibile aprire questa tela.",
+      "retry": "Riprova",
+      "empty": "Scegli uno strumento qui sotto o chiedi a Kortix di organizzare la tela.",
+      "emptyReadOnly": "Questa tela è vuota.",
+      "newBoard": "Tavola {n}",
+      "newSection": "Sezione",
+      "pageN": "Pagina {n}",
+      "addPage": "Aggiungi pagina",
+      "renamePage": "Rinomina pagina",
+      "deletePage": "Elimina pagina",
+      "ask": "Chiedi a Kortix",
+      "send": "Invia",
+      "askPlaceholder": "Chiedi a Kortix di questa tela…",
+      "askPlaceholderSelection": "Chiedi a Kortix dei {n} elementi selezionati…",
+      "askCanvas": "{text}\n\n(Sulla tela «{title}».)",
+      "askSelection": "{text}\n\n(Sulla tela «{title}», riguardo a: {items}.)",
+      "zoomIn": "Ingrandisci",
+      "zoomOut": "Riduci",
+      "zoomFit": "Adatta alla vista",
+      "zoomSelection": "Adatta alla selezione",
+      "zoom100": "Zoom al 100%",
+      "fill": "Riempimento",
+      "size": "Dimensione",
+      "interact": "Interagisci",
+      "openBoard": "Apri in una nuova scheda",
+      "duplicate": "Duplica",
+      "more": "Disponi",
+      "front": "Porta in primo piano",
+      "back": "Porta in fondo",
+      "arrangeRow": "Disponi in riga",
+      "arrangeColumn": "Disponi in colonna",
+      "arrangeGrid": "Disponi a griglia",
+      "alignLeft": "Allinea a sinistra",
+      "alignTop": "Allinea in alto",
+      "lock": "Blocca",
+      "unlock": "Sblocca",
+      "delete": "Elimina",
+      "release": "Libera da {owner}",
+      "tools": {
+        "select": "Seleziona",
+        "hand": "Mano",
+        "text": "Testo",
+        "board": "Tavola",
+        "sticky": "Nota adesiva",
+        "pen": "Penna",
+        "shapes": "Forme",
+        "rect": "Rettangolo",
+        "oval": "Ellisse",
+        "diamond": "Rombo",
+        "arrow": "Freccia",
+        "line": "Linea",
+        "section": "Sezione",
+        "task": "Attività"
+      },
+      "fills": {
+        "yellow": "Giallo",
+        "orange": "Arancione",
+        "red": "Rosso",
+        "pink": "Rosa",
+        "purple": "Viola",
+        "blue": "Blu",
+        "teal": "Verde acqua",
+        "green": "Verde",
+        "gray": "Grigio"
+      },
+      "sizes": {
+        "s": "Piccolo",
+        "m": "Medio",
+        "l": "Grande",
+        "xl": "Molto grande",
+        "xxl": "Enorme"
+      },
+      "status": {
+        "todo": "Da fare",
+        "doing": "In corso",
+        "blocked": "Bloccata",
+        "done": "Fatta"
+      }
     },
     "sheet": {
       "loadError": "Impossibile aprire questo foglio.",
@@ -28552,6 +28674,7 @@
     "artifactSheet": "Foglio di calcolo",
     "artifactSlides": "Diapositive",
     "artifactPdf": "PDF",
+    "artifactCanvas": "Tela",
     "artifactUpdated": "Aggiornato il {date}"
   },
   "subscriptionUsage": {
@@ -29515,7 +29638,8 @@
       "sheet": "Fogli",
       "doc": "Documenti",
       "pdf": "PDF",
-      "page": "Pagine"
+      "page": "Pagine",
+      "canvas": "Tele"
     },
     "kind": {
       "app": "App",
@@ -29524,6 +29648,7 @@
       "doc": "Documento",
       "pdf": "PDF",
       "page": "Pagina",
+      "canvas": "Tela",
       "folder": "Cartella"
     },
     "empty": {
@@ -29542,6 +29667,10 @@
       "page": {
         "title": "Ancora nessuna pagina",
         "description": "Le pagine web pubblicate dagli agenti appaiono qui."
+      },
+      "canvas": {
+        "title": "Ancora nessuna tela",
+        "description": "Le tele create da te e dai tuoi agenti compaiono qui."
       },
       "app": {
         "title": "Ancora nessuna app",

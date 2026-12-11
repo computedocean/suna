@@ -17,15 +17,16 @@ import { artifactFileUrl, parseArtifactUrl, type Artifact, type ArtifactKind, ty
 export const ARTIFACT_SCOPES: readonly ArtifactListScope[] = ['all', 'mine', 'shared', 'pinned'];
 
 /** The Library's kind filter, web's tabs in the same order. A PDF lists under Docs. */
-export const LIBRARY_KINDS = ['all', 'doc', 'slides', 'sheet', 'page', 'app'] as const;
+export const LIBRARY_KINDS = ['all', 'doc', 'slides', 'sheet', 'page', 'canvas', 'app'] as const;
 export type LibraryKind = (typeof LIBRARY_KINDS)[number];
 
-const ARTIFACT_KINDS: readonly ArtifactKind[] = ['slides', 'sheet', 'doc', 'pdf', 'page'];
+const ARTIFACT_KINDS: readonly ArtifactKind[] = ['slides', 'sheet', 'doc', 'pdf', 'page', 'canvas'];
 
 /** What an artifact is: the kind the server sent, else derived as web derives it. */
 export function artifactKind(artifact: Pick<Artifact, 'kind' | 'type' | 'entry'>): ArtifactKind {
   if (artifact.kind && ARTIFACT_KINDS.includes(artifact.kind)) return artifact.kind;
   if (artifact.type === 'doc') return 'doc';
+  if (artifact.type === 'canvas') return 'canvas';
   return (artifact.entry ?? '').toLowerCase().endsWith('.pdf') ? 'pdf' : 'page';
 }
 

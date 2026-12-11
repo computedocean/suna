@@ -97,6 +97,7 @@ import { VISIBILITY_ICON, libraryHref, relativeTime } from './artifact-meta';
 import { AskAgentSheet, type AskRequest } from './ask-agent-sheet';
 import { DocEditor, type DocSaveStatus } from './doc-editor';
 import { SHEET_ENTRY, SheetEditor, type SheetAskRequest } from './sheet/sheet-editor';
+import { CanvasEditor } from './canvas/canvas-editor';
 import { DeckEditor } from './deck/deck-editor';
 import { DECK_EXPORT_FORMATS, type DeckExportApi, type DeckExportFormat } from './deck/deck-export-formats';
 import { hasActiveContent } from './deck/deck-sanitize';
@@ -336,6 +337,8 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
   // rendered page and a sheet in the Files viewer, both read-only.
   const editorsFlag = useFeatureFlag(projectId, 'artifact_feature_flag');
   const editorsOn = editorsFlag.enabled === true;
+  // A canvas opens in its editor only where the `canvas` flag is on.
+  const canvasFlag = useFeatureFlag(projectId, 'canvas');
   const isDoc = editorsOn && artifact?.type === 'doc';
   // In the session that made it, that session's chat sits beside the panel: a Chat or Ask agent
   // here would open a second chat for the same work. Anywhere else it opens that session (AskAgentSheet).
@@ -380,8 +383,10 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
     editorsOn && artifact?.type === 'html' && (artifact.kind === 'slides' || deckProbe[artifact.artifact_id] === true);
   // The deck editor's header controls render into this slot.
   const [deckSlot, setDeckSlot] = useState<HTMLDivElement | null>(null);
-  /** A doc, a sheet or a deck: its own page, with the title header, Share and the chat beside it. */
-  const isPage = isDoc || isSheet || isDeckEditor;
+  // A canvas opens in the canvas editor; with the `canvas` flag off, as its read-only page (served by the API).
+  const isCanvas = canvasFlag.enabled === true && artifact?.type === 'canvas';
+  /** A doc, a sheet, a deck or a canvas: its own page, with the title header, Share and the chat beside it. */
+  const isPage = isDoc || isSheet || isDeckEditor || isCanvas;
   const fileViewUrl = artifact ? artifact.version.view_url : listed?.view_url;
   // An HTML deck is laid out for 1920 × 1080: it shows scaled to fit, never clipped.
   const isDeck = (artifact ?? preview)?.type === 'html' && (artifact ?? preview)?.kind === 'slides';
@@ -1125,10 +1130,20 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
           ) : null}
           <div className="flex min-h-0 min-w-0 flex-1">
             {/* Until the flag is read, neither the editor nor the read-only view flashes. */}
-            {(!artifact && !preview && !isFile) || editorsFlag.isLoading || probing ? (
+            {(!artifact && !preview && !isFile) || editorsFlag.isLoading || canvasFlag.isLoading || probing ? (
               <div className="grid flex-1 place-items-center">
                 <Loading className="size-4" />
               </div>
+            ) : isCanvas && artifact ? (
+              <CanvasEditor
+                key={docKey}
+                projectId={projectId}
+                artifact={artifact}
+                editable={canEdit}
+                onStatus={setDocStatus}
+                onAsk={askKortix}
+                chatOpen={asking}
+              />
             ) : isDeckEditor && artifact ? (
               <DeckEditor
                 key={docKey}

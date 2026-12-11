@@ -24,7 +24,7 @@ const COPY = {
 /** What a session needs to show an artifact: its title, type and a page to frame (or a file to open). */
 interface ShownArtifact {
   title: string;
-  type: 'doc' | 'html' | 'file';
+  type: 'doc' | 'html' | 'file' | 'canvas';
   /** `slides` lays an HTML deck out at 1920 × 1080. */
   kind?: ArtifactKind;
   /** The file a `file` artifact opens, under `src`. */

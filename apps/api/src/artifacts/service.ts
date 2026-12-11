@@ -90,8 +90,9 @@ import {
 import { volumeSameBytesStore, writeOnBase } from '../drives/same-bytes-write';
 import { rewriteDeckTitle } from './deck-title';
 import { logger } from '../lib/logger';
-import { docTitle, fileTitle, htmlTitle, kindFitsType, pickEntry, resolveArtifactKind, typeOfEntry, type ArtifactKind, type ArtifactType } from './formats';
+import { canvasTitle, docTitle, fileTitle, htmlTitle, kindFitsType, pickEntry, resolveArtifactKind, typeOfEntry, type ArtifactKind, type ArtifactType } from './formats';
 import { entrySaves } from './versions';
+import { CanvasError, parseCanvas } from '@kortix/shared/canvas';
 export const ARTIFACT_VISIBILITIES = ['private', 'project', 'public'] as const;
 export type ArtifactVisibility = (typeof ARTIFACT_VISIBILITIES)[number];
 /** How far each visibility reaches: a higher rank is a wider share. */
@@ -103,13 +104,13 @@ export const MAX_FILE_BYTES = 16 * 1024 * 1024;
 export const MAX_PUBLISH_BYTES = 32 * 1024 * 1024;
 /** How far back the history reads the Files commit log. */
 const HISTORY_COMMITS = 200;
-const ENTRIES = ['index.md', 'index.html'] as const;
+const ENTRIES = ['index.md', 'index.html', 'canvas.json'] as const;
 
 /** What `pickEntry` could not decide, as the publisher reads it. */
 const ENTRY_ERRORS = {
-  missing_entry: 'An artifact needs an index.md (a doc), an index.html (a page) or a document file (.pptx, .xlsx, .csv, .pdf, .docx)',
+  missing_entry: 'An artifact needs an index.md (a doc), an index.html (a page), a canvas.json (a canvas) or a document file (.pptx, .xlsx, .csv, .pdf, .docx)',
   ambiguous_entry: 'The folder holds two documents of one kind: name the one to open with `entry`',
-  not_an_entry: 'The entry must be one of the files: a .md, .html, .pptx, .xlsx, .xls, .csv, .tsv, .pdf or .docx',
+  not_an_entry: 'The entry must be one of the files: a .md, .html, canvas.json, .pptx, .xlsx, .xls, .csv, .tsv, .pdf or .docx',
 } as const;
 
 // Content URLs: served by artifacts/content-routes.ts. A view URL is valid for
@@ -238,6 +239,8 @@ export interface Viewer {
   artifactWrite?: boolean;
   /** `artifact_feature_flag` resolves on: a share to edit (`edit_user_ids`) counts and may be granted. Absent: off. */
   editShares?: boolean;
+  /** The `canvas` flag resolves on: canvas artifacts may be published, shared and saved. Absent: off. */
+  canvas?: boolean;
   /**
    * The private channel folders the caller may see (`privateChannelFoldersFor`,
    * with the caller's session binding): a token reaches only its own thread's channel.
@@ -411,7 +414,9 @@ function refuseKindMismatch(kind: ArtifactKind | undefined | null, type: string,
       ? `${entry} is not ${kind}: a file's kind is its extension's`
       : kind === 'doc'
         ? 'kind doc is only for a doc (index.md)'
-        : `kind ${kind} is only for an html artifact (index.html)`, 'kind_mismatch');
+        : kind === 'canvas' || type === 'canvas'
+          ? 'kind canvas is only for a canvas (canvas.json), and a canvas has no other kind'
+          : `kind ${kind} is only for an html artifact (index.html)`, 'kind_mismatch');
   }
 }
 
@@ -437,11 +442,27 @@ function encodeFiles(files: Record<string, FileInput>) {
 }
 
 /** The names a new artifact gets before anyone names it (the starters, an empty page). */
-const UNNAMED = new Set(['Untitled', 'Untitled doc', 'Untitled page', 'Untitled deck']);
+const UNNAMED = new Set(['Untitled', 'Untitled doc', 'Untitled page', 'Untitled deck', 'Untitled canvas']);
 
 function titleOf(type: ArtifactType, text: string): string | null {
   if (type === 'file') return null;
+  if (type === 'canvas') return canvasTitle(text);
   return type === 'doc' ? docTitle(text) : htmlTitle(text);
+}
+
+/** 403 feature_disabled: canvas artifacts exist only where the `canvas` flag is on. */
+function refuseCanvasOff(on: boolean | undefined): void {
+  if (!on) throw new ArtifactError(403, 'Canvas is off for this workspace. Turn on the `canvas` flag in Settings → Feature flags.', 'feature_disabled');
+}
+
+/** 400 invalid_canvas when a canvas.json cannot be drawn: the message says what to fix. */
+function refuseBadCanvas(text: string): void {
+  try {
+    parseCanvas(text);
+  } catch (err) {
+    if (err instanceof CanvasError) throw new ArtifactError(400, `canvas.json: ${err.message}`, 'invalid_canvas');
+    throw err;
+  }
 }
 
 function slugify(value: string): string {
@@ -470,6 +491,8 @@ export async function publishNew(
   author: Author,
   input: { title?: string; description?: string | null; visibility?: ArtifactVisibility; kind?: ArtifactKind; entry?: string; files: Record<string, FileInput> } & Binding,
   channelFolder: string | null = null,
+  /** Feature gates of the caller's project. Internal callers that are not a person's request leave the default. */
+  gates: { canvas: boolean } = { canvas: true },
 ): Promise<ArtifactRow> {
   if (input.folder_id) await requireArtifactFolder(scope.projectId, input.folder_id);
   if (channelFolder) refuseWiderThanChannel(channelFolder, input.visibility);
@@ -480,6 +503,8 @@ export async function publishNew(
   const type = typeOfEntry(entry)!;
   refuseKindMismatch(input.kind, type, entry);
   const entryText = type === 'file' ? '' : new TextDecoder().decode(files.find((f) => f.rel === entry)!.bytes);
+  if (type === 'canvas') refuseCanvasOff(gates.canvas);
+  if (type === 'canvas') refuseBadCanvas(entryText);
   const title = input.title?.trim() || (type === 'file' ? fileTitle(entry) : titleOf(type, entryText)) || 'Untitled';
   const drive = await ensureProjectDrive(scope.accountId, scope.projectId);
   // The project's Files limits hold for an Artifact as for any upload (drives/limits.ts).
@@ -544,7 +569,7 @@ export async function share(
       if ('error' in picked) {
         throw new ArtifactError(400, picked.error === 'ambiguous_entry'
           ? ENTRY_ERRORS.ambiguous_entry
-          : 'A folder needs an index.md, an index.html or a document file (.pptx, .xlsx, .csv, .pdf, .docx) to be an artifact', picked.error === 'ambiguous_entry' ? 'ambiguous_entry' : 'missing_entry');
+          : 'A folder needs an index.md, an index.html, a canvas.json or a document file (.pptx, .xlsx, .csv, .pdf, .docx) to be an artifact', picked.error === 'ambiguous_entry' ? 'ambiguous_entry' : 'missing_entry');
       }
       return { root: path, entry: picked.entry, folder: true };
     }
@@ -562,6 +587,7 @@ export async function share(
     refuseWiderThanChannel(await privateFolderOfRoot(scope.projectId, target.root), input.visibility);
   }
   const type = typeOfEntry(target.entry)!;
+  if (type === 'canvas') refuseCanvasOff(viewer.canvas);
   refuseKindMismatch(input.kind, type, target.entry);
   // A document's bytes say nothing of its title: its name does.
   const text = type === 'file' ? '' : await (await readVolumeFile(driveVolume(drive), join(target.root, target.entry))).text();
@@ -683,7 +709,10 @@ export async function entryVersion(row: ArtifactRow, at?: string): Promise<strin
 export async function publishChanges(
   row: ArtifactRow,
   input: { title?: string; description?: string | null; kind?: ArtifactKind; files: Record<string, FileInput>; base_version?: string },
+  /** Feature gates of the caller's project. Internal callers that are not a person's request leave the default. */
+  gates: { canvas: boolean } = { canvas: true },
 ): Promise<ArtifactRow> {
+  if (row.type === 'canvas') refuseCanvasOff(gates.canvas);
   refuseKindMismatch(input.kind, row.type, row.entry);
   const drive = await driveOf(row);
   const encoded = encodeFiles(input.files);
@@ -692,9 +721,11 @@ export async function publishChanges(
   // A file artifact never takes `index.md`/`index.html`: that would write text over a deck.
   const standsForEntry = (rel: string) => row.type === 'file'
     ? encoded.length === 1 && typeOfEntry(rel) === 'file' && rel.split('.').pop()!.toLowerCase() === row.entry.split('.').pop()!.toLowerCase()
-    : rel === 'index.md' || rel === 'index.html';
+    : row.type === 'canvas' ? rel === 'canvas.json' : rel === 'index.md' || rel === 'index.html';
   const files = encoded.map((f) => ({ ...f, rel: row.folder || !standsForEntry(f.rel) ? f.rel : row.entry }));
   if (!row.folder && files.some((f) => f.rel !== row.entry)) throw new ArtifactError(400, `This artifact is one file: publish only ${row.entry}`, 'single_file');
+  const canvasEntry = row.type === 'canvas' ? files.find((f) => f.rel === row.entry) : undefined;
+  if (canvasEntry) refuseBadCanvas(new TextDecoder().decode(canvasEntry.bytes));
   // A save overwrites: it gets credit for the files it replaces.
   await assertDriveFilesFit(drive, files.map((f) => ({ path: join(row.root, f.rel), bytes: f.bytes.byteLength })), { overwrite: true });
   try {

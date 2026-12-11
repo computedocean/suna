@@ -18,11 +18,14 @@
 // history and links answer 404 (artifacts/service.ts, Drive-style Access Plan A4.4).
 // A Kortix that stores no Drive answers 403 `feature_disabled` on every route.
 import { registerArtifactFolderRoutes } from './artifact-folders';
+import { applyCanvasOps, outlineOf, readCanvas } from '../../artifacts/canvas';
+import { resolveUserIdentities as resolveIdentities } from '../lib/user-identity';
 import { captureArtifactPublished, captureArtifactShared, captureArtifactViewed } from '../../artifacts/analytics';
 import { createRoute, z } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { auth, errors, json } from '../../openapi';
+import { requireFeatureFlag } from '../../feature-flags/http-gate';
 import { config } from '../../config';
 import { PROJECT_ACTIONS } from '../../iam';
 import { callerKortixSessionId } from '../../middleware/caller-session';
@@ -303,7 +306,9 @@ export function registerArtifactRoutes(): void {
   }), async (c) => {
     const access = await authorize(c, c.req.valid('param').workspaceId, 'read');
     if (!access.ok) return access.response;
-    return c.json({ types: ARTIFACT_TYPES.map(({ type, name, description, format, starter }) => ({ type, name, description, format, starter })) }, 200);
+    // A canvas is a type only where the `canvas` flag is on.
+    const types = ARTIFACT_TYPES.filter((t) => t.type !== 'canvas' || access.viewer.canvas === true);
+    return c.json({ types: types.map(({ type, name, description, format, starter }) => ({ type, name, description, format, starter })) }, 200);
   });
 
   projectsApp.openapi(createRoute({
@@ -369,6 +374,7 @@ export function registerArtifactRoutes(): void {
         author(c, access.viewer.userId),
         c.req.valid('json'),
         access.viewer.channelFolder,
+        { canvas: access.viewer.canvas === true },
       );
       captureArtifactPublished(c, row, access.viewer.userId, 'new_files');
       return c.json(await detail(row, access.viewer), 201);
@@ -444,7 +450,7 @@ export function registerArtifactRoutes(): void {
     const loaded = await loadArtifact(c, projectId, artifactId, 'write');
     if (!loaded.ok) return loaded.response;
     try {
-      const row = await publishChanges(loaded.row, c.req.valid('json'));
+      const row = await publishChanges(loaded.row, c.req.valid('json'), { canvas: loaded.viewer.canvas === true });
       return c.json(await detail(row, loaded.viewer), 200);
     } catch (err) {
       return failure(c, err);
@@ -558,6 +564,7 @@ export function registerArtifactRoutes(): void {
     const loaded = await loadArtifact(c, projectId, artifactId, 'write');
     if (!loaded.ok) return loaded.response;
     try {
+      if (loaded.row.type === 'canvas' && loaded.viewer.canvas !== true) return c.json({ error: 'Canvas is off for this workspace. Turn on the `canvas` flag in Settings → Feature flags.', code: 'feature_disabled', feature: 'canvas' }, 403);
       const row = await restoreVersion(loaded.row, c.req.valid('json').version);
       return c.json(await detail(row, loaded.viewer), 200);
     } catch (err) {
@@ -599,6 +606,107 @@ export function registerArtifactRoutes(): void {
       }) as never;
     } catch (err) {
       if (err instanceof DriveStorageError && err.status === 404) return c.json({ error: 'File not found' }, 404);
+      return failure(c, err);
+    }
+  });
+  registerCanvasRoutes();
+}
+
+// A canvas (type `canvas`): its outline for agents, and ops that change it on
+// top of the newest version (artifacts/canvas.ts).
+const CanvasOpSchema = z.object({ op: z.string().min(1).max(40) }).passthrough().openapi('CanvasOp', {
+  description: 'One op: add, update, move, remove, arrange, align, order, connect, title, page.add, page.rename, page.remove, task.claim, task.renew, task.release, task.status. Fields per op: `kortix canvas ops --help`.',
+});
+
+const CanvasOpsBody = z.object({
+  ops: z.array(CanvasOpSchema).min(1).max(500),
+  by: z.string().min(1).max(120).optional().openapi({ description: 'Who makes the change, shown on items and task claims: `agent:<name>` for an agent. Default: the caller (a person by name, a session as agent:session-<id>).' }),
+  base_version: z.string().min(1).max(200).optional().openapi({ description: 'Refuse (409) if the canvas changed after this entry version. Left out, the ops re-apply on top of any newer save.' }),
+});
+
+const CanvasReadQuery = z.object({
+  format: z.enum(['outline', 'json', 'both']).optional().openapi({ description: 'outline (default): one line per item with its id, place and words. json: canvas.json itself.' }),
+  page: z.string().max(64).optional(),
+  version: CommitId.optional(),
+});
+
+const CanvasReadSchema = z.object({
+  title: z.string(),
+  entry_version: z.string().nullable(),
+  outline: z.string().optional(),
+  canvas: z.record(z.string(), z.unknown()).optional(),
+});
+
+const CanvasOpsResult = z.object({
+  entry_version: z.string().nullable(),
+  results: z.array(z.object({ op: z.string(), ids: z.array(z.string()) })),
+  files: z.array(z.string()).openapi({ description: 'Artboard files the ops wrote.' }),
+  outline: z.string(),
+});
+
+async function canvasActor(c: Context, userId: string): Promise<string> {
+  const session = callerKortixSessionId(c);
+  if (session) return `agent:session-${session.slice(0, 8)}`;
+  const who = (await resolveIdentities([userId])).get(userId);
+  return who?.displayName || who?.email || 'someone';
+}
+
+function registerCanvasRoutes(): void {
+  projectsApp.openapi(createRoute({
+    method: 'get', path: '/{workspaceId}/artifacts/{artifactId}/canvas', tags: ['artifacts'],
+    operationId: 'artifacts.canvas.get',
+    'x-kortix-action': PROJECT_ACTIONS.PROJECT_ARTIFACT_READ,
+    'x-kortix-exposure': 'agent',
+    summary: 'Read a canvas',
+    description: 'The canvas as an outline (one line per board, note, task and arrow, with ids and places) or as canvas.json.',
+    ...auth,
+    request: { params: ArtifactParams, query: CanvasReadQuery },
+    responses: { 200: json(CanvasReadSchema, 'The canvas'), ...errors(400, 403, 404, 409, 413, 503) },
+  }), async (c) => {
+    const { workspaceId: projectId, artifactId } = c.req.valid('param');
+    const q = c.req.valid('query');
+    const loaded = await loadArtifact(c, projectId, artifactId, 'read');
+    if (!loaded.ok) return loaded.response;
+    const off = requireFeatureFlag(c, loaded.loaded.row.metadata, 'canvas');
+    if (off) return off;
+    try {
+      const read = await readCanvas(loaded.row, q.version);
+      const format = q.format ?? 'outline';
+      return c.json({
+        title: read.doc.title,
+        entry_version: read.version,
+        ...(format !== 'json' ? { outline: outlineOf(read, q.page ?? null) } : {}),
+        ...(format !== 'outline' ? { canvas: read.doc as Record<string, unknown> } : {}),
+      }, 200);
+    } catch (err) {
+      return failure(c, err);
+    }
+  });
+
+  projectsApp.use('/:workspaceId/artifacts/:artifactId/canvas', PUBLISH_LIMIT);
+  projectsApp.openapi(createRoute({
+    method: 'post', path: '/{workspaceId}/artifacts/{artifactId}/canvas', tags: ['artifacts'],
+    operationId: 'artifacts.canvas.ops',
+    'x-kortix-action': PROJECT_ACTIONS.PROJECT_ARTIFACT_WRITE,
+    'x-kortix-exposure': 'agent',
+    summary: 'Change a canvas with ops',
+    description: 'Applies the ops in order, all or none, to the newest canvas.json and saves it as one version. A save by someone else in between is read and the ops re-apply on top (up to 5 tries). A task claim held by someone else answers 409 task_claimed.',
+    ...auth,
+    request: { params: ArtifactParams, body: { required: true, content: { 'application/json': { schema: CanvasOpsBody } } } },
+    responses: { 200: json(CanvasOpsResult, 'The canvas after the ops'), ...errors(400, 403, 404, 409, 413, 503) },
+  }), async (c) => {
+    const { workspaceId: projectId, artifactId } = c.req.valid('param');
+    const body = c.req.valid('json');
+    const loaded = await loadArtifact(c, projectId, artifactId, 'write');
+    if (!loaded.ok) return loaded.response;
+    const off = requireFeatureFlag(c, loaded.loaded.row.metadata, 'canvas');
+    if (off) return off;
+    try {
+      const by = body.by ?? (await canvasActor(c, loaded.viewer.userId));
+      const applied = await applyCanvasOps(loaded.row, { ops: body.ops as never, by, base_version: body.base_version });
+      const version = await entryVersion(applied.row);
+      return c.json({ entry_version: version, results: applied.results, files: applied.files, outline: outlineOf({ doc: applied.doc, version }) }, 200);
+    } catch (err) {
       return failure(c, err);
     }
   });

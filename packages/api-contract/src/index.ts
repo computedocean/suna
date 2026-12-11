@@ -100,6 +100,8 @@ export const FeatureFlagMapSchema = z.object({
   untrusted_sessions: z.boolean(),
   /** Artifact editors: docs, sheets and slides open as editors, and Create makes them. Off: they open read-only. Off by default. */
   artifact_feature_flag: z.boolean(),
+  /** Canvas: the canvas artifact type, its editor, its ops API, `kortix canvas` and the kortix-canvas skill. Off by default. */
+  canvas: z.boolean(),
 });
 export type FeatureFlagMap = z.infer<typeof FeatureFlagMapSchema>;
 

@@ -1,7 +1,7 @@
 {
   "generatedAt": "static",
-  "count": 2067,
-  "aliases": 825,
+  "count": 2080,
+  "aliases": 827,
   "routes": [
     {
       "method": "GET",
@@ -2922,6 +2922,16 @@
     {
       "method": "GET",
       "path": "/v1/projects/:workspaceId/artifacts/:artifactId/activity"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/artifacts/:artifactId/canvas",
+      "aliasOf": "/v1/workspaces/:workspaceId/artifacts/:artifactId/canvas"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects/:workspaceId/artifacts/:artifactId/canvas",
+      "aliasOf": "/v1/workspaces/:workspaceId/artifacts/:artifactId/canvas"
     },
     {
       "method": "GET",
@@ -5868,6 +5878,42 @@
       "path": "/v1/setup-links/secret/:token"
     },
     {
+      "method": "POST",
+      "path": "/v1/setup/bootstrap-owner"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/setup/health"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/setup/install-status"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/setup/sandbox-providers"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/setup/setup-complete"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/setup/setup-status"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/setup/setup-wizard-step"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/setup/setup-wizard-step"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/setup/status"
+    },
+    {
       "method": "GET",
       "path": "/v1/skills"
     },
@@ -6391,6 +6437,14 @@
     {
       "method": "PUT",
       "path": "/v1/workspaces/:workspaceId/artifacts/:artifactId"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/artifacts/:artifactId/canvas"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/artifacts/:artifactId/canvas"
     },
     {
       "method": "GET",

@@ -26207,6 +26207,8 @@
     "newDoc": "新規ドキュメント",
     "untitledDoc": "無題のドキュメント",
     "untitledSheet": "無題のシート",
+    "untitledCanvas": "無題のキャンバス",
+    "canvasCreateFailed": "キャンバスを作成できませんでした。",
     "history": "履歴",
     "historyEmpty": "ファイルの最近の履歴に保存がありません。",
     "saves": "{count}件の保存",
@@ -26325,6 +26327,126 @@
       "undo": "元に戻す",
       "editTitle": "タイトルを編集",
       "chat": "チャット"
+    },
+    "canvas": {
+      "editDesign": "デザインを編集",
+      "design": {
+        "frameTitle": "{file} を編集中",
+        "editing": "{name} を編集中",
+        "hint": "クリックで変更、ダブルクリックで文字を書き換え、ドラッグで移動できます。",
+        "toolbar": "選択",
+        "status": {
+          "saved": "保存済み",
+          "saving": "保存中…",
+          "unsaved": "未保存",
+          "error": "保存されていません"
+        },
+        "done": "完了",
+        "loadFailed": "このボードを開けませんでした",
+        "textStyle": "テキストスタイル",
+        "styles": {
+          "title": "タイトル",
+          "heading": "見出し",
+          "subheading": "小見出し",
+          "body": "本文",
+          "small": "小"
+        },
+        "bold": "太字",
+        "italic": "斜体",
+        "textColor": "文字色",
+        "fill": "塗り",
+        "noFill": "塗りなし",
+        "align": "揃え",
+        "alignLeft": "左",
+        "alignCenter": "中央",
+        "alignRight": "右",
+        "more": "その他",
+        "duplicate": "複製",
+        "moveUp": "上へ移動",
+        "moveDown": "下へ移動",
+        "editHtml": "HTML を編集",
+        "htmlTitle": "{name} の HTML",
+        "apply": "適用",
+        "delete": "削除"
+      },
+      "loadFailed": "このキャンバスを開けませんでした。",
+      "retry": "再試行",
+      "empty": "下のツールを選ぶか、Kortix にキャンバスのレイアウトを頼んでください。",
+      "emptyReadOnly": "このキャンバスは空です。",
+      "newBoard": "ボード {n}",
+      "newSection": "セクション",
+      "pageN": "ページ {n}",
+      "addPage": "ページを追加",
+      "renamePage": "ページ名を変更",
+      "deletePage": "ページを削除",
+      "ask": "Kortix に質問",
+      "send": "送信",
+      "askPlaceholder": "このキャンバスについて Kortix に質問…",
+      "askPlaceholderSelection": "選択した {n} 件について Kortix に質問…",
+      "askCanvas": "{text}\n\n（キャンバス「{title}」上で）",
+      "askSelection": "{text}\n\n（キャンバス「{title}」の次について: {items}）",
+      "zoomIn": "拡大",
+      "zoomOut": "縮小",
+      "zoomFit": "全体を表示",
+      "zoomSelection": "選択範囲を表示",
+      "zoom100": "100% に拡大",
+      "fill": "塗り",
+      "size": "サイズ",
+      "interact": "操作する",
+      "openBoard": "新しいタブで開く",
+      "duplicate": "複製",
+      "more": "配置",
+      "front": "最前面へ",
+      "back": "最背面へ",
+      "arrangeRow": "横に並べる",
+      "arrangeColumn": "縦に並べる",
+      "arrangeGrid": "グリッドに並べる",
+      "alignLeft": "左端を揃える",
+      "alignTop": "上端を揃える",
+      "lock": "ロック",
+      "unlock": "ロック解除",
+      "delete": "削除",
+      "release": "{owner} から解放",
+      "tools": {
+        "select": "選択",
+        "hand": "ハンド",
+        "text": "テキスト",
+        "board": "アートボード",
+        "sticky": "付箋",
+        "pen": "ペン",
+        "shapes": "図形",
+        "rect": "長方形",
+        "oval": "楕円",
+        "diamond": "ひし形",
+        "arrow": "矢印",
+        "line": "線",
+        "section": "セクション",
+        "task": "タスク"
+      },
+      "fills": {
+        "yellow": "黄",
+        "orange": "オレンジ",
+        "red": "赤",
+        "pink": "ピンク",
+        "purple": "紫",
+        "blue": "青",
+        "teal": "ティール",
+        "green": "緑",
+        "gray": "グレー"
+      },
+      "sizes": {
+        "s": "小",
+        "m": "中",
+        "l": "大",
+        "xl": "特大",
+        "xxl": "最大"
+      },
+      "status": {
+        "todo": "未着手",
+        "doing": "進行中",
+        "blocked": "ブロック中",
+        "done": "完了"
+      }
     },
     "sheet": {
       "loadError": "このシートを開けませんでした。",
@@ -28552,6 +28674,7 @@
     "artifactSheet": "スプレッドシート",
     "artifactSlides": "スライド",
     "artifactPdf": "PDF",
+    "artifactCanvas": "キャンバス",
     "artifactUpdated": "更新日: {date}"
   },
   "subscriptionUsage": {
@@ -29515,7 +29638,8 @@
       "sheet": "シート",
       "doc": "ドキュメント",
       "pdf": "PDF",
-      "page": "ページ"
+      "page": "ページ",
+      "canvas": "キャンバス"
     },
     "kind": {
       "app": "アプリ",
@@ -29524,6 +29648,7 @@
       "doc": "ドキュメント",
       "pdf": "PDF",
       "page": "ページ",
+      "canvas": "キャンバス",
       "folder": "フォルダ"
     },
     "empty": {
@@ -29542,6 +29667,10 @@
       "page": {
         "title": "まだページはありません",
         "description": "エージェントが公開した Web ページがここに表示されます。"
+      },
+      "canvas": {
+        "title": "キャンバスはまだありません",
+        "description": "あなたとエージェントが作成したキャンバスがここに表示されます。"
       },
       "app": {
         "title": "まだアプリはありません",

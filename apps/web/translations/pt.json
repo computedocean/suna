@@ -26207,6 +26207,8 @@
     "newDoc": "Novo documento",
     "untitledDoc": "Documento sem título",
     "untitledSheet": "Planilha sem título",
+    "untitledCanvas": "Tela sem título",
+    "canvasCreateFailed": "Não foi possível criar a tela.",
     "history": "Histórico",
     "historyEmpty": "Nenhum salvamento no histórico recente de Arquivos.",
     "saves": "{count} salvamentos",
@@ -26325,6 +26327,126 @@
       "undo": "Desfazer",
       "editTitle": "Editar título",
       "chat": "Chat"
+    },
+    "canvas": {
+      "editDesign": "Editar design",
+      "design": {
+        "frameTitle": "Editando {file}",
+        "editing": "Editando {name}",
+        "hint": "Clique em algo para alterar. Clique duas vezes no texto para reescrever. Arraste para mover.",
+        "toolbar": "Seleção",
+        "status": {
+          "saved": "Salvo",
+          "saving": "Salvando…",
+          "unsaved": "Não salvo",
+          "error": "Não salvo"
+        },
+        "done": "Concluir",
+        "loadFailed": "Não foi possível abrir esta prancheta",
+        "textStyle": "Estilo do texto",
+        "styles": {
+          "title": "Título",
+          "heading": "Cabeçalho",
+          "subheading": "Subtítulo",
+          "body": "Corpo",
+          "small": "Pequeno"
+        },
+        "bold": "Negrito",
+        "italic": "Itálico",
+        "textColor": "Cor do texto",
+        "fill": "Preenchimento",
+        "noFill": "Sem preenchimento",
+        "align": "Alinhar",
+        "alignLeft": "Esquerda",
+        "alignCenter": "Centro",
+        "alignRight": "Direita",
+        "more": "Mais",
+        "duplicate": "Duplicar",
+        "moveUp": "Mover para cima",
+        "moveDown": "Mover para baixo",
+        "editHtml": "Editar HTML",
+        "htmlTitle": "HTML de {name}",
+        "apply": "Aplicar",
+        "delete": "Excluir"
+      },
+      "loadFailed": "Não foi possível abrir esta tela.",
+      "retry": "Tentar novamente",
+      "empty": "Escolha uma ferramenta abaixo ou peça ao Kortix para organizar a tela.",
+      "emptyReadOnly": "Esta tela está vazia.",
+      "newBoard": "Prancheta {n}",
+      "newSection": "Seção",
+      "pageN": "Página {n}",
+      "addPage": "Adicionar página",
+      "renamePage": "Renomear página",
+      "deletePage": "Excluir página",
+      "ask": "Perguntar ao Kortix",
+      "send": "Enviar",
+      "askPlaceholder": "Pergunte ao Kortix sobre esta tela…",
+      "askPlaceholderSelection": "Pergunte ao Kortix sobre os {n} selecionados…",
+      "askCanvas": "{text}\n\n(Na tela \"{title}\".)",
+      "askSelection": "{text}\n\n(Na tela \"{title}\", sobre: {items}.)",
+      "zoomIn": "Aumentar zoom",
+      "zoomOut": "Diminuir zoom",
+      "zoomFit": "Ajustar à tela",
+      "zoomSelection": "Ajustar à seleção",
+      "zoom100": "Zoom em 100%",
+      "fill": "Preenchimento",
+      "size": "Tamanho",
+      "interact": "Interagir",
+      "openBoard": "Abrir em nova aba",
+      "duplicate": "Duplicar",
+      "more": "Organizar",
+      "front": "Trazer para a frente",
+      "back": "Enviar para trás",
+      "arrangeRow": "Organizar em linha",
+      "arrangeColumn": "Organizar em coluna",
+      "arrangeGrid": "Organizar em grade",
+      "alignLeft": "Alinhar à esquerda",
+      "alignTop": "Alinhar ao topo",
+      "lock": "Bloquear",
+      "unlock": "Desbloquear",
+      "delete": "Excluir",
+      "release": "Liberar de {owner}",
+      "tools": {
+        "select": "Selecionar",
+        "hand": "Mão",
+        "text": "Texto",
+        "board": "Prancheta",
+        "sticky": "Nota adesiva",
+        "pen": "Caneta",
+        "shapes": "Formas",
+        "rect": "Retângulo",
+        "oval": "Elipse",
+        "diamond": "Losango",
+        "arrow": "Seta",
+        "line": "Linha",
+        "section": "Seção",
+        "task": "Tarefa"
+      },
+      "fills": {
+        "yellow": "Amarelo",
+        "orange": "Laranja",
+        "red": "Vermelho",
+        "pink": "Rosa",
+        "purple": "Roxo",
+        "blue": "Azul",
+        "teal": "Azul-petróleo",
+        "green": "Verde",
+        "gray": "Cinza"
+      },
+      "sizes": {
+        "s": "Pequeno",
+        "m": "Médio",
+        "l": "Grande",
+        "xl": "Muito grande",
+        "xxl": "Enorme"
+      },
+      "status": {
+        "todo": "A fazer",
+        "doing": "Em andamento",
+        "blocked": "Bloqueada",
+        "done": "Concluída"
+      }
     },
     "sheet": {
       "loadError": "Não foi possível abrir esta planilha.",
@@ -28552,6 +28674,7 @@
     "artifactSheet": "Planilha",
     "artifactSlides": "Slides",
     "artifactPdf": "PDF",
+    "artifactCanvas": "Tela",
     "artifactUpdated": "Atualizado em {date}"
   },
   "subscriptionUsage": {
@@ -29515,7 +29638,8 @@
       "sheet": "Planilhas",
       "doc": "Documentos",
       "pdf": "PDFs",
-      "page": "Páginas"
+      "page": "Páginas",
+      "canvas": "Telas"
     },
     "kind": {
       "app": "Aplicativo",
@@ -29524,6 +29648,7 @@
       "doc": "Documento",
       "pdf": "PDF",
       "page": "Página",
+      "canvas": "Tela",
       "folder": "Pasta"
     },
     "empty": {
@@ -29542,6 +29667,10 @@
       "page": {
         "title": "Ainda não há páginas",
         "description": "As páginas web que os agentes publicam aparecem aqui."
+      },
+      "canvas": {
+        "title": "Ainda não há telas",
+        "description": "As telas que você e seus agentes criam aparecem aqui."
       },
       "app": {
         "title": "Ainda não há aplicativos",

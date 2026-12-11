@@ -366,6 +366,7 @@ describe('useFeatureFlags', () => {
     'session_log',
     'untrusted_sessions',
     'artifact_feature_flag',
+    'canvas',
   ] as const;
 
   test('reads the ONE bare project row, never the detail', () => {

@@ -540,6 +540,7 @@ export const KORTIX_SKILL_NAMES = [
   'kortix-apps',
   'kortix-artifacts',
   'kortix-browser-accounts',
+  'kortix-canvas',
   'kortix-channel-memory',
   'kortix-chrome',
   'kortix-computer',

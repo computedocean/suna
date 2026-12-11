@@ -1447,6 +1447,7 @@
       "slides": "Diapositives",
       "sheet": "Feuilles",
       "page": "Pages",
+      "canvas": "Canevas",
       "app": "Apps"
     },
     "empty": "Votre bibliothèque est encore vide",

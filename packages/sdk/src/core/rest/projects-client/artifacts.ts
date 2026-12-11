@@ -19,17 +19,20 @@ import { unwrap } from './shared';
  * `doc`: a document Kortix styles and people edit in place. `html`: any page or
  * bundle, served as written. `file`: a real document Kortix opens in its file
  * viewer and people download as it is (.pptx, .xlsx, .csv, .pdf, .docx).
+ * `canvas`: a folder with canvas.json and HTML artboards beside it, an
+ * infinite canvas (read and change it with `getCanvas` / `applyCanvasOps`).
  * Older servers know only `doc` and `html`.
  */
-export type ArtifactType = 'doc' | 'html' | 'file';
+export type ArtifactType = 'doc' | 'html' | 'file' | 'canvas';
 /**
  * What an artifact is, for the gallery: a finer label than `type`. `doc` goes
  * only with type `doc`; `slides` (a deck), `sheet` (a spreadsheet-like table),
  * `pdf` and `page` (any other page) with `html`. A `file` artifact's kind is
  * its entry's extension: .pptx `slides`, .xlsx/.csv `sheet`, .docx `doc`,
- * .pdf `pdf`. The server answers 400 `kind_mismatch` otherwise.
+ * .pdf `pdf`. A canvas's kind is `canvas`. The server answers 400
+ * `kind_mismatch` otherwise.
  */
-export type ArtifactKind = 'slides' | 'sheet' | 'doc' | 'pdf' | 'page';
+export type ArtifactKind = 'slides' | 'sheet' | 'doc' | 'pdf' | 'page' | 'canvas';
 export type ArtifactVisibility = 'private' | 'project' | 'public';
 export type ArtifactListScope = 'all' | 'mine' | 'shared' | 'pinned';
 
@@ -335,6 +338,59 @@ export async function listArtifactVersions(projectId: string, artifactId: string
 /** Write an old version back to Files, as a new save. */
 export async function restoreArtifactVersion(projectId: string, artifactId: string, version: string) {
   return unwrap(await backendApi.post<ArtifactDetail>(`${base(projectId)}/${artifactId}/restore`, { version }));
+}
+
+/**
+ * One canvas op: `add`, `update`, `move`, `remove`, `arrange`, `align`,
+ * `order`, `connect`, `title`, `page.add`, `page.rename`, `page.remove`,
+ * `task.claim`, `task.renew`, `task.release`, `task.status`, with that op's
+ * fields (the server checks them and names the one it refuses).
+ */
+export type CanvasOp = { op: string } & Record<string, unknown>;
+
+export interface CanvasRead {
+  title: string;
+  /** The entry version read: pass it as `base_version` to refuse a change made after it. */
+  entry_version: string | null;
+  /** One line per board, note, task and arrow, with its id and place (format `outline` or `both`). */
+  outline?: string;
+  /** canvas.json itself (format `json` or `both`). */
+  canvas?: Record<string, unknown>;
+}
+
+export interface CanvasOpsInput {
+  ops: CanvasOp[];
+  /** Who makes the change, shown on items and task claims: `agent:<name>` for an agent. */
+  by?: string;
+  /** Refuse (409 `version_conflict`) if the canvas changed after this version. */
+  base_version?: string;
+}
+
+export interface CanvasOpsResult {
+  entry_version: string | null;
+  /** Per op, the ids it made or changed. */
+  results: Array<{ op: string; ids: string[] }>;
+  /** Artboard files the ops wrote. */
+  files: string[];
+  outline: string;
+}
+
+/** Read a canvas artifact: its outline (default), canvas.json, or both. */
+export async function getCanvas(
+  projectId: string,
+  artifactId: string,
+  options: { format?: 'outline' | 'json' | 'both'; page?: string; version?: string } = {},
+) {
+  return unwrap(await backendApi.get<CanvasRead>(`${base(projectId)}/${artifactId}/canvas${appendQuery(options)}`));
+}
+
+/**
+ * Change a canvas with ops, applied all or none to its newest version: a save
+ * by someone else in between is read and the ops re-apply on top. A task held
+ * by someone else answers 409 `task_claimed`.
+ */
+export async function applyCanvasOps(projectId: string, artifactId: string, input: CanvasOpsInput) {
+  return unwrap(await backendApi.post<CanvasOpsResult>(`${base(projectId)}/${artifactId}/canvas`, input));
 }
 
 /** One file's source as stored in Files, default the entry file now. */

@@ -2206,6 +2206,13 @@
       "when": 1797010374851,
       "tag": "20261211173255_agent_chat_messages",
       "breakpoints": true
+    },
+    {
+      "idx": 315,
+      "version": "7",
+      "when": 1797019654665,
+      "tag": "20261211200734_artifact_canvas_type",
+      "breakpoints": true
     }
   ]
 }

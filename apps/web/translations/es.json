@@ -26207,6 +26207,8 @@
     "newDoc": "Documento nuevo",
     "untitledDoc": "Documento sin título",
     "untitledSheet": "Hoja sin título",
+    "untitledCanvas": "Lienzo sin título",
+    "canvasCreateFailed": "No se pudo crear el lienzo.",
     "history": "Historial",
     "historyEmpty": "No hay guardados en el historial reciente de Archivos.",
     "saves": "{count} guardados",
@@ -26325,6 +26327,126 @@
       "undo": "Deshacer",
       "editTitle": "Editar título",
       "chat": "Chat"
+    },
+    "canvas": {
+      "editDesign": "Editar diseño",
+      "design": {
+        "frameTitle": "Editando {file}",
+        "editing": "Editando {name}",
+        "hint": "Haz clic en algo para cambiarlo. Doble clic en el texto para reescribirlo. Arrastra para mover.",
+        "toolbar": "Selección",
+        "status": {
+          "saved": "Guardado",
+          "saving": "Guardando…",
+          "unsaved": "Sin guardar",
+          "error": "No guardado"
+        },
+        "done": "Listo",
+        "loadFailed": "No se pudo abrir este tablero",
+        "textStyle": "Estilo de texto",
+        "styles": {
+          "title": "Título",
+          "heading": "Encabezado",
+          "subheading": "Subtítulo",
+          "body": "Cuerpo",
+          "small": "Pequeño"
+        },
+        "bold": "Negrita",
+        "italic": "Cursiva",
+        "textColor": "Color del texto",
+        "fill": "Relleno",
+        "noFill": "Sin relleno",
+        "align": "Alinear",
+        "alignLeft": "Izquierda",
+        "alignCenter": "Centro",
+        "alignRight": "Derecha",
+        "more": "Más",
+        "duplicate": "Duplicar",
+        "moveUp": "Subir",
+        "moveDown": "Bajar",
+        "editHtml": "Editar HTML",
+        "htmlTitle": "HTML de {name}",
+        "apply": "Aplicar",
+        "delete": "Eliminar"
+      },
+      "loadFailed": "No se pudo abrir este lienzo.",
+      "retry": "Reintentar",
+      "empty": "Elige una herramienta abajo o pide a Kortix que organice el lienzo.",
+      "emptyReadOnly": "Este lienzo está vacío.",
+      "newBoard": "Tablero {n}",
+      "newSection": "Sección",
+      "pageN": "Página {n}",
+      "addPage": "Añadir página",
+      "renamePage": "Cambiar nombre de la página",
+      "deletePage": "Eliminar página",
+      "ask": "Preguntar a Kortix",
+      "send": "Enviar",
+      "askPlaceholder": "Pregunta a Kortix sobre este lienzo…",
+      "askPlaceholderSelection": "Pregunta a Kortix sobre los {n} seleccionados…",
+      "askCanvas": "{text}\n\n(En el lienzo «{title}».)",
+      "askSelection": "{text}\n\n(En el lienzo «{title}», sobre: {items}.)",
+      "zoomIn": "Acercar",
+      "zoomOut": "Alejar",
+      "zoomFit": "Ajustar a la vista",
+      "zoomSelection": "Ajustar a la selección",
+      "zoom100": "Zoom al 100 %",
+      "fill": "Relleno",
+      "size": "Tamaño",
+      "interact": "Interactuar",
+      "openBoard": "Abrir en una pestaña nueva",
+      "duplicate": "Duplicar",
+      "more": "Organizar",
+      "front": "Traer al frente",
+      "back": "Enviar al fondo",
+      "arrangeRow": "Organizar en fila",
+      "arrangeColumn": "Organizar en columna",
+      "arrangeGrid": "Organizar en cuadrícula",
+      "alignLeft": "Alinear a la izquierda",
+      "alignTop": "Alinear arriba",
+      "lock": "Bloquear",
+      "unlock": "Desbloquear",
+      "delete": "Eliminar",
+      "release": "Liberar de {owner}",
+      "tools": {
+        "select": "Seleccionar",
+        "hand": "Mano",
+        "text": "Texto",
+        "board": "Mesa de trabajo",
+        "sticky": "Nota adhesiva",
+        "pen": "Lápiz",
+        "shapes": "Formas",
+        "rect": "Rectángulo",
+        "oval": "Elipse",
+        "diamond": "Rombo",
+        "arrow": "Flecha",
+        "line": "Línea",
+        "section": "Sección",
+        "task": "Tarea"
+      },
+      "fills": {
+        "yellow": "Amarillo",
+        "orange": "Naranja",
+        "red": "Rojo",
+        "pink": "Rosa",
+        "purple": "Morado",
+        "blue": "Azul",
+        "teal": "Verde azulado",
+        "green": "Verde",
+        "gray": "Gris"
+      },
+      "sizes": {
+        "s": "Pequeño",
+        "m": "Mediano",
+        "l": "Grande",
+        "xl": "Muy grande",
+        "xxl": "Enorme"
+      },
+      "status": {
+        "todo": "Por hacer",
+        "doing": "En curso",
+        "blocked": "Bloqueada",
+        "done": "Hecha"
+      }
     },
     "sheet": {
       "loadError": "No se pudo abrir esta hoja.",
@@ -28552,6 +28674,7 @@
     "artifactSheet": "Hoja de cálculo",
     "artifactSlides": "Diapositivas",
     "artifactPdf": "PDF",
+    "artifactCanvas": "Lienzo",
     "artifactUpdated": "Actualizado el {date}"
   },
   "subscriptionUsage": {
@@ -29515,7 +29638,8 @@
       "sheet": "Hojas",
       "doc": "Documentos",
       "pdf": "PDF",
-      "page": "Páginas"
+      "page": "Páginas",
+      "canvas": "Lienzos"
     },
     "kind": {
       "app": "Aplicación",
@@ -29524,6 +29648,7 @@
       "doc": "Documento",
       "pdf": "PDF",
       "page": "Página",
+      "canvas": "Lienzo",
       "folder": "Carpeta"
     },
     "empty": {
@@ -29542,6 +29667,10 @@
       "page": {
         "title": "Aún no hay páginas",
         "description": "Las páginas web que publican los agentes aparecen aquí."
+      },
+      "canvas": {
+        "title": "Aún no hay lienzos",
+        "description": "Los lienzos que tú y tus agentes creéis aparecen aquí."
       },
       "app": {
         "title": "Aún no hay aplicaciones",

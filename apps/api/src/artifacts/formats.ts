@@ -1,4 +1,4 @@
-// The three artifact types. An artifact is a path in the project's Files volume:
+// The four artifact types. An artifact is a path in the project's Files volume:
 //   doc   a Markdown file (`report.md`, or `index.md` in a folder). Kortix
 //         renders it with one stylesheet (`@kortix/shared/artifact-doc`) and
 //         people edit it in the app's doc editor
@@ -7,13 +7,17 @@
 //   file  a real document file (`deck.pptx`, `budget.xlsx`, `data.csv`,
 //         `report.pdf`, `memo.docx`), opened with the Files viewer; a PDF or
 //         other copy beside it in the folder is offered as a download
+//   canvas  a folder with `canvas.json` and HTML artboards beside it: an
+//         infinite canvas of live pages, stickies, shapes, arrows, pen and
+//         tasks (`@kortix/shared/canvas`), edited in the app's canvas editor
 // `format` is the contract agents follow (the kortix-artifacts skill and
 // `kortix artifacts types`); `starter` is a complete example.
 import { ARTIFACT_DOC_CSS, ARTIFACT_PAGE_CSS } from '@kortix/shared/artifact-doc';
 import { BRAND_FONTS_CSS, BRAND_TOKENS_CSS } from '@kortix/shared/brand-css';
+import { CANVAS_ENTRY, canvasTitle as readCanvasTitle } from '@kortix/shared/canvas';
 import { marked } from 'marked';
 
-export const ARTIFACT_TYPE_KEYS = ['doc', 'html', 'file'] as const;
+export const ARTIFACT_TYPE_KEYS = ['doc', 'html', 'file', 'canvas'] as const;
 
 const MERMAID_CDN = 'https://cdn.jsdelivr.net/npm/mermaid@11.12.0/dist/mermaid.esm.min.mjs';
 export type ArtifactType = (typeof ARTIFACT_TYPE_KEYS)[number];
@@ -25,10 +29,11 @@ export type ArtifactType = (typeof ARTIFACT_TYPE_KEYS)[number];
  *   pdf     a .pdf
  *   doc     a Markdown doc, or a .docx
  *   page    any other html page
+ *   canvas  a canvas
  * A file artifact's kind is its extension's (FILE_KINDS). An html artifact's
  * is stored when the publisher names it; null means "derive" (resolveArtifactKind).
  */
-export const ARTIFACT_KIND_KEYS = ['slides', 'sheet', 'doc', 'pdf', 'page'] as const;
+export const ARTIFACT_KIND_KEYS = ['slides', 'sheet', 'doc', 'pdf', 'page', 'canvas'] as const;
 export type ArtifactKind = (typeof ARTIFACT_KIND_KEYS)[number];
 
 /**
@@ -58,6 +63,7 @@ export function fileKindOf(name: string): ArtifactKind | null {
 /** The kind an artifact shows as: a file's by its extension; else the stored kind, else doc for a doc, pdf for a .pdf entry, else page. */
 export function resolveArtifactKind(row: { kind: string | null; type: string; entry: string }): ArtifactKind {
   if (row.type === 'file') return fileKindOf(row.entry) ?? 'page';
+  if (row.type === 'canvas') return 'canvas';
   if (row.kind && (ARTIFACT_KIND_KEYS as readonly string[]).includes(row.kind)) return row.kind as ArtifactKind;
   if (row.type === 'doc') return 'doc';
   if (/\.pdf$/i.test(row.entry)) return 'pdf';
@@ -70,11 +76,13 @@ export function resolveArtifactKind(row: { kind: string | null; type: string; en
  */
 export function kindFitsType(kind: ArtifactKind, type: string, entry: string): boolean {
   if (type === 'file') return fileKindOf(entry) === kind;
+  if (type === 'canvas' || kind === 'canvas') return type === 'canvas' && kind === 'canvas';
   return kind === 'doc' ? type === 'doc' : type === 'html';
 }
 
-/** The type of an entry file, or null when it is none of the three. */
+/** The type of an entry file, or null when it is none of the four. */
 export function typeOfEntry(name: string): ArtifactType | null {
+  if (name === CANVAS_ENTRY || name.endsWith(`/${CANVAS_ENTRY}`)) return 'canvas';
   if (/\.(md|markdown)$/i.test(name)) return 'doc';
   if (/\.html?$/i.test(name)) return 'html';
   if (fileKindOf(name)) return 'file';
@@ -83,7 +91,7 @@ export function typeOfEntry(name: string): ArtifactType | null {
 
 /**
  * The entry of a new artifact from the paths it holds (relative, `/`-separated).
- * `explicit` names it. Otherwise index.md, then index.html; otherwise a
+ * `explicit` names it. Otherwise index.md, then index.html, then canvas.json; otherwise a
  * document at the top of the folder: the first extension in FILE_KINDS order,
  * so `deck.pptx` beside `deck.pdf` is the deck. Two documents of that
  * extension are ambiguous. Null when nothing can be the entry.
@@ -92,7 +100,7 @@ export function pickEntry(paths: readonly string[], explicit?: string): { entry:
   if (explicit !== undefined) {
     return paths.includes(explicit) && typeOfEntry(explicit) ? { entry: explicit } : { error: 'not_an_entry' };
   }
-  for (const index of ['index.md', 'index.html']) if (paths.includes(index)) return { entry: index };
+  for (const index of ['index.md', 'index.html', CANVAS_ENTRY]) if (paths.includes(index)) return { entry: index };
   const top = paths.filter((p) => !p.includes('/') && fileKindOf(p));
   for (const [ext] of FILE_KINDS) {
     const found = top.filter((p) => extensionOf(p) === ext);
@@ -185,6 +193,19 @@ export const ARTIFACT_TYPES = [
     ].join('\n'),
     starter: '',
   },
+  {
+    type: 'canvas' as const,
+    name: 'Canvas',
+    description: 'An infinite canvas of live HTML artboards with stickies, text, shapes, arrows, pen and tasks: screens and flows side by side, a plan by owner, a board agents claim work from. People move, draw and edit on it in Kortix.',
+    format: [
+      'A folder with canvas.json and one .html file per artboard (any page: plain HTML, Tailwind or React from a CDN, a chart). Each artboard is drawn live in a sandboxed frame at its place on the canvas.',
+      'canvas.json: {"v":1,"title","pages":[{"id","name"}],"boards":{"Main.html":{"x","y","w","h","title","page","is_interactive"}},"order":[files back to front],"notes":{"<id>":{…}}}. x, y, w, h are canvas px. 80 px between frames in a row, 120 between rows; a web page is 1440 wide, a phone screen 390 × 844.',
+      'A note is a sticky (no kind; fill yellow|orange|red|pink|purple|blue|teal|green|gray|white; w), or kind title1 (one big heading over several boards; maxW), text (w, size s|m|l|xl|xxl or px), rect|oval|diamond (w, h, fill, color), section (a titled area that carries what lies on it), arrow|line (from/to item ids or a board file, label in text), pen (points), image (src) or task (text, status todo|doing|blocked|done, owner, lease_until, link, details, due).',
+      'Change a canvas that exists with ops, not by rewriting canvas.json: `kortix canvas ops <id>` (add, update, move, remove, arrange, align, order, connect, page.*, task.*) applies them to the newest version and never loses what a person did meanwhile. `kortix canvas get <id>` reads it as an outline with every id.',
+      'Tasks: `kortix canvas task claim <id> <task>` takes one for a lease (15 min by default); renew it while you work, then `task done`. A lease that runs out frees the task for others.',
+    ].join('\n'),
+    starter: `${JSON.stringify({ v: 1, title: 'Untitled canvas', launch: { view: 'canvas' }, pages: [], boards: { 'Main.html': { x: 0, y: 0, w: 1440, h: 900, title: 'Main' } }, order: ['Main.html'], notes: { t1: { kind: 'title1', x: 0, y: -260, text: 'Untitled canvas', maxW: 1440 } } }, null, 2)}\n`,
+  },
 ];
 
 /** A Markdown doc as the page Kortix serves: GFM, task lists, the doc stylesheet; `print` opens the print dialog. */
@@ -214,6 +235,11 @@ export function renderDoc(markdown: string, opts: { print: boolean }): string {
     : '';
   // A PDF is always light, whatever the reader's system theme (the kit honours data-theme).
   return `<!doctype html>\n<html lang="en"${opts.print ? ' data-theme="light"' : ''}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escaped}</title><style>${BRAND_FONTS_CSS}${BRAND_TOKENS_CSS}${ARTIFACT_PAGE_CSS}${ARTIFACT_DOC_CSS}</style>${mermaid}${print}</head>\n<body><main class="kx-doc">\n${html}</main></body></html>\n`;
+}
+
+/** A canvas's title: the `title` in its canvas.json. */
+export function canvasTitle(json: string): string | null {
+  return readCanvasTitle(json);
 }
 
 /** A doc's title: its first `# ` heading. */

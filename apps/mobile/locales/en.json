@@ -1448,6 +1448,7 @@
       "slides": "Slides",
       "sheet": "Sheets",
       "page": "Pages",
+      "canvas": "Canvases",
       "app": "Apps"
     },
     "empty": "Nothing in your library yet",

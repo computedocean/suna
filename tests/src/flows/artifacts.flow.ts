@@ -133,7 +133,7 @@ flow(
       volumeName = `kd-${drives[0]!.driveId.replace(/-/g, '').slice(0, 20)}`;
     });
 
-    await ctx.step('GET types → doc, html and file, each with a format; doc and html carry a starter, file (a binary document) none', async () => {
+    await ctx.step('GET types → doc, html and file (canvas only with its flag on, ART-5), each with a format; doc and html carry a starter, file (a binary document) none', async () => {
       const types = (await owner.get(TYPES, { params: p })).status(200).json<{ types: { type: string; starter: string; format: string }[] }>().types;
       if (types.map((t) => t.type).sort().join() !== 'doc,file,html') throw new Error(JSON.stringify(types.map((t) => t.type)));
       if (types.some((t) => !t.format)) throw new Error('a type lacks its format');

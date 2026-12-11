@@ -11,6 +11,7 @@
     "./my-kortix-agent": "./src/my-kortix-agent.ts",
     "./channel-descriptors": "./src/channel-descriptors.ts",
     "./artifact-doc": "./src/artifact-doc.ts",
+    "./canvas": "./src/canvas/index.ts",
     "./brand-css": "./src/brand-css.generated.ts",
     "./wordmark": "./src/wordmark.ts",
     "./pixel-mark": "./src/pixel-mark.ts",

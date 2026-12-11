@@ -26207,6 +26207,8 @@
     "newDoc": "Нови документ",
     "untitledDoc": "Документ без наслова",
     "untitledSheet": "Tabela bez naslova",
+    "untitledCanvas": "Platno bez naslova",
+    "canvasCreateFailed": "Platno nije moguće napraviti.",
     "history": "Историја",
     "historyEmpty": "Нема сачуваних верзија у скорашњој историји Датотека.",
     "saves": "{count} чувања",
@@ -26325,6 +26327,126 @@
       "undo": "Opozovi",
       "editTitle": "Uredi naslov",
       "chat": "Čat"
+    },
+    "canvas": {
+      "editDesign": "Uredi dizajn",
+      "design": {
+        "frameTitle": "Uređivanje {file}",
+        "editing": "Uređivanje: {name}",
+        "hint": "Klikni nešto da ga promeniš. Dvaput klikni tekst da ga prepišeš. Prevuci da pomeriš.",
+        "toolbar": "Izbor",
+        "status": {
+          "saved": "Sačuvano",
+          "saving": "Čuvanje…",
+          "unsaved": "Nije sačuvano",
+          "error": "Nije sačuvano"
+        },
+        "done": "Gotovo",
+        "loadFailed": "Ovu tablu nije moguće otvoriti",
+        "textStyle": "Stil teksta",
+        "styles": {
+          "title": "Naslov",
+          "heading": "Zaglavlje",
+          "subheading": "Podnaslov",
+          "body": "Tekst",
+          "small": "Malo"
+        },
+        "bold": "Podebljano",
+        "italic": "Kurziv",
+        "textColor": "Boja teksta",
+        "fill": "Ispuna",
+        "noFill": "Bez ispune",
+        "align": "Poravnanje",
+        "alignLeft": "Levo",
+        "alignCenter": "Sredina",
+        "alignRight": "Desno",
+        "more": "Još",
+        "duplicate": "Dupliraj",
+        "moveUp": "Pomeri gore",
+        "moveDown": "Pomeri dole",
+        "editHtml": "Uredi HTML",
+        "htmlTitle": "HTML za {name}",
+        "apply": "Primeni",
+        "delete": "Obriši"
+      },
+      "loadFailed": "Ovo platno nije moguće otvoriti.",
+      "retry": "Pokušaj ponovo",
+      "empty": "Izaberi alat ispod ili zamoli Kortix da složi platno.",
+      "emptyReadOnly": "Ovo platno je prazno.",
+      "newBoard": "Tabla {n}",
+      "newSection": "Odeljak",
+      "pageN": "Strana {n}",
+      "addPage": "Dodaj stranu",
+      "renamePage": "Preimenuj stranu",
+      "deletePage": "Obriši stranu",
+      "ask": "Pitaj Kortix",
+      "send": "Pošalji",
+      "askPlaceholder": "Pitaj Kortix o ovom platnu…",
+      "askPlaceholderSelection": "Pitaj Kortix o {n} izabranih…",
+      "askCanvas": "{text}\n\n(Na platnu „{title}”.)",
+      "askSelection": "{text}\n\n(Na platnu „{title}”, o: {items}.)",
+      "zoomIn": "Uvećaj",
+      "zoomOut": "Umanji",
+      "zoomFit": "Prikaži sve",
+      "zoomSelection": "Prikaži izbor",
+      "zoom100": "Uvećanje 100%",
+      "fill": "Ispuna",
+      "size": "Veličina",
+      "interact": "Koristi",
+      "openBoard": "Otvori u novoj kartici",
+      "duplicate": "Dupliraj",
+      "more": "Rasporedi",
+      "front": "Na vrh",
+      "back": "Na dno",
+      "arrangeRow": "Rasporedi u red",
+      "arrangeColumn": "Rasporedi u kolonu",
+      "arrangeGrid": "Rasporedi u mrežu",
+      "alignLeft": "Poravnaj levo",
+      "alignTop": "Poravnaj gore",
+      "lock": "Zaključaj",
+      "unlock": "Otključaj",
+      "delete": "Obriši",
+      "release": "Oslobodi od {owner}",
+      "tools": {
+        "select": "Izbor",
+        "hand": "Ruka",
+        "text": "Tekst",
+        "board": "Tabla",
+        "sticky": "Lepljiva beleška",
+        "pen": "Olovka",
+        "shapes": "Oblici",
+        "rect": "Pravougaonik",
+        "oval": "Elipsa",
+        "diamond": "Romb",
+        "arrow": "Strelica",
+        "line": "Linija",
+        "section": "Odeljak",
+        "task": "Zadatak"
+      },
+      "fills": {
+        "yellow": "Žuta",
+        "orange": "Narandžasta",
+        "red": "Crvena",
+        "pink": "Roze",
+        "purple": "Ljubičasta",
+        "blue": "Plava",
+        "teal": "Tirkizna",
+        "green": "Zelena",
+        "gray": "Siva"
+      },
+      "sizes": {
+        "s": "Malo",
+        "m": "Srednje",
+        "l": "Veliko",
+        "xl": "Vrlo veliko",
+        "xxl": "Ogromno"
+      },
+      "status": {
+        "todo": "Za uraditi",
+        "doing": "U toku",
+        "blocked": "Blokiran",
+        "done": "Gotov"
+      }
     },
     "sheet": {
       "loadError": "Ova tabela ne može da se otvori.",
@@ -28552,6 +28674,7 @@
     "artifactSheet": "Табела",
     "artifactSlides": "Слајдови",
     "artifactPdf": "PDF",
+    "artifactCanvas": "Platno",
     "artifactUpdated": "Ažurirano {date}"
   },
   "subscriptionUsage": {
@@ -29515,7 +29638,8 @@
       "sheet": "Tabele",
       "doc": "Dokumenti",
       "pdf": "PDF-ovi",
-      "page": "Stranice"
+      "page": "Stranice",
+      "canvas": "Platna"
     },
     "kind": {
       "app": "Aplikacija",
@@ -29524,6 +29648,7 @@
       "doc": "Dokument",
       "pdf": "PDF",
       "page": "Stranica",
+      "canvas": "Platno",
       "folder": "Fascikla"
     },
     "empty": {
@@ -29542,6 +29667,10 @@
       "page": {
         "title": "Još nema stranica",
         "description": "Veb stranice koje agenti objave pojavljuju se ovde."
+      },
+      "canvas": {
+        "title": "Još nema platna",
+        "description": "Platna koja ti i tvoji agenti napravite pojavljuju se ovde."
       },
       "app": {
         "title": "Još nema aplikacija",

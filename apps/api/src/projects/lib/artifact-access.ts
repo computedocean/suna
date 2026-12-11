@@ -58,6 +58,7 @@ export async function authorizeArtifactCaller(c: Context, projectId: string, mod
     manageAny,
     artifactWrite,
     editShares: resolveFeatureFlag(loaded.row.metadata, 'artifact_feature_flag'),
+    canvas: resolveFeatureFlag(loaded.row.metadata, 'canvas'),
     privateFolders: folders.visible,
     allPrivateFolders: folders.all,
     channelFolder,

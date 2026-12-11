@@ -224,6 +224,7 @@ const COMMAND_HANDLERS: Record<string, RootCommandHandler> = {
   bots: (rest) => import('./commands/bots.ts').then((m) => m.runBots(rest)),
   evals: (rest) => import('./commands/evals.ts').then((m) => m.runEvals(rest)),
   artifacts: (rest) => import('./commands/artifacts.ts').then((m) => m.runArtifacts(rest)),
+  canvas: (rest) => import('./commands/canvas.ts').then((m) => m.runCanvas(rest)),
   capture: (rest) => import('./commands/capture.ts').then((m) => m.runCapture(rest)),
   spaces: (rest) => import('./commands/spaces.ts').then((m) => m.runSpaces(rest)),
   loop: (rest) => import('./commands/reminders.ts').then((m) => m.runReminders(rest, true)),

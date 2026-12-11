@@ -22,6 +22,7 @@ import { createArtifactContentRateLimitMiddleware } from '../middleware/rate-lim
 import { PUBLIC_SHARE_SANDBOX_CSP } from '../sandbox-proxy/routes/public-share';
 import { isUuid } from '../shared/validate';
 import { DriveStorageError, driveStorageAvailable } from '../drives/volumes';
+import { CanvasError, parseCanvas, renderCanvasPage } from '@kortix/shared/canvas';
 import { renderDoc, resolveArtifactKind } from './formats';
 import { artifactPrivateFolder, artifactPublicContentUrl, contentServed, contentTypeFor, getArtifactById, normalizeArtifactPath, readArtifactFile, topLevelFiles, type ArtifactRow } from './service';
 
@@ -136,6 +137,18 @@ async function serve(c: Context, row: ArtifactRow | null, at: string | null, res
   if (download) headers['Content-Disposition'] = attachmentDisposition(found.path);
   if (found.path === row.entry && row.type === 'doc' && !download) {
     const html = renderDoc(await found.response.text(), { print: c.req.query('print') === '1' });
+    return c.body(html, 200, { ...headers, 'Content-Type': 'text/html; charset=utf-8' });
+  }
+  if (found.path === row.entry && row.type === 'canvas' && !download && c.req.query('raw') !== '1') {
+    // The canvas as a page: every board framed by its relative path, so the folder serves the rest.
+    const text = await found.response.text();
+    let html: string;
+    try {
+      html = renderCanvasPage(parseCanvas(text), { thumb: c.req.query('thumb') === '1' });
+    } catch (err) {
+      if (!(err instanceof CanvasError)) throw err;
+      html = `<!doctype html><meta charset="utf-8"><title>Canvas</title><body style="font:14px system-ui;color:#666;display:grid;place-items:center;height:90vh;margin:0">This canvas cannot be drawn: ${err.message.replace(/[<>&"]/g, (ch) => `&#${ch.charCodeAt(0)};`)}</body>`;
+    }
     return c.body(html, 200, { ...headers, 'Content-Type': 'text/html; charset=utf-8' });
   }
   // Every HTML page a public link serves, not only the entry: a copy of the deck under another

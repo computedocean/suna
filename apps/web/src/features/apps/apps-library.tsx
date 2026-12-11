@@ -7,6 +7,7 @@ import { Tabs, TabsList, TabsTrigger } from '@kortix/ui/tabs';
 import {
   AppWindowIcon,
   BrowserIcon,
+  ShapesIcon,
   FilePdfIcon,
   FileTextIcon,
   PresentationChartIcon,
@@ -21,7 +22,7 @@ import {
  * kind. A PDF is a document: it sits under Docs and keeps its own label.
  */
 export type { ArtifactKind };
-export const LIBRARY_TABS = ['all', 'doc', 'slides', 'sheet', 'page', 'app'] as const;
+export const LIBRARY_TABS = ['all', 'doc', 'slides', 'sheet', 'page', 'canvas', 'app'] as const;
 export type LibraryTab = (typeof LIBRARY_TABS)[number];
 
 /** What one card or row shows: an App, or an artifact of one kind. */
@@ -36,6 +37,7 @@ export const KIND_ICON: Record<LibraryKind, Icon> = {
   slides: PresentationChartIcon,
   sheet: TableIcon,
   page: BrowserIcon,
+  canvas: ShapesIcon,
 };
 
 /** The glyph a tab's empty state draws: its kind's, and the grid for All. */

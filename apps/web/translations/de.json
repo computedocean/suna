@@ -26207,6 +26207,8 @@
     "newDoc": "Neues Dokument",
     "untitledDoc": "Unbenanntes Dokument",
     "untitledSheet": "Unbenannte Tabelle",
+    "untitledCanvas": "Unbenannte Leinwand",
+    "canvasCreateFailed": "Die Leinwand konnte nicht erstellt werden.",
     "history": "Verlauf",
     "historyEmpty": "Keine Speicherstände im letzten Dateien-Verlauf.",
     "saves": "{count} Speicherstände",
@@ -26325,6 +26327,126 @@
       "undo": "Rückgängig",
       "editTitle": "Titel bearbeiten",
       "chat": "Chat"
+    },
+    "canvas": {
+      "editDesign": "Design bearbeiten",
+      "design": {
+        "frameTitle": "{file} bearbeiten",
+        "editing": "{name} bearbeiten",
+        "hint": "Klicke etwas an, um es zu ändern. Doppelklicke Wörter, um sie neu zu schreiben. Ziehe, um zu verschieben.",
+        "toolbar": "Auswahl",
+        "status": {
+          "saved": "Gespeichert",
+          "saving": "Speichert…",
+          "unsaved": "Nicht gespeichert",
+          "error": "Nicht gespeichert"
+        },
+        "done": "Fertig",
+        "loadFailed": "Dieses Board ließ sich nicht öffnen",
+        "textStyle": "Textstil",
+        "styles": {
+          "title": "Titel",
+          "heading": "Überschrift",
+          "subheading": "Zwischentitel",
+          "body": "Text",
+          "small": "Klein"
+        },
+        "bold": "Fett",
+        "italic": "Kursiv",
+        "textColor": "Textfarbe",
+        "fill": "Füllung",
+        "noFill": "Keine Füllung",
+        "align": "Ausrichten",
+        "alignLeft": "Links",
+        "alignCenter": "Mitte",
+        "alignRight": "Rechts",
+        "more": "Mehr",
+        "duplicate": "Duplizieren",
+        "moveUp": "Nach oben",
+        "moveDown": "Nach unten",
+        "editHtml": "HTML bearbeiten",
+        "htmlTitle": "HTML von {name}",
+        "apply": "Übernehmen",
+        "delete": "Löschen"
+      },
+      "loadFailed": "Diese Leinwand konnte nicht geöffnet werden.",
+      "retry": "Erneut versuchen",
+      "empty": "Wähle unten ein Werkzeug oder bitte Kortix, die Leinwand zu gestalten.",
+      "emptyReadOnly": "Diese Leinwand ist leer.",
+      "newBoard": "Board {n}",
+      "newSection": "Bereich",
+      "pageN": "Seite {n}",
+      "addPage": "Seite hinzufügen",
+      "renamePage": "Seite umbenennen",
+      "deletePage": "Seite löschen",
+      "ask": "Kortix fragen",
+      "send": "Senden",
+      "askPlaceholder": "Kortix zu dieser Leinwand fragen…",
+      "askPlaceholderSelection": "Kortix zu den {n} ausgewählten fragen…",
+      "askCanvas": "{text}\n\n(Auf der Leinwand „{title}“.)",
+      "askSelection": "{text}\n\n(Auf der Leinwand „{title}“, zu: {items}.)",
+      "zoomIn": "Vergrößern",
+      "zoomOut": "Verkleinern",
+      "zoomFit": "Alles anzeigen",
+      "zoomSelection": "Auswahl anzeigen",
+      "zoom100": "Auf 100 % zoomen",
+      "fill": "Füllung",
+      "size": "Größe",
+      "interact": "Bedienen",
+      "openBoard": "In neuem Tab öffnen",
+      "duplicate": "Duplizieren",
+      "more": "Anordnen",
+      "front": "Nach vorne",
+      "back": "Nach hinten",
+      "arrangeRow": "In einer Reihe anordnen",
+      "arrangeColumn": "In einer Spalte anordnen",
+      "arrangeGrid": "Im Raster anordnen",
+      "alignLeft": "Links ausrichten",
+      "alignTop": "Oben ausrichten",
+      "lock": "Sperren",
+      "unlock": "Entsperren",
+      "delete": "Löschen",
+      "release": "Von {owner} freigeben",
+      "tools": {
+        "select": "Auswählen",
+        "hand": "Hand",
+        "text": "Text",
+        "board": "Artboard",
+        "sticky": "Haftnotiz",
+        "pen": "Stift",
+        "shapes": "Formen",
+        "rect": "Rechteck",
+        "oval": "Ellipse",
+        "diamond": "Raute",
+        "arrow": "Pfeil",
+        "line": "Linie",
+        "section": "Bereich",
+        "task": "Aufgabe"
+      },
+      "fills": {
+        "yellow": "Gelb",
+        "orange": "Orange",
+        "red": "Rot",
+        "pink": "Rosa",
+        "purple": "Lila",
+        "blue": "Blau",
+        "teal": "Petrol",
+        "green": "Grün",
+        "gray": "Grau"
+      },
+      "sizes": {
+        "s": "Klein",
+        "m": "Mittel",
+        "l": "Groß",
+        "xl": "Sehr groß",
+        "xxl": "Riesig"
+      },
+      "status": {
+        "todo": "Offen",
+        "doing": "In Arbeit",
+        "blocked": "Blockiert",
+        "done": "Erledigt"
+      }
     },
     "sheet": {
       "loadError": "Diese Tabelle konnte nicht geöffnet werden.",
@@ -28552,6 +28674,7 @@
     "artifactSheet": "Tabelle",
     "artifactSlides": "Folien",
     "artifactPdf": "PDF",
+    "artifactCanvas": "Leinwand",
     "artifactUpdated": "Aktualisiert am {date}"
   },
   "subscriptionUsage": {
@@ -29515,7 +29638,8 @@
       "sheet": "Tabellen",
       "doc": "Dokumente",
       "pdf": "PDFs",
-      "page": "Seiten"
+      "page": "Seiten",
+      "canvas": "Leinwände"
     },
     "kind": {
       "app": "App",
@@ -29524,6 +29648,7 @@
       "doc": "Dokument",
       "pdf": "PDF",
       "page": "Seite",
+      "canvas": "Leinwand",
       "folder": "Ordner"
     },
     "empty": {
@@ -29542,6 +29667,10 @@
       "page": {
         "title": "Noch keine Seiten",
         "description": "Webseiten, die Agenten veröffentlichen, erscheinen hier."
+      },
+      "canvas": {
+        "title": "Noch keine Leinwände",
+        "description": "Leinwände, die du und deine Agents erstellen, erscheinen hier."
       },
       "app": {
         "title": "Noch keine Apps",

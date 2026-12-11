@@ -134,7 +134,8 @@ const COVER =
  */
 export const LIBRARY_ROW =
   'group/row hover:bg-hover focus-within:bg-hover relative flex h-14 items-center gap-3 rounded-lg px-2 transition-colors duration-(--duration-fast)';
-export function CreatingCard() {
+/** The new artifact while the server writes it, under the title it will have. */
+export function CreatingCard({ title }: { title?: string }) {
   const t = useTranslations('artifacts');
   return (
     <div className={CARD} aria-busy>
@@ -145,7 +146,7 @@ export function CreatingCard() {
       </div>
       <div className={CARD_FOOTER}>
         <span className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate text-sm font-medium">{t('untitledDoc')}</span>
+          <span className="truncate text-sm font-medium">{title || t('untitledDoc')}</span>
           <span className="text-muted-foreground truncate text-xs">{t('creating')}</span>
         </span>
       </div>
