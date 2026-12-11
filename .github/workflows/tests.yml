@@ -13,6 +13,8 @@ name: Tests
 #   3. once when someone adds the `test` label to a pull request into `dev`
 #   4. on `workflow_dispatch`
 #
+# The isolated authorization fixture also runs independently on normal PR
+# updates into `dev`. It does not activate the full contract matrix.
 # A push to `dev` and the pull request into `staging` run nothing.
 #
 # `trunk-report` comments on the commit when the nightly run is red and its
@@ -310,6 +312,37 @@ jobs:
             !tests/test-results/deployment-bypass-state.json
           if-no-files-found: warn
           retention-days: 14
+
+  authorization-fixture:
+    name: Authorization HTTP fixture
+    if: github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.action != 'labeled' && !github.event.pull_request.draft
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.4
+      - name: Install workspace dependencies
+        run: corepack enable pnpm && pnpm install --frozen-lockfile
+        env:
+          npm_config_engine_strict: 'false'
+      - name: Run the isolated authorization fixture
+        run: pnpm test -- --db-only integration-authorization-http-matrix
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: authorization-http-matrix
+          path: tests/test-results/authorization-http-matrix.json
+          if-no-files-found: error
 
   trunk-report:
     name: trunk verdict

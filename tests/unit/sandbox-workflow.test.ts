@@ -272,12 +272,13 @@ describe('native test-lane workflow', () => {
     expect(testWorkflow).not.toMatch(/^  decide:/m);
   });
 
-  test('no workflow runs a job on a pull request into dev by itself', () => {
-    // A pull request into `dev` is mergeable the moment it opens. CI runs on
-    // pull requests into `staging` and `prod`, and after the merge on `dev`.
-    // Two workflows listen to pull requests into `dev`, and each runs a job
-    // only when a person adds its label: tests.yml (`test`) and
-    // deploy-preview.yml (`preview`). Both gates are pinned above.
+  test('only the isolated authorization fixture runs on ordinary dev pull request updates', () => {
+    const fixture = testWorkflow.slice(testWorkflow.indexOf('\n  authorization-fixture:'), testWorkflow.indexOf('\n  trunk-report:'));
+    expect(fixture).toContain("if: github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.action != 'labeled' && !github.event.pull_request.draft");
+    expect(fixture).toContain('run: pnpm test -- --db-only integration-authorization-http-matrix');
+    expect(fixture).toContain('persist-credentials: false');
+    expect(fixture).not.toContain('secrets.');
+    // The full contract lanes and preview retain their explicit label gates.
     const labelGated = new Set(['tests.yml', 'deploy-preview.yml']);
     const dir = resolve(root, '.github/workflows');
     const offenders = readdirSync(dir)
