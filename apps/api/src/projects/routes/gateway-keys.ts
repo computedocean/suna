@@ -122,9 +122,9 @@ export function registerGatewayKeysRoutes(): void {
     createRoute({
       method: 'delete',
       path: '/{workspaceId}/gateway/keys/{keyId}',
-      operationId: 'gateway.keys.delete',
+      operationId: PERSON_APPROVED_OPERATION.REVOKE_GATEWAY_KEY,
       'x-kortix-action': PROJECT_ACTIONS.PROJECT_GATEWAY_KEYS_MANAGE,
-      'x-kortix-exposure': 'human',
+      'x-kortix-exposure': 'agent',
       tags: ['gateway'],
       summary: 'Revoke a project LLM gateway API key',
       ...auth,
@@ -134,21 +134,18 @@ export function registerGatewayKeysRoutes(): void {
       responses: { 200: json(z.any(), 'Gateway API key revoked'), ...errors(403, 404) },
     }),
     async (c) => {
-      if (isProjectSessionPrincipal(c)) throw buildDenialError(PROJECT_ACTIONS.PROJECT_GATEWAY_KEYS_MANAGE, 'agent_human_only_action');
       const projectId = workspaceIdParam(c);
       const keyId = c.req.param('keyId');
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
-      if (!(await projectCapabilityAllowed(
-        c,
-        loaded.userId,
-        loaded.row.accountId,
-        projectId,
-        PROJECT_ACTIONS.PROJECT_GATEWAY_KEYS_MANAGE,
-      ))) {
-        return c.json({ error: 'You do not have permission to manage gateway keys' }, 403);
-      }
-      const ok = await revokeGatewayKey(projectId, keyId);
+      const actor = await actorOf(c, loaded.row.accountId);
+      const ok = await withDbTransaction(async () => {
+        const person = isProjectSessionPrincipal(c)
+          ? (await approvedOperationPerson(actor, projectId, PERSON_APPROVED_OPERATION.REVOKE_GATEWAY_KEY)).person
+          : actor;
+        await assertAuthorized(person, PROJECT_ACTIONS.PROJECT_GATEWAY_KEYS_MANAGE, { type: 'project', id: projectId });
+        return revokeGatewayKey(projectId, keyId);
+      });
       return c.json({ ok });
     },
   );

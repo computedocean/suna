@@ -7,6 +7,10 @@ import { HTTPException } from 'hono/http-exception';
 import { enforceRateLimit } from '../middleware/rate-limit';
 import { TokenBucketRateLimiter } from '../shared/rate-limit';
 import { RATE_LIMIT_EXCEEDED_ACTION } from '../shared/rate-limit-audit';
+import { isProjectSessionPrincipal } from '../iam/agent-scope';
+import type { PERSON_APPROVED_OPERATION } from '../iam/kortix-rules';
+
+type SubscriptionOperation = typeof PERSON_APPROVED_OPERATION.CANCEL_SUBSCRIPTION | typeof PERSON_APPROVED_OPERATION.REACTIVATE_SUBSCRIPTION;
 
 // ponytail: replica-local runaway protection, use a shared bucket if fleet-wide quotas become necessary.
 const billingWriteLimiter = new TokenBucketRateLimiter('billing_write');
@@ -33,13 +37,31 @@ export async function resolveBillingWriteAccountId(
   c: Context,
   source: 'query' | 'body' = 'body',
   budget: 'write' | 'preview' = 'write',
+  operation?: SubscriptionOperation,
 ): Promise<string> {
   const accountId = await resolveScopedAccountId(c, source);
-  await assertAuthorized(await actorOf(c, accountId), ACCOUNT_ACTIONS.BILLING_WRITE);
+  const actor = await actorOf(c, accountId);
+  let actorUserId = actor.userId;
+  if (operation && isProjectSessionPrincipal(c)) {
+    const [{ approvedOperationPerson }, { withDbTransaction }, { workspaceIdOfAccount }] = await Promise.all([
+      import('../iam/approved-operation-person'),
+      import('../shared/db'),
+      import('../workspaces/surface'),
+    ]);
+    actorUserId = await withDbTransaction(async () => {
+      const workspaceId = await workspaceIdOfAccount(accountId);
+      if (!workspaceId) throw new HTTPException(403, { message: 'Billing approval requires a single active workspace.' });
+      const { person } = await approvedOperationPerson(actor, workspaceId, operation);
+      await assertAuthorized(person, ACCOUNT_ACTIONS.BILLING_WRITE);
+      return person.userId;
+    });
+  } else {
+    await assertAuthorized(actor, ACCOUNT_ACTIONS.BILLING_WRITE);
+  }
   const limiter = budget === 'preview' ? billingPreviewLimiter : billingWriteLimiter;
   const denied = await enforceRateLimit(c, limiter, accountId, { limit: 5, windowMs: 60_000 }, {
     accountId,
-    actorUserId: c.get('userId'),
+    actorUserId,
     action: RATE_LIMIT_EXCEEDED_ACTION,
     resourceType: 'billing',
     resourceId: accountId,

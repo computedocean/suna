@@ -1,8 +1,10 @@
 import { assertAuthorized } from '../../iam/authorize';
 import { actorOf } from '../../iam/actor';
 import { ACCOUNT_ACTIONS } from '../../iam/actions';
+import { PERSON_APPROVED_OPERATION } from '../../iam/kortix-rules';
 import { createRoute, z } from '@hono/zod-openapi';
 import type { AppEnv } from '../../types';
+import type { Context } from 'hono';
 import {
   createPortalSession,
   cancelSubscription,
@@ -24,6 +26,20 @@ import { resolveAccountBilling } from '../services/billing-cache';
 import { notifySales } from '../services/enterprise-sales';
 import { createOfferCheckout } from '../services/enterprise-contracts';
 import { OpaqueBody, OpaqueSchema } from './opaque-schema';
+import { isProjectSessionPrincipal } from '../../iam/agent-scope';
+import { HTTPException } from 'hono/http-exception';
+
+const SubscriptionTarget = z.object({
+  account_id: z.string().optional(),
+  subscription_id: z.string().min(1).optional().openapi({ description: 'Required for agent approval: the active subscription from billing account state.' }),
+  feedback: z.string().optional(),
+}).passthrough();
+
+function approvedSubscriptionId(c: Context<AppEnv>, value: unknown): string | undefined {
+  if (!isProjectSessionPrincipal(c)) return undefined;
+  if (typeof value !== 'string' || !value) throw new HTTPException(400, { message: 'Name the subscription_id from the workspace billing state.' });
+  return value;
+}
 
 export const subscriptionsRouter = makeOpenApiApp<AppEnv>();
 
@@ -234,21 +250,22 @@ subscriptionsRouter.openapi(
   createRoute({
     method: 'post',
     path: '/cancel-subscription',
-    operationId: 'billing.subscription.cancel',
+    operationId: PERSON_APPROVED_OPERATION.CANCEL_SUBSCRIPTION,
     'x-kortix-action': ACCOUNT_ACTIONS.BILLING_WRITE,
-    'x-kortix-exposure': 'human',
+    'x-kortix-exposure': 'agent',
     tags: ['billing'],
     summary: 'Cancel the active subscription',
     ...auth,
-    request: { body: { required: false, content: { 'application/json': { schema: OpaqueBody } } } },
-    responses: { 200: json(OpaqueSchema, 'Cancellation result'), ...errors(429) },
+    request: { body: { required: false, content: { 'application/json': { schema: SubscriptionTarget } } } },
+    responses: { 200: json(OpaqueSchema, 'Cancellation result'), ...errors(400, 403, 409, 429) },
   }),
   async (c) => {
-    const accountId = await resolveBillingWriteAccountId(c, 'body');
+    const accountId = await resolveBillingWriteAccountId(c, 'body', 'write', PERSON_APPROVED_OPERATION.CANCEL_SUBSCRIPTION);
     const body = await readJsonObject(c);
     const result = await cancelSubscription(
       accountId,
       typeof body.feedback === 'string' ? body.feedback : undefined,
+      approvedSubscriptionId(c, body.subscription_id),
     );
     return c.json(result);
   },
@@ -258,18 +275,19 @@ subscriptionsRouter.openapi(
   createRoute({
     method: 'post',
     path: '/reactivate-subscription',
-    operationId: 'billing.subscription.reactivate',
+    operationId: PERSON_APPROVED_OPERATION.REACTIVATE_SUBSCRIPTION,
     'x-kortix-action': ACCOUNT_ACTIONS.BILLING_WRITE,
-    'x-kortix-exposure': 'human',
+    'x-kortix-exposure': 'agent',
     tags: ['billing'],
     summary: 'Reactivate a cancelled subscription',
     ...auth,
-    request: { body: { required: false, content: { 'application/json': { schema: OpaqueBody } } } },
-    responses: { 200: json(OpaqueSchema, 'Reactivation result'), ...errors(429) },
+    request: { body: { required: false, content: { 'application/json': { schema: SubscriptionTarget } } } },
+    responses: { 200: json(OpaqueSchema, 'Reactivation result'), ...errors(400, 403, 409, 429) },
   }),
   async (c) => {
-    const accountId = await resolveBillingWriteAccountId(c, 'body');
-    const result = await reactivateSubscription(accountId);
+    const accountId = await resolveBillingWriteAccountId(c, 'body', 'write', PERSON_APPROVED_OPERATION.REACTIVATE_SUBSCRIPTION);
+    const body = await readJsonObject(c);
+    const result = await reactivateSubscription(accountId, approvedSubscriptionId(c, body.subscription_id));
     return c.json(result);
   },
 );

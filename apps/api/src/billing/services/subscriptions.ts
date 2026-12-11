@@ -413,8 +413,15 @@ export async function createPortalSession(accountId: string, returnUrl: string, 
   return { portal_url: session.url };
 }
 
-export async function cancelSubscription(accountId: string, feedback?: string) {
+function assertApprovedSubscription(current: string | null | undefined, approved?: string): void {
+  if (approved !== undefined && current !== approved) {
+    throw new BillingError('The active subscription changed. Review the current subscription and request approval again.', 409);
+  }
+}
+
+export async function cancelSubscription(accountId: string, feedback?: string, approvedSubscriptionId?: string) {
   const account = await getCreditAccount(accountId);
+  assertApprovedSubscription(account?.stripeSubscriptionId, approvedSubscriptionId);
   if (!account?.stripeSubscriptionId) throw new SubscriptionError('No active subscription');
 
   if (account.commitmentType && account.commitmentEndDate) {
@@ -447,8 +454,9 @@ export async function cancelSubscription(accountId: string, feedback?: string) {
   };
 }
 
-export async function reactivateSubscription(accountId: string) {
+export async function reactivateSubscription(accountId: string, approvedSubscriptionId?: string) {
   const account = await getCreditAccount(accountId);
+  assertApprovedSubscription(account?.stripeSubscriptionId, approvedSubscriptionId);
   if (!account?.stripeSubscriptionId) throw new SubscriptionError('No subscription to reactivate');
 
   const stripe = getStripe();

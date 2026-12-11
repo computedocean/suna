@@ -353,6 +353,10 @@ const GOVERNANCE_OPERATIONS: ReadonlySet<string> = new Set([
 export const PERSON_APPROVED_OPERATION = {
   CREATE_SERVICE_ACCOUNT_SECRET: 'secrets.service_account.create',
   LIST_GATEWAY_KEYS: 'gateway.keys.list',
+  REVOKE_GATEWAY_KEY: 'gateway.keys.delete',
+  CANCEL_SUBSCRIPTION: 'billing.subscription.cancel',
+  REACTIVATE_SUBSCRIPTION: 'billing.subscription.reactivate',
+  CLOSE_WORKSPACE: 'workspaces.delete',
 } as const;
 export type PersonApprovedOperation = (typeof PERSON_APPROVED_OPERATION)[keyof typeof PERSON_APPROVED_OPERATION];
 

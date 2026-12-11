@@ -53,7 +53,8 @@ export type WorkspaceLifecycleErrorCode =
   | 'workspace_not_deleting'
   | 'workspace_deletion_in_progress'
   | 'workspace_setup_not_required'
-  | 'workspace_has_project';
+  | 'workspace_has_project'
+  | 'workspace_ambiguous';
 
 /** A lifecycle refusal. Routes answer `status` with `{ error, code, workspace_id }`. */
 export class WorkspaceLifecycleError extends Error {
@@ -150,7 +151,7 @@ async function bustIamCache(accountId: string): Promise<void> {
  * K2: delete a workspace. Idempotent: a workspace that is already closing
  * answers its scheduled date again. Authorization is the caller's.
  */
-export async function closeWorkspace(input: { workspaceId: WorkspaceId; actorUserId: string }): Promise<CloseWorkspaceResult> {
+export async function closeWorkspace(input: { workspaceId: WorkspaceId; actorUserId: string }, approve?: (workspace: WorkspaceRecord) => Promise<string>): Promise<CloseWorkspaceResult> {
   await assertGitHostingSourceDeletable({ projectId: input.workspaceId });
   const record = await getWorkspace(input.workspaceId);
   if (!record) throw notFound(input.workspaceId);
@@ -159,6 +160,7 @@ export async function closeWorkspace(input: { workspaceId: WorkspaceId; actorUse
   }
 
   if (record.splitPending) {
+    if (approve) throw new WorkspaceLifecycleError('workspace_ambiguous', 409, 'Close a legacy shared-account workspace yourself.', input.workspaceId);
     // A legacy account that still holds other workspaces: archive this
     // project row only (the behavior before K2). The split_pending trigger
     // clears the flag when one active project row remains.
@@ -177,12 +179,20 @@ export async function closeWorkspace(input: { workspaceId: WorkspaceId; actorUse
   try {
     requestId = await withDbTransaction(async () => {
       if (record.projectId) await lockProjectRow(record.projectId);
+      let actorUserId = input.actorUserId;
+      if (approve) {
+        const live = await getWorkspace(input.workspaceId);
+        if (!live || live.accountId !== record.accountId || live.splitPending || live.lifecycle !== 'active') {
+          throw new WorkspaceLifecycleError('workspace_ambiguous', 409, 'The workspace changed before its closure could run.', input.workspaceId);
+        }
+        actorUserId = await approve(live);
+      }
       await assertGitHostingSourceDeletable({ projectId: record.projectId ?? undefined, accountId: record.accountId });
       const [request] = await db
         .insert(accountDeletionRequests)
         .values({
           accountId: record.accountId,
-          userId: input.actorUserId,
+          userId: actorUserId,
           scheduledFor: scheduledFor.toISOString(),
           requestedAt: now.toISOString(),
           reason: WORKSPACE_CLOSE_REASON,
@@ -193,12 +203,12 @@ export async function closeWorkspace(input: { workspaceId: WorkspaceId; actorUse
       const { revokeAccountCredentials } = await import('../billing/services/account-deletion');
       // Workspace credentials only: a personal key and an unbound OAuth grant
       // act as their person in every other workspace (revokeAccountCredentials).
-      await revokeAccountCredentials(record.accountId, input.actorUserId, 'workspace');
+      await revokeAccountCredentials(record.accountId, actorUserId, 'workspace');
       // Stop automations. `automations_paused_at` = the request's
       // `requested_at` marks a pause the close made, so restore resumes only that.
       await db
         .update(accounts)
-        .set({ automationsPausedAt: now, automationsPausedBy: input.actorUserId })
+        .set({ automationsPausedAt: now, automationsPausedBy: actorUserId })
         .where(and(eq(accounts.accountId, record.accountId), isNull(accounts.automationsPausedAt)));
       // A closed workspace runs nothing: no "Run just this one" survives the close.
       await clearTriggerPauseExemptions({ accountId: record.accountId });

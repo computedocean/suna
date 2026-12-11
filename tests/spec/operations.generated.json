@@ -1039,7 +1039,7 @@
     "typed": true,
     "operation_id": "gateway.keys.delete",
     "action": "project.gateway.keys.manage",
-    "exposure": "human",
+    "exposure": "agent",
     "summary": "Revoke a workspace LLM gateway API key",
     "tags": [
       "workspaces"
@@ -4189,6 +4189,18 @@
     "action": "project.artifact.read",
     "exposure": "agent",
     "summary": "Read an artifact: its metadata, its files now or at a version, and a signed URL",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/artifacts/:artifactId/canvas",
+    "typed": true,
+    "operation_id": "artifacts.canvas.get",
+    "action": "project.artifact.read",
+    "exposure": "agent",
+    "summary": "Read a canvas",
     "tags": [
       "workspaces"
     ]
@@ -8825,7 +8837,7 @@
     "typed": true,
     "operation_id": "billing.subscription.cancel",
     "action": "billing.write",
-    "exposure": "human",
+    "exposure": "agent",
     "summary": "Cancel the active subscription",
     "tags": [
       "billing"
@@ -9025,7 +9037,7 @@
     "typed": true,
     "operation_id": "billing.subscription.reactivate",
     "action": "billing.write",
-    "exposure": "human",
+    "exposure": "agent",
     "summary": "Reactivate a cancelled subscription",
     "tags": [
       "billing"
@@ -10751,6 +10763,18 @@
     "action": "project.artifact.write",
     "exposure": "agent",
     "summary": "Publish new files as an artifact (into your folder in Files)",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/artifacts/:artifactId/canvas",
+    "typed": true,
+    "operation_id": "artifacts.canvas.ops",
+    "action": "project.artifact.write",
+    "exposure": "agent",
+    "summary": "Change a canvas with ops",
     "tags": [
       "workspaces"
     ]
