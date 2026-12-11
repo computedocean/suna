@@ -6,6 +6,9 @@ import type { AgentGrant } from '@kortix/db';
 import {
   AD20_COMPARES_PATH_GRANTS,
   AGENT_CONTENT_KEYS,
+  AGENT_WRITE_KEYS,
+  skillReadLevel,
+  skillsAdded,
   agentFileDeclarationIssue,
   agentHoldsAgent,
   agentPermissionLinesChanged,
@@ -1024,6 +1027,107 @@ describe('PR4 agentPermissionLinesChanged (AD13, T19): the raw block per file of
     const content = file('    prompt: changed\n    description: After\n    title: Alpha\n    model: synthetic/model\n    temperature: 0.2\n    color: blue\n    primary: true\n');
     expect(agentPermissionLinesChanged(before, content)).toBe(false);
     expect([...AGENT_CONTENT_KEYS].sort()).toEqual(['color', 'context', 'description', 'hidden', 'mode', 'model', 'primary', 'prompt', 'steps', 'temperature', 'title', 'top_p', 'variant']);
+  });
+});
+
+describe('PR4c (A7.5, M4 + AD39): write may change an agent\'s skills list; adding a skill needs read on it', () => {
+  const file = (block: string) => `agents:\n  alpha:\n    prompt: hi\n${block}`;
+  const ROOT = 'skills:\n  triage: skills/triage\n  vault: skills/vault\n';
+  /** A merged manifest: the registry and agent alpha with `skills` as written (absent: no line). */
+  const merged = (skills?: string, registry = ROOT) => `${registry}agents:\n  alpha:\n    prompt: hi\n${skills === undefined ? '' : `    skills: ${skills}\n`}`;
+  const added = (before: string | null, after: string | null) => skillsAdded(before, after).map((a) => `${a.agent}:${a.skill}:${a.tree}`);
+
+  test('the skills list alone is no permission line (M4); with any other line it still is (AD13)', () => {
+    expect(AGENT_WRITE_KEYS.has('skills')).toBe(true);
+    expect(agentPermissionLinesChanged(file('    skills: [triage]\n'), file('    skills: [triage, vault]\n'))).toBe(false);
+    expect(agentPermissionLinesChanged(file(''), file('    skills: "*"\n'))).toBe(false);
+    expect(agentPermissionLinesChanged(file('    skills: [triage]\n'), file('    skills: [triage]\n    secrets: [KEY]\n'))).toBe(true);
+    expect(agentPermissionLinesChanged(file('    skills: [triage]\n'), file('    skills: [vault]\n    extensions: [audit]\n'))).toBe(true);
+    // An added agent still needs manage, whatever its skills.
+    expect(agentPermissionLinesChanged(null, file('    skills: [triage]\n'))).toBe(true);
+  });
+
+  test('a name added to the list adds that skill; a removed or kept name adds nothing; a Kortix skill is no workspace file', () => {
+    expect(added(merged('[triage]'), merged('[triage, vault]'))).toEqual(['alpha:vault:/Skills/vault']);
+    expect(added(merged(), merged('[triage]'))).toEqual(['alpha:triage:/Skills/triage']);
+    expect(added(merged('none'), merged('[vault]'))).toEqual(['alpha:vault:/Skills/vault']);
+    expect(added(merged('[triage, vault]'), merged('[triage]'))).toEqual([]);
+    expect(added(merged('[triage]'), merged('[ triage ]'))).toEqual([]);
+    expect(added(merged('[triage]'), merged('[triage, kortix-cli]'))).toEqual([]);
+    // A name the registry does not hold takes /Skills/<name> (the save refuses it as invalid anyway).
+    expect(added(merged('[triage]'), merged('[triage, ghost]'))).toEqual(['alpha:ghost:/Skills/ghost']);
+  });
+
+  test('a list that newly selects every skill adds each registered one it did not select, and `*`: read on /Skills itself', () => {
+    expect(added(merged('[triage]'), merged('"*"'))).toEqual(['alpha:vault:/Skills/vault', 'alpha:*:/Skills']);
+    expect(added(merged('[triage]'), merged('all'))).toEqual(['alpha:vault:/Skills/vault', 'alpha:*:/Skills']);
+    expect(added(merged('[triage]'), merged('[triage, "*"]'))).toEqual(['alpha:vault:/Skills/vault', 'alpha:*:/Skills']);
+    // `{ exclude }` selects every name but those, the ones registered later too.
+    expect(added(merged('[triage]'), merged('{ exclude: [vault] }'))).toEqual(['alpha:*:/Skills']);
+    // Both sides open: only the names it newly selects.
+    expect(added(merged('{ exclude: [vault] }'), merged('{ exclude: [] }'))).toEqual(['alpha:vault:/Skills/vault']);
+    expect(added(merged('{ exclude: [vault] }'), merged('"*"'))).toEqual(['alpha:vault:/Skills/vault']);
+    expect(added(merged('"*"'), merged('{ exclude: [vault] }'))).toEqual([]);
+    expect(added(merged('"*"'), merged('"*"'))).toEqual([]);
+  });
+
+  test('the tree path is the skill\'s slug, as the read scope names it: a folder outside skills/ by its name, a nested one by its path', () => {
+    const registry = 'skills:\n  pdf: vendor/pdf\n  deploy: skills/team/deploy\n  triage: config/skills/triage\n';
+    expect(added(merged('none', registry), merged('[pdf, deploy, triage]', registry))).toEqual([
+      'alpha:pdf:/Skills/pdf',
+      'alpha:deploy:/Skills/team/deploy',
+      'alpha:triage:/Skills/triage',
+    ]);
+  });
+
+  test('an added agent adds every skill of its list; a registry change alone adds nothing to an agent; a side that does not parse fails closed', () => {
+    expect(added(`${ROOT}agents: {}\n`, merged('[vault]'))).toEqual(['alpha:vault:/Skills/vault']);
+    expect(added(null, merged('[vault]'))).toEqual(['alpha:vault:/Skills/vault']);
+    // `*` against the registry after the change on both sides: registering a skill is the skills section's change.
+    expect(added(merged('"*"'), merged('"*"', `${ROOT}  extra: skills/extra\n`))).toEqual([]);
+    expect(added('agents: [\n', merged('[vault]'))).toEqual(['alpha:vault:/Skills/vault']);
+    expect(added(merged('[triage]'), 'agents: [\n')).toEqual(['*:*:/Skills']);
+    expect(added(merged('[triage]'), null)).toEqual([]);
+  });
+
+  test('skillReadLevel: the read terms of the rule at the skill (write action, project.file.read, IAM\'s skill rule), its grants, the seed and the key scope', () => {
+    const base = { kind: 'person' as const, root: 'kortix.yaml', grants: [] as FolderGrant[], writes: NO_CONFIG_WRITES, fileRead: false, closed: false };
+    expect(skillReadLevel('/Skills/vault', base)).toBe('none');
+    expect(skillReadLevel('/Skills/vault', { ...base, fileRead: true })).toBe('read');
+    expect(skillReadLevel('/Skills/vault', { ...base, writes: new Set([SKILL]) })).toBe('write');
+    // IAM's skill rule closes the skill: the rule gives nothing, a grant still opens it.
+    expect(skillReadLevel('/Skills/vault', { ...base, fileRead: true, closed: true })).toBe('none');
+    const read: FolderGrant[] = [{ path: '/Skills/vault', level: 'read', principalType: 'user', principalId: 'ana' }];
+    expect(skillReadLevel('/Skills/vault', { ...base, closed: true, grants: read })).toBe('read');
+    expect(skillReadLevel('/Skills/triage', { ...base, grants: read })).toBe('none');
+    // /Skills itself (every skill, those added later too): its rule, or a grant on it.
+    expect(skillReadLevel('/Skills', { ...base, fileRead: true })).toBe('read');
+    expect(skillReadLevel('/Skills', { ...base, grants: read })).toBe('none');
+    // A seeded agent reads by its grants only (T10).
+    expect(skillReadLevel('/Skills/vault', { ...base, kind: 'agent', seeded: true, fileRead: true })).toBe('none');
+    expect(skillReadLevel('/Skills/vault', { ...base, kind: 'agent', seeded: true, grants: read })).toBe('read');
+    // A key whose scope leaves project.file.read out reads no skill through a grant.
+    expect(skillReadLevel('/Skills/vault', { ...base, grants: read, keyScopes: { permissions: ['project.read'] } })).toBe('none');
+  });
+
+  test('AD39 on accept: a suggestion that adds a skill asks the accepter for read on it; joins add the reads up; stored reads read back', async () => {
+    const accepter = (actions: string[], grants: SuggestionAccepter['grants'] = [], closed: string[] = []): SuggestionAccepter => ({
+      grants,
+      may: async (action) => actions.includes(action),
+      closed: async (tree) => closed.includes(tree),
+    });
+    const lines = { paths: [{ tree: '/Agents/alpha.yaml', need: 'write' as const }], actions: [], agents: ['alpha'], skills: [], reads: ['/Skills/vault'] };
+    expect(await requirementShortfall(lines, accepter([AGENT]), 'kortix.yaml')).toEqual({ tree: '/Skills/vault', need: 'read', level: 'none' });
+    expect(await requirementShortfall(lines, accepter([AGENT, 'project.file.read']), 'kortix.yaml')).toBeNull();
+    expect(await requirementShortfall(lines, accepter([AGENT, 'project.file.read'], [], ['/Skills/vault']), 'kortix.yaml')).toEqual({ tree: '/Skills/vault', need: 'read', level: 'none' });
+    expect(await requirementShortfall(lines, accepter([AGENT], [{ path: '/Skills', level: 'read' }]), 'kortix.yaml')).toBeNull();
+    // A path below its need is named before a read.
+    expect(await requirementShortfall(lines, accepter([]), 'kortix.yaml')).toMatchObject({ tree: '/Agents/alpha.yaml', need: 'write' });
+    const joined = joinRequirements(lines, { ...lines, reads: ['/Skills', '/Skills/vault'] });
+    expect(joined.reads).toEqual(['/Skills', '/Skills/vault']);
+    expect(joinRequirements({ ...lines, reads: undefined }, { ...lines, reads: undefined })).not.toHaveProperty('reads');
+    expect(readRequirements(JSON.parse(JSON.stringify(lines)))).toEqual(lines);
+    expect(readRequirements({ ...lines, reads: [1] })).toBeNull();
   });
 });
 

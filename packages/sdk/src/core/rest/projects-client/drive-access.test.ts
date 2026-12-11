@@ -323,3 +323,18 @@ test('an AD37 hold (a removal of what another principal holds a grant on) reads 
   expect(code).toBe('removal_needs_manage');
   expect(CONFIG_HOLD_REASON_CODES).toContain('removal_needs_manage');
 });
+
+test('an AD39 hold (a skill added to an agent that the writer does not read) reads with its own reason code', async () => {
+  const ad39: ConfigChangeHeld = {
+    ...HELD,
+    reason: {
+      code: 'skill_not_readable',
+      text: 'Saving this change needs read on /Skills/vault; the writer has none there. The change adds skill "vault" to agent "writer".',
+    },
+  };
+  respond(202, ad39);
+  const held = driveWriteHeld(await caught(uploadDriveFile(D, '/Agents/writer.yaml', new Blob(['agents: {}\n']))));
+  const code: ConfigHoldReasonCode | undefined = held?.reason?.code;
+  expect(code).toBe('skill_not_readable');
+  expect(CONFIG_HOLD_REASON_CODES).toContain('skill_not_readable');
+});

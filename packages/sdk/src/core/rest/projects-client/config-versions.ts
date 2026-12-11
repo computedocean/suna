@@ -160,10 +160,14 @@ export interface ConfigChangeHeld {
  * - `removal_needs_manage`: it removes what another person, team or agent
  *   holds a grant on, which needs manage there (AD37, `path_access` on). An
  *   API before 2026-12-11 sends `config_level_insufficient` for it.
+ * - `skill_not_readable`: it adds a skill to an agent's list, and the writer
+ *   does not read that skill (AD39, `path_access` on). `text` names the
+ *   skill and the agent. An API before 2026-12-11 sends
+ *   `config_level_insufficient` (a skills change needed manage then).
  *
  * Another check a person decides sends its own code: a reason is any string.
  */
-export const CONFIG_HOLD_REASON_CODES = ['automerge', 'config_level_insufficient', 'removal_needs_manage'] as const;
+export const CONFIG_HOLD_REASON_CODES = ['automerge', 'config_level_insufficient', 'removal_needs_manage', 'skill_not_readable'] as const;
 
 /** A held config change's reason: one of {@link CONFIG_HOLD_REASON_CODES}, or another check's code. */
 export type ConfigHoldReasonCode = (typeof CONFIG_HOLD_REASON_CODES)[number] | (string & {});

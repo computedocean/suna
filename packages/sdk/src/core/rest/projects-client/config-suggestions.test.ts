@@ -106,6 +106,19 @@ test('a git change request, a held ref with no record, and a record of another s
   const odd = heldConfigChangeOf(cr({ head_ref: 'held:person', metadata: { held_change: { ...PERSON_RECORD, requires: { paths: 'x' } } } }));
   expect(odd?.from).toBe('person');
   expect(odd?.requires).toBeUndefined();
+  const badReads = heldConfigChangeOf(cr({ head_ref: 'held:person', metadata: { held_change: { ...PERSON_RECORD, requires: { ...PERSON_RECORD.requires, reads: [1] } } } }));
+  expect(badReads?.requires).toBeUndefined();
+});
+
+test('AD39: a suggestion that adds a skill to an agent reads with the skill folders its accepter must read', () => {
+  const requires = { ...PERSON_RECORD.requires, reads: ['/Skills', '/Skills/vault'] };
+  const record = { ...PERSON_RECORD, reason: 'skill_not_readable', detail: 'Saving this change needs read on /Skills/vault; the writer has none there.', requires };
+  const held = heldConfigChangeOf(cr({ head_ref: 'held:person', metadata: { held_change: record } }));
+  const reads: string[] | undefined = held?.requires?.reads;
+  expect(reads).toEqual(['/Skills', '/Skills/vault']);
+  expect(held?.reason).toBe('skill_not_readable');
+  // A record from before 2026-12-11 has no reads.
+  expect(heldConfigChangeOf(suggestion)?.requires).not.toHaveProperty('reads');
 });
 
 test('listConfigSuggestions asks the API for the open held changes (filtered before the page is cut), one page', async () => {
@@ -178,6 +191,22 @@ test('every refusal of an accept or a reject reads as one typed value', async ()
       expected: { code: 'removal_needs_manage', status: 403, action: 'project.skill.write', message: 'Saving this change needs manage on /Skills/extra; the writer has write there.' },
     },
     {
+      // AD39 at the accept: the suggestion adds a skill to an agent, and the accepter does not read that skill.
+      call: () => mergeChangeRequest(W, 'cr-person'),
+      status: 403,
+      body: {
+        error: 'Accepting this suggestion needs read on /Skills/vault; the merging person has none there. It adds that skill to an agent.',
+        code: 'skill_not_readable',
+        action: 'project.file.read',
+      },
+      expected: {
+        code: 'skill_not_readable',
+        status: 403,
+        action: 'project.file.read',
+        message: 'Accepting this suggestion needs read on /Skills/vault; the merging person has none there. It adds that skill to an agent.',
+      },
+    },
+    {
       call: () => mergeChangeRequest(W, 'cr-person', { expected_revision: 2 }),
       status: 409,
       body: { error: 'Change request #7 changed since revision 2: it is at revision 3.', code: 'suggestion_changed', revision: 3 },
@@ -237,6 +266,7 @@ test('the refusal codes are exactly the listed ones; any other error is not a su
       'MERGE_CONFLICT',
       'config_level_insufficient',
       'removal_needs_manage',
+      'skill_not_readable',
       'suggestion_changed',
     ].sort(),
   );

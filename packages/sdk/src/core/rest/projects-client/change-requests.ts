@@ -430,6 +430,13 @@ export interface HeldConfigChangeRequirements {
   actions: string[];
   agents: string[];
   skills: string[];
+  /**
+   * The skill folders an accepter must read (`/Skills/<name>`, or `/Skills`
+   * for a list that gives an agent every skill): the suggestion adds those
+   * skills to an agent's list (AD39). Absent from an API before 2026-12-11,
+   * and when it adds none.
+   */
+  reads?: string[];
 }
 
 /** A held config change's record: `metadata.held_change` of its change request, typed. */
@@ -440,7 +447,7 @@ export interface HeldConfigChange {
   base: string;
   /** Who it is written as, and is saved as when accepted. */
   author: { kind: string; id: string | null; label: string };
-  /** Why it waits: `automerge`, `config_level_insufficient`, `removal_needs_manage` (AD37), or another check's code ({@link ConfigHoldReasonCode}). */
+  /** Why it waits: `automerge`, `config_level_insufficient`, `removal_needs_manage` (AD37), `skill_not_readable` (AD39), or another check's code ({@link ConfigHoldReasonCode}). */
   reason: ConfigHoldReasonCode;
   /** That check's sentence; null for `automerge`. */
   detail: string | null;
@@ -481,14 +488,15 @@ function requirementsOf(raw: unknown): HeldConfigChangeRequirements | null {
   const actions = strings(r.actions);
   const agents = strings(r.agents);
   const skills = strings(r.skills);
-  if (!Array.isArray(r.paths) || !actions || !agents || !skills) return null;
+  const reads = r.reads === undefined ? undefined : strings(r.reads);
+  if (!Array.isArray(r.paths) || !actions || !agents || !skills || reads === null) return null;
   const paths: HeldConfigChangeRequirements['paths'] = [];
   for (const p of r.paths as unknown[]) {
     const entry = p as { tree?: unknown; need?: unknown } | null;
     if (!entry || typeof entry.tree !== 'string' || (entry.need !== 'write' && entry.need !== 'manage')) return null;
     paths.push({ tree: entry.tree, need: entry.need });
   }
-  return { paths, actions, agents, skills };
+  return { paths, actions, agents, skills, ...(reads ? { reads } : {}) };
 }
 
 /**
@@ -552,6 +560,9 @@ export async function listConfigSuggestions(
  * - `removal_needs_manage` (403): it removes what another person, team or
  *   agent holds a grant on, and the accepter lacks manage there (AD37);
  *   `action` as above.
+ * - `skill_not_readable` (403): it adds a skill to an agent's list, and the
+ *   accepter does not read that skill (AD39, `requires.reads`); `action` is
+ *   `project.file.read`.
  * - `CR_HELD_NEEDS_PERSON` (403): only a person accepts it; a session, a
  *   service account or a bot key never does.
  * - `suggestion_changed` (409): its author wrote again since the revision the
@@ -564,6 +575,7 @@ export async function listConfigSuggestions(
 export const CONFIG_SUGGESTION_REFUSAL_CODES = [
   'config_level_insufficient',
   'removal_needs_manage',
+  'skill_not_readable',
   'CR_HELD_NEEDS_PERSON',
   'suggestion_changed',
   'MERGE_CONFLICT',
@@ -578,7 +590,7 @@ export type ConfigSuggestionRefusalCode = (typeof CONFIG_SUGGESTION_REFUSAL_CODE
 export interface ConfigSuggestionRefusal {
   code: ConfigSuggestionRefusalCode;
   status?: number;
-  /** `config_level_insufficient`, `removal_needs_manage`: the workspace action of the path short of its need. */
+  /** `config_level_insufficient`, `removal_needs_manage`: the workspace action of the path short of its need; `skill_not_readable`: `project.file.read`. */
   action?: string;
   /** `suggestion_changed`: the revision the suggestion is at now. */
   revision?: number;

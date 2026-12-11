@@ -1680,11 +1680,18 @@ await changeRequests.close(change_request.cr_id); // reject
 - A suggestion's `held.reason` and a held write's `reason.code`
   (`CONFIG_HOLD_REASON_CODES`): `config_level_insufficient` (a level below
   the change's need), `removal_needs_manage` (the change removes what
-  another person, team or agent holds a grant on: AD37), `automerge` (an
-  agent may not save it alone), or another check's code.
+  another person, team or agent holds a grant on: AD37),
+  `skill_not_readable` (the change adds a skill to an agent's list, and
+  the writer does not read that skill: AD39), `automerge` (an agent may
+  not save it alone), or another check's code.
+- `held.requires.reads` lists the skill folders an accepter must read
+  (`/Skills/<name>`, or `/Skills` for a list that gives an agent every
+  skill). It is absent when the suggestion adds no skill to an agent.
 - `CONFIG_SUGGESTION_REFUSAL_CODES` lists every code:
   - `config_level_insufficient`, `removal_needs_manage` (403; `action`
     names the workspace action the caller is missing);
+  - `skill_not_readable` (403, `action` `project.file.read`: the
+    accepter does not read a skill the suggestion adds to an agent);
   - `CR_HELD_NEEDS_PERSON` (403: a session, a service account or a bot key
     never accepts one);
   - `suggestion_changed` (409, `revision`: read it again);

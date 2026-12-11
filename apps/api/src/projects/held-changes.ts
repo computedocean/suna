@@ -95,6 +95,7 @@ import {
   readRequirements,
   refusalActionOf,
   requirementShortfall,
+  SKILL_NOT_READABLE,
   treePath,
   treeWriteAction,
   type SuggestionRequirements,
@@ -1361,7 +1362,9 @@ export async function mergeHeldChange(input: HeldMergeInput): Promise<HeldMergeR
  * later write joined it since), and what accepting it asks (AD17,
  * `requires`): a path below its need or a section action IAM refuses answers
  * 403, as the save's own check (`config_level_insufficient`, or the action's
- * refusal). A suggestion with no requirements stored is never accepted.
+ * refusal; `skill_not_readable` for a skill it adds to an agent's list that
+ * the merging person does not read, AD39). A suggestion with no
+ * requirements stored is never accepted.
  */
 async function acceptedSuggestion(
   input: HeldMergeInput,
@@ -1384,9 +1387,12 @@ async function acceptedSuggestion(
   const short = await requirementShortfall(record.requires ?? FAIL_CLOSED_REQUIREMENTS, await loadSuggestionAccepter(input.actor, project.projectId), root);
   if (!short) return { ok: true, record };
   if ('tree' in short) {
-    const error = `Accepting this suggestion needs ${short.need} on ${short.tree}; the merging person has ${short.level} there.`;
-    const action = treeWriteAction(short.tree, root);
-    return { ok: false, refusal: { ok: false, status: 403, code: 'config_level_insufficient', body: { error, code: 'config_level_insufficient', action }, rethrow: buildDenialError(action, 'config_level_insufficient', error) } };
+    // AD39: a skill the suggestion adds to an agent's list, which the merging person does not read.
+    const read = short.need === 'read';
+    const error = `Accepting this suggestion needs ${short.need} on ${short.tree}; the merging person has ${short.level} there.${read ? ' It adds that skill to an agent.' : ''}`;
+    const action = read ? PROJECT_ACTIONS.PROJECT_FILE_READ : treeWriteAction(short.tree, root);
+    const code = read ? SKILL_NOT_READABLE : 'config_level_insufficient';
+    return { ok: false, refusal: { ok: false, status: 403, code, body: { error, code, action }, rethrow: buildDenialError(action, code, error) } };
   }
   const verdict = await authorize(input.actor, short.action, { type: 'project', id: project.projectId });
   const denial = buildDenialError(short.action, verdict.reason);
