@@ -301,7 +301,9 @@ describe('path_access on: config reads answer through the level, exactly as toda
     const hidden = await readAs(on.w, manager, READS[0]!);
     const none = await readAs(on.w, manager, 'files/content?path=skills/notes/none.md');
     expect([hidden[1], hidden[2]]).toEqual([none[1], none[2]]);
-  });
+    // Every principal reads every surface twice (flag off and on). The 30 s default
+    // passed on dev and timed out on a loaded release runner (lane 2x slower, 2026-12-11).
+  }, 90_000);
 });
 
 /** Store one grant of `level` on `path` of `w`, as a share would: `config` (the config tree) or `folder` (Files). */

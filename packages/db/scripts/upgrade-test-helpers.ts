@@ -21,7 +21,8 @@ export async function applyBootstrap(client: pg.Client): Promise<void> {
     CREATE TABLE IF NOT EXISTS auth.users (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
       email text,
-      raw_user_meta_data jsonb DEFAULT '{}'::jsonb
+      raw_user_meta_data jsonb DEFAULT '{}'::jsonb,
+      encrypted_password varchar(255)
     );
     CREATE OR REPLACE FUNCTION auth.role() RETURNS text
       LANGUAGE sql STABLE AS $$

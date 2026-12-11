@@ -48,6 +48,20 @@ EXCEPTION WHEN insufficient_privilege THEN
   RAISE NOTICE '[test-prereqs] auth is platform-owned (Supabase) — using it as-is, stubs skipped';
 END $prereq$;
 
+-- The password column: the auth.users trigger of
+-- 20261211141344200_revoke_login_credentials_on_password_change fires on it.
+-- Real Supabase has it (varchar(255)); a stub gains it here, also one an older
+-- run created with only `id`.
+DO $prereq$ BEGIN
+  IF to_regclass('auth.users') IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM pg_attribute WHERE attrelid = 'auth.users'::regclass
+      AND attname = 'encrypted_password' AND NOT attisdropped) THEN
+    ALTER TABLE auth.users ADD COLUMN encrypted_password varchar(255);
+  END IF;
+EXCEPTION WHEN insufficient_privilege THEN
+  RAISE NOTICE '[test-prereqs] auth.users is platform-owned (Supabase) — using it as-is';
+END $prereq$;
+
 -- Basejump accounts stub (same treatment — Supabase doesn't ship basejump, so on
 -- a fresh Supabase-local this is what actually creates it).
 DO $prereq$ BEGIN
