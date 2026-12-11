@@ -2,7 +2,7 @@
 title: Drive-style Access Plan — one access model for workspace config and Files, for people, teams and agents
 status: in progress (started 2026-12-10); A0 and A1.1 in flight
 owner: Dimitrije; canonical branches `drive-access-plan`, `drive-access-a0` to `drive-access-fold`, one per pull request
-updated: 2026-12-10
+updated: 2026-12-10 (owner decisions M1 to M5)
 ---
 
 # Drive-style Access Plan
@@ -20,6 +20,40 @@ updated: 2026-12-10
 - Each agent is one file, `agents/<name>.yaml`, with its prompt inside. Skills stay folders. Who may read, change or delete an agent is who has access to that file. A change to the agent's permission lines (`kortix_permissions`, `connectors`, `secrets`, `apps`, `policy_sets`, `tools`, `skills`) needs manage.
 - A session's box holds only the files its agent may read. A session a person starts also sees the person's own folder, and the person can narrow that to picked files or folders.
 - One live tree: no branches and no per-session copies. `kortix config pull` and `kortix config push` edit it from a laptop.
+
+## Owner decisions (Marko, 2026-12-10)
+
+These five are fixed. Copy them to the Miro board next to AD1 to AD25. Where they
+change a phase, the phase names them.
+
+- **M1. Git is admin-only.** Cloning, fetching, pulling or pushing the workspace
+  repository needs manage at the root, which only owners and admins hold. The
+  Member role loses `project.gitops.read`: today it clones every agent, prompt
+  and config file. An agent never gets raw git. A session gets only its view
+  (A5). People reach files through Drive, the CLI (`kortix config pull` and
+  `push`, filtered by level) or their session. Phases: A4 (reads), A5 (box),
+  A8 (flows).
+- **M2. Access is resource-based, with no workspace-wide content grants.** Every
+  decision about config or Files content is a level (read, write or manage) on
+  a path, for people, teams and agents alike. A workspace role no longer grants
+  content. It covers only workspace administration: members, billing and keys.
+  `pathLevel` is the one place this is decided (A0). Phases: A2 to A5.
+- **M3. YAML is the source of truth for rules.** Every rule lives in YAML:
+  connector base rules, rule sets, the set each agent uses, its agent boundary
+  (`@agents`, `@call`) and its Kortix API switch. Each agent's rules go in its
+  own `agents/<name>.yaml` (A1). Every change, from the web, API, CLI or an
+  agent, writes the YAML first. The database is a copy synced from the YAML on
+  every config change, and a drift is repaired from the YAML. No rule set
+  exists only in the database. Phases: A1, A7.
+- **M4. Rule and permission lines need manage.** Changing an agent's rules,
+  boundary keys or permission lines needs manage on its file (A7). An agent
+  with write on its own file may change its prompt and its skills, but not
+  what it may do. M3 is safe only with M4: until A7 ships, a `kortix.yaml`
+  rule still only tightens. Phase: A7.
+- **M5. Today's rules move into the YAML at the switch.** Turning `path_access`
+  on writes every rule set that now exists only in the database (sets saved on
+  an agent's page) into that agent's YAML, in the same call as the split. A
+  refused write keeps the flag off. Phase: A1 (the split).
 
 ## The flag
 
