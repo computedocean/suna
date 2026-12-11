@@ -346,13 +346,22 @@ no tagging beyond their own auto-tagging.
 ### Google Ads conversions
 
 Google Ads counts two conversions, uploaded from PostHog by the destination
-"Google Ads Conversions" (template `template-google-ads`, import from clicks,
-matched by the person's `$initial_gclid`):
+"Google Ads Conversions" (template `template-google-ads`, import from clicks):
 
 | Google Ads conversion action | PostHog event |
 |---|---|
 | Sign-up (PostHog) | `auth_completed` with `kind: signup` |
 | Call booked (PostHog) | `demo_booked` |
+
+The upload matches the ad click by its click ID. The destination reads
+`event.properties.gclid` first, then the person's `gclid` and `$initial_gclid`
+(the same order for `gbraid` and `wbraid`). Read the event first: posthog-js
+keeps the landing page's campaign parameters on later events of the visit, but
+the person gets them only after the sign-up merge. Measured 2026-12-11 over 30
+days: 14 of 17 tagged sign-ups carried `utm_source` on `auth_completed`, and
+only 3 had it on the person at that moment. An event without a click ID is not
+sent. The email field stays empty, so no hashed email goes to Google. The
+destination drops internal and test users (the project's test-account filter).
 
 Both send only events with `ad_consent: granted` (decision 2026-12-11). Every
 web event carries `ad_consent` (`granted`, `denied`, `unknown`), read from the
