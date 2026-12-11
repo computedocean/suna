@@ -14,12 +14,15 @@ import {
   metadataClearSubtreeKey,
   metadataMergeSubtree,
   settleConfigImportAfterSwitch,
+  seedPathAccess,
   splitAgentsForPathAccess,
 } from '../projects/surface';
 import { refuseReservedDriveNames } from '../drives/reserved-names';
 import { RENAMED_FROM, requiredFeatureFlag, resolveFeatureFlag } from './registry';
 import { runFeatureFlagToggleEffects } from './toggle-effects';
-import { deleteOldPeopleGrants } from '../drives/service';
+import { deleteInertProjectFolderGrants, deleteOldPeopleGrants } from '../drives/service';
+import { projectFolderMade } from '../drives/project-folder';
+import { logger } from '../lib/logger';
 import { projectsView, updateProjectRowsReturning } from '../workspaces/rows';
 
 /**
@@ -145,9 +148,19 @@ async function importBeforeConfigVolumeOn(projectId: string, enabled: boolean | 
  * Before the split: a Drive that holds a top-level `Agents`, `Skills` or
  * `Config` (any case) refuses the switch (decision AD30,
  * drives/reserved-names.ts), and nothing is split or written.
- * After the split, the workspace's Drive shares with a person or a team made
- * before 2026-11-03 go (drives/service.ts `deleteOldPeopleGrants`, decision
- * AD16): with the flag on, a share with a person counts, and those must not.
+ * Then each agent's live config rule is written as config grants and the
+ * project is marked seeded (projects/path-access-seed.ts, A2.3): a seed that
+ * fails throws too, and the flag stays off. Every off→on seeds again. Last,
+ * the workspace's Drive shares with a person or a team made before
+ * 2026-11-03 go (drives/service.ts `deleteOldPeopleGrants`, decision AD16):
+ * with the flag on, a share with a person counts, and those must not. They
+ * go after the seed, so a seed that fails deletes nothing. So do the grants
+ * in the project folder (`/Project`) that count for nothing with the flag
+ * off (drives/service.ts `deleteInertProjectFolderGrants`): with it on,
+ * every grant there counts (A2.7), and a share that was inert must not
+ * start to count at the switch. Only those made before the first switch
+ * (`path_access_seed.at`): a share made while the flag was on before was
+ * made to count. One log line names what the switch deleted.
  * A write that turns `path_access` off moves nothing back.
  */
 async function splitBeforePathAccessOn(projectId: string, feature: FeatureFlagKey, enabled: boolean | null): Promise<void> {
@@ -159,7 +172,13 @@ async function splitBeforePathAccessOn(projectId: string, feature: FeatureFlagKe
   if (!resolveFeatureFlag(metadata, 'path_access')) return;
   await refuseReservedDriveNames(projectId);
   await splitAgentsForPathAccess({ ...row, metadata });
-  await deleteOldPeopleGrants(projectId);
+  const seed = await seedPathAccess({ ...row, metadata });
+  const oldPeople = await deleteOldPeopleGrants(projectId);
+  // Only what was shared before the first switch: a share made while the flag was on before is the person's choice.
+  const inertProjectFolder = await deleteInertProjectFolderGrants(projectId, projectFolderMade(row.metadata), seed.reseed ? new Date(seed.seededAt) : null);
+  logger.info(
+    `[path-access-switch] project ${projectId}: ${seed.pruned} stale config grant(s), ${oldPeople} Drive share(s) with a person or a team from before 2026-11-03 and ${inertProjectFolder} inert /Project grant(s) deleted`,
+  );
 }
 
 /** `metadata` once `enabled` is written for `feature` (and its earlier keys cleared), as the SQL merge writes it. */

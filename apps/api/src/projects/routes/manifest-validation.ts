@@ -60,6 +60,13 @@ export function registerManifestValidationRoutes(): void {
       locateIssues(raw, converted);
       verdict.issues.push(...converted);
     }
+    // A seeded Drive-style workspace: an agent list that adds a config path action opens no path; say so (A2.3).
+    const { seededPermissionWarnings } = await import('../path-access-seed');
+    const warnings = await seededPermissionWarnings(loaded.row, raw);
+    if (warnings.length) {
+      locateIssues(raw, warnings);
+      verdict.issues.push(...warnings);
+    }
     const valid = !verdict.issues.some((issue) => issue.severity === 'error');
     return c.json({
       valid,

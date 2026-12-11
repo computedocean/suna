@@ -163,15 +163,28 @@ function listScope(c: Context<AppEnv>, loaded: Loaded, head: string): ListScope 
   };
 }
 
-/** The project, its served config volume and the writer for a write; a response when it may not write. */
-async function forWrite(c: Context<AppEnv>) {
+/**
+ * The project, its served config volume and the writer for a write; a response when it may not write. `paths`: the
+ * config paths the write changes when the request names them all (a change's files and removes, a restore's `paths`);
+ * null when only the diff names them (a revert, a restore of everything).
+ */
+async function forWrite(c: Context<AppEnv>, paths: readonly string[] | null) {
   const projectId = workspaceIdParam(c);
   const loaded = await loadProjectForUser(c, projectId, 'read');
   if (!loaded) return { response: c.json({ error: 'Not found' }, 404) as Response };
-  // A write reads the files it restores or reverts: the read right of `GET /files` first. As a
-  // repository action it also runs `assertAgentSessionWorkspaceAllowsRepository` (an agent session
-  // whose workspace has no repository access: 403 `session_repository_access_denied`).
-  await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_FILE_READ);
+  // A write reads the files it restores or reverts: the read right of `GET /files` first, or, with `path_access` on,
+  // a config grant at read or above on every path it changes (S4, `ConfigRequestPaths`). As a repository action it
+  // also runs `assertAgentSessionWorkspaceAllowsRepository` (an agent session whose workspace has no repository
+  // access: 403 `session_repository_access_denied`).
+  await assertProjectCapability(
+    c,
+    loaded.userId,
+    loaded.row.accountId,
+    projectId,
+    PROJECT_ACTIONS.PROJECT_FILE_READ,
+    undefined,
+    paths ? { row: loaded.row, paths } : undefined,
+  );
   const cv = await servedConfigVolume(loaded.row);
   if (!cv) return { response: refuse(c, configVolumeOff()) };
   const caller = {
@@ -267,9 +280,9 @@ export function registerConfigVersionRoutes(): void {
       responses: { 200: json(ConfigChangeResultSchema, 'Saved, or `noop` when the change equals the head'), 202: HELD, ...WRITE_ERRORS },
     }),
     async (c) => {
-      const ready = await forWrite(c);
-      if ('response' in ready) return ready.response as never;
       const body = c.req.valid('json');
+      const ready = await forWrite(c, [...body.files.map((f) => f.path), ...body.removes]);
+      if ('response' in ready) return ready.response as never;
       const deadline = requestDeadlineSignal(c);
       return (await answering(c, ready.projectId, async () =>
         send(
@@ -406,9 +419,9 @@ export function registerConfigVersionRoutes(): void {
       responses: { 200: json(ConfigChangeResultSchema, 'Restored, or `noop`'), 202: HELD, ...WRITE_ERRORS },
     }),
     async (c) => {
-      const ready = await forWrite(c);
-      if ('response' in ready) return ready.response as never;
       const body = c.req.valid('json');
+      const ready = await forWrite(c, body.paths ?? null);
+      if ('response' in ready) return ready.response as never;
       const deadline = requestDeadlineSignal(c);
       return (await answering(c, ready.projectId, async () => send(c, await restoreConfig(ready.writer, ready.loaded.row, ready.cv, body, deadline)))) as never;
     },
@@ -440,7 +453,7 @@ export function registerConfigVersionRoutes(): void {
     }),
     async (c) => {
       const { versionId } = c.req.valid('param');
-      const ready = await forWrite(c);
+      const ready = await forWrite(c, null);
       if ('response' in ready) return ready.response as never;
       const invalid = versionIdRefusal(versionId);
       if (invalid) return refuse(c, invalid) as never;

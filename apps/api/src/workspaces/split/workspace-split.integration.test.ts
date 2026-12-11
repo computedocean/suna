@@ -58,6 +58,7 @@ import {
   workspaceSplitReport,
 } from './split-runner';
 import { checkWorkspaceInvariants } from './invariants';
+import { setConfigGrant, withConfigGrantLock } from '../../iam/path-access';
 import { workspaceSplitNotice } from './notice';
 import { getAccountModelDefaults } from '../../repositories/model-preferences';
 import { listCostByProject } from '../../shared/cost-rollups';
@@ -460,6 +461,29 @@ withDb('workspace split', () => {
     expect(wallet).toEqual({ tier: 'free', free_credits_eligible: true, grants: 1, comp: null });
     expect(run.plan.billing).toMatchObject({ kind: 'free' });
 
+    const report = await checkWorkspaceInvariants();
+    expect(Object.fromEntries(Object.entries(report).map(([id, r]) => [id, r.violations]))).toEqual({ I1: 0, I2: 0, I3: 0, I4: 0, I5: 0, I6: 0, I7: 0, I8: 0, I9: 0, I10: 0, I11: 0, I12: 0 });
+  });
+
+  test('a config grant alone reaches nothing: the split copies no team and no person for one, drops their config grants, and moves the reaching team\'s', async () => {
+    const config = (path: string, principal: { type: 'user' | 'group'; id: string }) =>
+      withConfigGrantLock(MOVED, () => setConfigGrant({ accountId: LEGACY, projectId: MOVED, path, principal, level: 'read', source: 'manual', grantedBy: OWNER }));
+    // A team and a person of the account whose only tie to MOVED is a config share, and a team that reaches it.
+    await config('/Skills/triage', { type: 'group', id: MEMBER_GROUP });
+    await config('/Config/workflows', { type: 'user', id: BARE_USER });
+    await config('/Agents', { type: 'group', id: GROUP });
+    const result = await processWorkspaceSplits({ mode: 'apply', deps: { siteStorage: storage } });
+    expect(result.outcomes.done).toBe(2);
+    const run = (await runFor(MOVED))!;
+    const target = run.toAccountId!;
+    const copied = run.copiedIds as unknown as SplitCopiedIds;
+    const members = await db.select({ userId: accountMemberships.userId }).from(accountMemberships).where(eq(accountMemberships.accountId, target));
+    expect(members.map((m) => m.userId).sort()).toEqual([OWNER, ADMIN, MEMBER, GROUP_USER, CUSTOM_USER].sort());
+    expect(Object.keys(copied.groups)).toEqual([GROUP]);
+    const configRows = await db.execute<{ account_id: string; principal_type: string; principal_id: string; object_id: string }>(sql`
+      SELECT account_id::text, principal_type, principal_id::text, object_id FROM kortix.role_assignments
+       WHERE object_type = 'config' AND scope_id = ${MOVED}::uuid ORDER BY object_id`);
+    expect([...configRows]).toEqual([{ account_id: target, principal_type: 'group', principal_id: copied.groups[GROUP]!, object_id: '/Agents' }]);
     const report = await checkWorkspaceInvariants();
     expect(Object.fromEntries(Object.entries(report).map(([id, r]) => [id, r.violations]))).toEqual({ I1: 0, I2: 0, I3: 0, I4: 0, I5: 0, I6: 0, I7: 0, I8: 0, I9: 0, I10: 0, I11: 0, I12: 0 });
   });

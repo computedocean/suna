@@ -17,10 +17,21 @@ import type { CallResult } from '../connectors/gateway';
 import { loadPlatformConnectorRules, loadProjectPoliciesFor } from '../connectors/project-policies';
 import type { Policy } from '../connectors/policy';
 import { config } from '../config';
-import { type AgentBoundary, KORTIX_CONNECTOR_SLUG, type KortixRuleDecision, decideKortixOperation, decideListOnly, isKortixPolicy } from '../iam/kortix-rules';
+import {
+  type AgentBoundary,
+  CONFIG_LEVEL_WRITE_OPERATIONS,
+  KORTIX_CONNECTOR_SLUG,
+  type KortixRuleDecision,
+  decideKortixOperation,
+  decideListOnly,
+  isKortixPolicy,
+} from '../iam/kortix-rules';
 import { type Operation, operationById, pathParams, requestOperation } from '../shared/operation-registry';
 import { enforcedSessionTrust } from '../iam/enforced-session-trust';
-import { agentPolicySet } from '../iam/agent-scope';
+import { loadedProjectMetadata } from '../feature-flags/for-project';
+import { resolveFeatureFlag } from '../feature-flags/registry';
+import { agentListAllows, agentPolicySet } from '../iam/agent-scope';
+import type { AgentGrant } from '@kortix/db';
 import { isHumanOnlyAction } from '@kortix/shared/workspace-actions';
 import { getAgentGrant } from './agent-scope';
 import { getRequestOnBehalfOf } from './on-behalf-of';
@@ -291,6 +302,28 @@ async function boundaryOf(operationId: string, caller: string, c: Context, path:
   return { caller, ...resolved, ...(unattended ? { unattended } : {}) };
 }
 
+/**
+ * Whether the agent's config grants decide this config write instead of its
+ * list (Drive-style Access Plan A2.3): the operation is one of
+ * `CONFIG_LEVEL_WRITE_OPERATIONS`, the list leaves its action out but is not
+ * Off, and the workspace is seeded (`path_access` on and `path_access_seed`
+ * set). It runs no statement: it reads the project metadata only when the
+ * request has loaded it already (the session trust check,
+ * iam/enforced-session-trust.ts). A key outside a session has not loaded it,
+ * so its list decides, as on a workspace that is not seeded.
+ */
+async function pathWritesByLevel(operation: Operation, grant: AgentGrant | null, projectId: string | null): Promise<boolean> {
+  if (!CONFIG_LEVEL_WRITE_OPERATIONS.has(operation.id)) return false;
+  if (!projectId || !grant || !Array.isArray(grant.permissions) || grant.permissions.length === 0) return false;
+  if (agentListAllows(grant, operation.action)) return false;
+  const loaded = loadedProjectMetadata(projectId);
+  if (!loaded) return false;
+  const metadata = await loaded;
+  if (metadata === undefined || !resolveFeatureFlag(metadata, 'path_access')) return false;
+  const { pathAccessSeedOf } = await import('../iam/path-access');
+  return pathAccessSeedOf(metadata) !== null;
+}
+
 /** Decide the request: nothing for allow, a Response for ask, a thrown 403 for block. */
 export async function gateAgentOperation(c: Context): Promise<Response | undefined> {
   if (!isAgentRequest(c)) return undefined;
@@ -330,6 +363,7 @@ export async function gateAgentOperation(c: Context): Promise<Response | undefin
   );
   // Whose config this write changes: its own, or another agent's (projects/lib/agent-boundary-targets.ts).
   const boundary = grant?.agent ? await boundaryOf(operation.id, grant.agent, c, path, projectId) : undefined;
+  const byLevel = await pathWritesByLevel(operation, grant, projectId);
   const decision = decideKortixOperation({
     operation,
     grant,
@@ -338,6 +372,7 @@ export async function gateAgentOperation(c: Context): Promise<Response | undefin
     connectorPolicies: own.connectorPolicies,
     trust,
     ...(boundary ? { boundary } : {}),
+    ...(byLevel ? { pathWritesByLevel: true } : {}),
     ...(conditional ? await (async () => {
       const args = await requestArgs(c, path);
       return args ? { args, argsAvailable: true } : { argsAvailable: false };

@@ -42,11 +42,21 @@ function denyImpersonation(c: Context, reason: ImpersonationDenialReason): never
   // The one denial with its own code: only the platform admin who owns this
   // live grant reaches it, and the web app answers it with a TOTP step-up.
   if (reason === 'mfa_required') throw adminMfaRequiredError();
+  throw impersonationDeniedError();
+}
+
+/**
+ * The 403 of every act-as denial: one code, one message. A route that writes
+ * durable state behind a path the route list cannot name (a config write
+ * through the Files tree, drives/routes.ts `configTreeWriterFor`) throws it
+ * too, so the client sees the same answer.
+ */
+export function impersonationDeniedError(): HTTPException {
   const body = JSON.stringify({
     error: 'Impersonation grant is not valid',
     code: IMPERSONATION_INVALID_CODE,
   });
-  throw new HTTPException(403, {
+  return new HTTPException(403, {
     message: 'Impersonation grant is not valid',
     res: new Response(body, { status: 403, headers: { 'content-type': 'application/json' } }),
   });

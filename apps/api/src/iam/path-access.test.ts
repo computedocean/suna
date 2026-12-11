@@ -26,8 +26,12 @@ import {
   writeLevel,
   type WriteLevelFacts,
   agentRule,
+  agentSeedGrants,
+  agentSeedLevels,
   type ConfigAccessFacts,
   configAccessLevel,
+  configShareLevel,
+  configWriteTargets as writeTargetsOf,
   configPathOf,
   configTreeTopLevel,
   type ConfigPathFacts,
@@ -35,7 +39,9 @@ import {
   configWriteAction,
   configWriteTargets,
   grantLevel,
-  loadConfigAccessFacts,
+  grantWithinScope,
+  levelTreeOf,
+  levelTreePath,
   loadConfigTreeWrites,
   loadConfigWriteFacts,
   NO_CONFIG_WRITES,
@@ -278,12 +284,17 @@ describe('treePath: config paths in the config tree', () => {
     expect(treePath('agentsmith/alpha.yaml', 'kortix.yaml')).toBe('/Config/agentsmith/alpha.yaml');
   });
 
-  test('root in a folder: the agent folder is beside it; skills stay the top-level config folder', () => {
-    expect(treePath('config/agents/alpha.yaml', 'config/kortix.yaml')).toBe('/Agents/alpha.yaml');
-    expect(treePath('agents/alpha.yaml', 'config/kortix.yaml')).toBe('/Config/agents/alpha.yaml');
-    expect(treePath('config/kortix.yaml', 'config/kortix.yaml')).toBe('/Config/config/kortix.yaml');
-    expect(treePath('skills/triage/SKILL.md', 'config/kortix.yaml')).toBe('/Skills/triage/SKILL.md');
-    expect(treePath('config/skills/triage/SKILL.md', 'config/kortix.yaml')).toBe('/Config/config/skills/triage/SKILL.md');
+  test('root in a folder (#14151): the agent and skill folders beside it are /Agents and /Skills; the repository root\'s are /Config', () => {
+    const nested = 'config/kortix.yaml';
+    expect(treePath('config/agents/alpha.yaml', nested)).toBe('/Agents/alpha.yaml');
+    expect(treePath('agents/alpha.yaml', nested)).toBe('/Config/agents/alpha.yaml');
+    expect(treePath('config/kortix.yaml', nested)).toBe('/Config/config/kortix.yaml');
+    expect(treePath('config/skills/triage/SKILL.md', nested)).toBe('/Skills/triage/SKILL.md');
+    expect(treePath('config/skills', nested)).toBe('/Skills');
+    expect(treePath('skills/triage/SKILL.md', nested)).toBe('/Config/skills/triage/SKILL.md');
+    expect(treePath('config/skillset/a.md', nested)).toBe('/Config/config/skillset/a.md');
+    // At the top, the skills folder beside the root is the repository's own.
+    expect(treePath('skills/triage/SKILL.md', 'kortix.yaml')).toBe('/Skills/triage/SKILL.md');
   });
 });
 
@@ -306,6 +317,12 @@ describe('roleRule: today\'s write action decides, per top folder', () => {
     expect(roleRule(holds(AGENT, SKILL), 'workflows/daily.md', '/Config/workflows/daily.md')).toBe('read');
     expect(roleRule(holds(AGENT), 'agents/alpha.md', '/Config/agents/alpha.md')).toBe('write');
     expect(roleRule(holds(FILE), 'agents/alpha.md', '/Config/agents/alpha.md')).toBe('read');
+  });
+
+  test('root in a folder: an agent file beside it takes project.agent.write, as agents/<n>.yaml does; flag off, check 2 still asks project.file.write', () => {
+    expect(configWriteAction('config/agents/alpha.yaml')).toBe(FILE);
+    expect(roleRule(holds(AGENT), 'config/agents/alpha.yaml', '/Agents/alpha.yaml')).toBe('manage');
+    expect(roleRule(holds(FILE), 'config/agents/alpha.yaml', '/Agents/alpha.yaml')).toBe('read');
   });
 
   test('root in a folder: an agent file there takes project.agent.write, as beside a root at the top; manage with it, read without it', () => {
@@ -501,7 +518,7 @@ describe('flag off: today\'s function, untouched; flag on with no grant: the sam
     expect(pathLevel(config([]), 'config', 'agents/alpha.yaml')).toBe('read');
   });
 
-  test('for every principal kind, root and set of write actions, write or not is today\'s answer', () => {
+  test('for every principal kind, root and set of write actions, write or not is today\'s answer, beside a root at the top and in a folder (#14151)', () => {
     for (const root of ['kortix.yaml', 'config/kortix.yaml']) {
       for (const kind of ['person', 'service_account', 'agent', 'borrowed'] as const) {
         for (const writes of subsets([AGENT, SKILL, FILE])) {
@@ -516,38 +533,38 @@ describe('flag off: today\'s function, untouched; flag on with no grant: the sam
   });
 });
 
-describe('loadConfigAccessFacts asks IAM as today\'s load does, and a grant lets it go on', () => {
-  const iam = (refused: string[]) => {
-    const asked: string[] = [];
-    const ask = async (action: string): Promise<Verdict> => {
-      asked.push(action);
-      return refused.includes(action) ? { allowed: false, reason: 'project_role_insufficient' } : { allowed: true, reason: 'role' };
-    };
-    return { asked, ask };
-  };
-  const targets = ['skills/a/SKILL.md', 'agents/x.yaml', 'skills/b/SKILL.md', 'tools/t.ts', 'agents'];
-  const access = (grants: FolderGrant[] = []): ConfigAccessFacts => ({ kind: 'person', root: 'kortix.yaml', grants });
-
-  test('no grant: the same questions, in the same order, and the same first path below write', async () => {
-    for (const refused of [[], [AGENT], [SKILL], [FILE], [AGENT, FILE]]) {
-      const today = iam(refused);
-      const on = iam(refused);
-      const was = await loadConfigWriteFacts(targets, today.ask);
-      const now = await loadConfigAccessFacts(targets, on.ask, access());
-      expect([refused, on.asked]).toEqual([refused, today.asked]);
-      const below = (facts: ConfigPathFacts) => targets.find((path) => !pathLevelAtLeast(pathLevel({ config: facts }, 'config', path), 'write'));
-      expect([refused, below(now.facts)]).toEqual([refused, below(was.facts)]);
-      expect([...now.verdicts]).toEqual([...was.verdicts]);
-    }
+describe('levelTreePath: a path of the agents folder takes its agent file\'s level', () => {
+  test('the agent file, its prompt and its folder take /Agents/<n>.yaml; `agents` takes /Agents; every other path its own tree path', () => {
+    expect(levelTreePath('agents/alpha.yaml', 'kortix.yaml')).toBe('/Agents/alpha.yaml');
+    expect(levelTreePath('agents/alpha.yml', 'kortix.yaml')).toBe('/Agents/alpha.yml');
+    expect(levelTreePath('agents/alpha.md', 'kortix.yaml')).toBe('/Agents/alpha.yaml');
+    expect(levelTreePath('agents/alpha/prompt.md', 'kortix.yaml')).toBe('/Agents/alpha.yaml');
+    expect(levelTreePath('agents/sub/alpha.yaml', 'kortix.yaml')).toBe('/Agents/sub.yaml');
+    expect(levelTreePath('agents', 'kortix.yaml')).toBe('/Agents');
+    expect(levelTreePath('agents/.hidden', 'kortix.yaml')).toBe('/Agents');
+    expect(levelTreePath('agentsmith/alpha.md', 'kortix.yaml')).toBe('/Config/agentsmith/alpha.md');
+    expect(levelTreePath('skills/triage/SKILL.md', 'kortix.yaml')).toBe('/Skills/triage/SKILL.md');
+    expect(levelTreePath('prompts/x.md', 'kortix.yaml')).toBe('/Config/prompts/x.md');
+    // The Files tree still shows the prompt where treePath puts it.
+    expect(treePath('agents/alpha.md', 'kortix.yaml')).toBe('/Config/agents/alpha.md');
+    expect(levelTreeOf('/Config/agents/alpha.md', 'kortix.yaml')).toBe('/Agents/alpha.yaml');
+    expect(levelTreeOf('/Config/agents', 'kortix.yaml')).toBe('/Agents');
+    expect(levelTreeOf('/Config/prompts/x.md', 'kortix.yaml')).toBe('/Config/prompts/x.md');
+    expect(levelTreeOf('/Agents', 'kortix.yaml')).toBe('/Agents');
   });
 
-  test('a grant on the refused path: it reaches write, the load goes on to the next path', async () => {
-    const { asked, ask } = iam([AGENT]);
-    const { facts, verdicts } = await loadConfigAccessFacts(targets, ask, access([{ path: '/Agents/x.yaml', level: 'write', principalType: 'user', principalId: 'ana' }]));
-    expect(asked).toEqual([SKILL, AGENT, FILE]);
-    expect(verdicts.get(AGENT)).toEqual({ allowed: false, reason: 'project_role_insufficient' });
-    // `agents` (a file named as the folder) has no grant: the first path below write.
-    expect(targets.find((path) => !pathLevelAtLeast(pathLevel({ config: facts }, 'config', path), 'write'))).toBe('agents');
+  test('a /Config grant never opens an agent\'s prompt; its agent file\'s grant does; the closed-agent scope hides it', () => {
+    const facts = { writes: new Set<string>(), hidden: null };
+    const grant = (path: string): FolderGrant[] => [{ path, level: 'write', principalType: 'user', principalId: 'ana' }];
+    const person = (grants: FolderGrant[], fileRead = false): ConfigAccessFacts => ({ kind: 'person', root: 'kortix.yaml', grants, fileRead });
+    for (const path of ['agents/alpha.md', 'agents/alpha/prompt.md']) {
+      expect([path, configAccessLevel(path, facts, person(grant('/Config')))]).toEqual([path, 'read']);
+      expect([path, configAccessLevel(path, facts, person(grant('/Config/agents')))]).toEqual([path, 'read']);
+      expect([path, configAccessLevel(path, facts, person(grant('/Agents/alpha.yaml')))]).toEqual([path, 'write']);
+      const hidden = { writes: new Set<string>(), hidden: () => true };
+      expect([path, configAccessLevel(path, hidden, person(grant('/Config')))]).toEqual([path, 'none']);
+      expect([path, configAccessLevel(path, hidden, person(grant('/Agents/alpha.yaml')))]).toEqual([path, 'write']);
+    }
   });
 });
 
@@ -577,6 +594,137 @@ describe('configPathOf: the inverse of treePath, for the Files tree', () => {
   });
 });
 
+describe('the seed invariant: a seeded agent\'s level equals its live level, at every path, for every action set', () => {
+  const READ = 'project.file.read';
+  // The agent is `alpha`. A skill remove also needs write on `agents` (configWriteTargets): the skill-remove target.
+  const layouts: Array<{ root: string; agentFile: string; paths: string[] }> = [
+    {
+      root: 'kortix.yaml',
+      agentFile: 'agents/alpha.yaml',
+      paths: [
+        'agents',
+        'agents/alpha.yaml',
+        'agents/alpha.md',
+        'agents/alpha/prompt.md',
+        'agents/beta.yaml',
+        'agents/beta.md',
+        ...writeTargetsOf('skills/triage/SKILL.md', 'remove'),
+        'skills/triage',
+        'skills',
+        'prompts/x.md',
+        'workflows/daily.md',
+        'kortix.yaml',
+      ],
+    },
+    {
+      // A root in a folder: its agents folder is `config/agents`; the repository root's `agents` folder stays an agents folder too.
+      root: 'config/kortix.yaml',
+      agentFile: 'config/agents/alpha.yaml',
+      paths: [
+        'config/agents',
+        'config/agents/alpha.yaml',
+        'config/agents/alpha.md',
+        'config/agents/alpha/prompt.md',
+        'config/agents/beta.yaml',
+        'config/agents/notes/x.yaml',
+        'agents',
+        'agents/alpha.md',
+        ...writeTargetsOf('skills/triage/SKILL.md', 'remove'),
+        'skills/triage',
+        'config/skills/x.md',
+        'config/workflows/daily.md',
+        'prompts/x.md',
+        'config/kortix.yaml',
+      ],
+    },
+  ];
+  const combos = subsets([AGENT, SKILL, FILE, READ, 'automerge']);
+
+  for (const { root, agentFile, paths } of layouts) {
+    test(`root ${root}: ${paths.length} paths × ${combos.length} action sets (agent.write, skill.write, file.write, file.read, automerge)`, () => {
+      expect(levelTreePath(agentFile, root)).toBe('/Agents/alpha.yaml');
+      for (const held of combos) {
+        const may = (action: string) => held.includes(action);
+        const automerge = held.includes('automerge');
+        const seededGrants = agentSeedGrants(agentSeedLevels(may, automerge), levelTreePath(agentFile, root)).map(
+          (g): FolderGrant => ({ ...g, principalType: 'agent', principalId: 'sa-alpha' }),
+        );
+        const seeded: ConfigAccessFacts = { kind: 'agent', root, grants: seededGrants, seeded: true };
+        // The live agent rule, the automerge term included (agentSeedLevels): a write action counts with automerge only.
+        const live: ConfigAccessFacts = { kind: 'agent', root, grants: [], fileRead: may(READ) };
+        const liveWrites = new Set([AGENT, SKILL, FILE].filter((a) => may(a) && automerge));
+        for (const path of paths) {
+          const atSeed = configAccessLevel(path, { writes: new Set(held), hidden: null }, seeded);
+          const atLive = configAccessLevel(path, { writes: liveWrites, hidden: null }, live);
+          expect([root, path, held, atSeed]).toEqual([root, path, held, atLive]);
+        }
+      }
+    });
+  }
+
+  test('root in a folder: its agents folder takes its agent files\' level, as `agents` does beside kortix.yaml', () => {
+    const root = 'config/kortix.yaml';
+    expect(levelTreePath('config/agents', root)).toBe('/Agents');
+    expect(levelTreePath('config/agents/alpha.md', root)).toBe('/Agents/alpha.yaml');
+    expect(levelTreePath('config/agents/alpha/prompt.md', root)).toBe('/Agents/alpha.yaml');
+    expect(levelTreePath('config/agentsmith/a.md', root)).toBe('/Config/config/agentsmith/a.md');
+    expect(levelTreeOf('/Config/config/agents/alpha.md', root)).toBe('/Agents/alpha.yaml');
+    expect(treePath('config/agents/alpha.md', root)).toBe('/Config/config/agents/alpha.md');
+  });
+});
+
+describe('a workspace key\'s scope caps what a config grant gives', () => {
+  const grants: FolderGrant[] = [{ path: '/Config/workflows', level: 'write', principalType: 'user', principalId: 'ana' }];
+  const facts = { writes: new Set<string>(), hidden: null };
+
+  test('no key scope: the grant gives write; a scope without the write action: read at most; with it: write; without project.file.read, or refused the read by IAM: none', () => {
+    const person = (keyScopes?: ConfigAccessFacts['keyScopes'], fileRead?: boolean): ConfigAccessFacts => ({
+      kind: 'person',
+      root: 'kortix.yaml',
+      grants,
+      ...(keyScopes ? { keyScopes } : {}),
+      ...(fileRead === undefined ? {} : { fileRead }),
+    });
+    expect(configAccessLevel('workflows/x.md', facts, person())).toBe('write');
+    expect(configAccessLevel('workflows/x.md', facts, person({ permissions: ['project.file.read', 'project.gitops.push'] }))).toBe('read');
+    expect(configAccessLevel('workflows/x.md', facts, person({ preset: 'read' }))).toBe('read');
+    expect(configAccessLevel('workflows/x.md', facts, person({ permissions: ['project.file.read', 'project.file.write'] }))).toBe('write');
+    // A key that may not read files reads nothing through a grant, as the raw read routes (F2).
+    expect(configAccessLevel('workflows/x.md', facts, person({ permissions: ['project.file.write'] }, false))).toBe('none');
+    expect(configAccessLevel('workflows/x.md', facts, person({ permissions: ['project.session.read'] }, false))).toBe('none');
+    expect(configAccessLevel('workflows/x.md', facts, person({ permissions: ['project.file.read', 'project.file.write'] }, false))).toBe('none');
+    // No key scope: IAM's read answer does not move a grant (S4: the grant stands for the read).
+    expect(configAccessLevel('workflows/x.md', facts, person(undefined, false))).toBe('write');
+    expect(grantWithinScope('write', '/Config/workflows', FILE, { permissions: ['project.file.read'] })).toBe('read');
+    expect(grantWithinScope('write', '/Config/workflows', FILE, { permissions: ['workspace.read'] })).toBe('none');
+    expect(grantWithinScope('read', '/Skills/triage', SKILL, { permissions: ['workspace.read'] })).toBe('none');
+    expect(grantWithinScope('read', '/Config/workflows', FILE, { permissions: ['project.file.read'] }, false)).toBe('none');
+    // /Agents reads with no file read (every member reads the agents): only the write action caps a grant there.
+    expect(grantWithinScope('manage', '/Agents/alpha.yaml', AGENT, { permissions: ['workspace.read'] })).toBe('read');
+    expect(grantWithinScope('manage', '/Agents/alpha.yaml', AGENT, null)).toBe('manage');
+    expect(grantWithinScope('manage', '/Config', FILE, null, false)).toBe('manage');
+  });
+});
+
+describe('configShareLevel: the read scope and the key scope', () => {
+  const may = holds(AGENT, 'project.file.read');
+  const person = (grants: FolderGrant[] = [], keyScopes?: ConfigAccessFacts['keyScopes']) => ({ kind: 'person' as const, grants, ...(keyScopes ? { keyScopes } : {}) });
+  const self: FolderGrant[] = [{ path: '/Agents', level: 'manage', principalType: 'user', principalId: 'ana' }];
+
+  test('a closed agent\'s file: none by the rule, a grant opens it; /Agents while an agent is closed: write by the rule, never manage', () => {
+    expect(configShareLevel('/Agents/hidden.yaml', 'kortix.yaml', may, person())).toBe('manage');
+    expect(configShareLevel('/Agents/hidden.yaml', 'kortix.yaml', may, person(), { closed: true, holdsClosed: false })).toBe('none');
+    expect(configShareLevel('/Agents/hidden.yaml', 'kortix.yaml', may, person(self), { closed: true, holdsClosed: false })).toBe('manage');
+    expect(configShareLevel('/Agents', 'kortix.yaml', may, person(), { closed: false, holdsClosed: true })).toBe('write');
+    expect(configShareLevel('/Agents', 'kortix.yaml', may, person())).toBe('manage');
+  });
+
+  test('a key scope without the path\'s write action: the grant gives read at most', () => {
+    expect(configShareLevel('/Agents/alpha.yaml', 'kortix.yaml', holds(), person(self, { permissions: ['workspace.read'] }))).toBe('read');
+    expect(configShareLevel('/Agents/alpha.yaml', 'kortix.yaml', holds(), person(self, { permissions: [AGENT] }))).toBe('manage');
+  });
+});
+
 describe('configTreeTopLevel: a top folder of the Files tree takes the rule at its config folder and its grants', () => {
   const access = (fileRead: boolean, grants: FolderGrant[] = [], kind: ConfigAccessFacts['kind'] = 'person'): ConfigAccessFacts => ({ kind, root: 'kortix.yaml', grants, fileRead });
   const tops = (writes: string[], facts: ConfigAccessFacts) => Object.fromEntries(['/Agents', '/Skills', '/Config'].map((top) => [top, configTreeTopLevel(top, new Set(writes), facts)]));
@@ -599,6 +747,21 @@ describe('configTreeTopLevel: a top folder of the Files tree takes the rule at i
     expect(configTreeTopLevel('/Config/kortix.yaml', new Set([FILE]), access(true))).toBe('none');
   });
 
+  test('a seeded agent (Q5): its grants decide the top folders, its list does not; a key scope caps a grant', () => {
+    const seeded = (grants: FolderGrant[] = []): ConfigAccessFacts => ({ kind: 'agent', root: 'kortix.yaml', grants, fileRead: true, seeded: true });
+    expect(tops([AGENT, SKILL, FILE], seeded())).toEqual({ '/Agents': 'none', '/Skills': 'none', '/Config': 'none' });
+    const grants: FolderGrant[] = [
+      { path: '/Agents', level: 'read', principalType: 'agent', principalId: 'sa' },
+      { path: '/Config', level: 'write', principalType: 'agent', principalId: 'sa' },
+    ];
+    expect(tops([AGENT, SKILL, FILE], seeded(grants))).toEqual({ '/Agents': 'read', '/Skills': 'none', '/Config': 'write' });
+    // A person is not an agent: the seed moves no role rule.
+    expect(tops([FILE], { ...access(true), seeded: true })).toEqual({ '/Agents': 'read', '/Skills': 'read', '/Config': 'write' });
+    const configWrite: FolderGrant[] = [{ path: '/Config', level: 'write', principalType: 'user', principalId: 'ana' }];
+    expect(tops([], { ...access(true, configWrite), keyScopes: { permissions: ['project.file.read'] } })['/Config']).toBe('read');
+    expect(tops([], access(true, configWrite))['/Config']).toBe('write');
+  });
+
   test('a root manifest in a folder: /Agents takes project.agent.write beside it, not project.file.write (#14151)', () => {
     const nested = (kind: ConfigAccessFacts['kind'] = 'person'): ConfigAccessFacts => ({ kind, root: 'config/kortix.yaml', grants: [], fileRead: true });
     expect(tops([AGENT], nested())).toEqual({ '/Agents': 'manage', '/Skills': 'read', '/Config': 'read' });
@@ -614,6 +777,52 @@ describe('configTreeTopLevel: a top folder of the Files tree takes the rule at i
     });
     expect(asked.sort()).toEqual([AGENT, FILE, SKILL].sort());
     expect([...writes].sort()).toEqual([AGENT, FILE].sort());
+  });
+});
+
+describe('root in a folder (#14151): skills and agents beside it, and the repository root\'s, never take /Config\'s level', () => {
+  const nested = 'config/kortix.yaml';
+  const grant = (path: string, level: FolderGrant['level'] = 'write'): FolderGrant => ({ path, level, principalType: 'user', principalId: 'ana' });
+  const person = (grants: FolderGrant[]): ConfigAccessFacts => ({ kind: 'person', root: nested, grants, fileRead: true });
+  const none = { writes: new Set<string>(), hidden: null };
+
+  test('levelTreePath: config/skills/** and skills/** take /Skills/**; config/agents/** and agents/** take /Agents/<n>.yaml', () => {
+    expect(levelTreePath('config/skills/triage/SKILL.md', nested)).toBe('/Skills/triage/SKILL.md');
+    expect(levelTreePath('config/skills', nested)).toBe('/Skills');
+    expect(levelTreePath('skills/triage/SKILL.md', nested)).toBe('/Skills/triage/SKILL.md');
+    expect(levelTreePath('skills', nested)).toBe('/Skills');
+    expect(levelTreePath('config/agents/alpha.yaml', nested)).toBe('/Agents/alpha.yaml');
+    expect(levelTreePath('config/agents/alpha.md', nested)).toBe('/Agents/alpha.yaml');
+    expect(levelTreePath('agents/alpha.yaml', nested)).toBe('/Agents/alpha.yaml');
+    expect(levelTreePath('agents/alpha/prompt.md', nested)).toBe('/Agents/alpha.yaml');
+    expect(levelTreeOf('/Config/skills/triage/SKILL.md', nested)).toBe('/Skills/triage/SKILL.md');
+  });
+
+  test('configPathOf and configTreeSource: /Skills is the skills folder beside the root; the old /Config/config/skills is no path', () => {
+    expect(configPathOf('/Skills/triage/SKILL.md', nested)).toBe('config/skills/triage/SKILL.md');
+    expect(configPathOf('/Agents/alpha.yaml', nested)).toBe('config/agents/alpha.yaml');
+    expect(configPathOf('/Config/skills/triage/SKILL.md', nested)).toBe('skills/triage/SKILL.md');
+    expect(configPathOf('/Config/config/skills/triage/SKILL.md', nested)).toBeNull();
+    expect(configPathOf('/Config/config/agents/alpha.yaml', nested)).toBeNull();
+  });
+
+  test('read level (PR6b): a /Config write grant opens neither skills folder; a /Skills grant opens both', () => {
+    for (const path of ['config/skills/triage/SKILL.md', 'skills/triage/SKILL.md']) {
+      expect(configAccessLevel(path, none, person([grant('/Config')]))).toBe('read');
+      expect(configAccessLevel(path, none, person([grant('/Skills')]))).toBe('write');
+    }
+    for (const path of ['config/agents/alpha.yaml', 'config/agents/alpha.md', 'agents/alpha.md']) {
+      expect(configAccessLevel(path, none, person([grant('/Config')]))).toBe('read');
+      expect(configAccessLevel(path, none, person([grant('/Agents/alpha.yaml')]))).toBe('write');
+    }
+  });
+
+  test('write level (PR4 with PR6b): the same paths, the same answer: a /Config grant writes none of them', () => {
+    for (const path of ['config/skills/triage/SKILL.md', 'skills/triage/SKILL.md', 'config/agents/alpha.md', 'agents/alpha.md', 'config/agents/alpha.yaml']) {
+      expect(writeLevel(path, facts({ root: nested, may: holds(FILE), grants: [grant('/Config')] }))).toBe('read');
+    }
+    expect(writeLevel('skills/triage/SKILL.md', facts({ root: nested, grants: [grant('/Skills')] }))).toBe('write');
+    expect(writeLevel('agents/alpha.md', facts({ root: nested, grants: [grant('/Agents/alpha.yaml')] }))).toBe('write');
   });
 });
 
@@ -652,7 +861,8 @@ describe('PR4 treeWriteAction and treeLevel: the tree path decides the action', 
     expect(writeLevel('config/agents/alpha.md', fileOnly)).toBe('read');
     expect(writeLevel('config/skills/triage/SKILL.md', fileOnly)).toBe('read');
     expect(writeLevel('config/workflows/daily.md', fileOnly)).toBe('write');
-    expect(writeLevel('config/agents/alpha.md', facts({ root: nested, may: holds(AGENT) }))).toBe('write');
+    // An agent's prompt takes its agent file's level (PR6b `levelTreePath`): manage with project.agent.write.
+    expect(writeLevel('config/agents/alpha.md', facts({ root: nested, may: holds(AGENT) }))).toBe('manage');
     expect(writeLevel('config/skills/triage/SKILL.md', facts({ root: nested, may: holds(SKILL) }))).toBe('write');
   });
 
@@ -667,6 +877,65 @@ describe('PR4 treeWriteAction and treeLevel: the tree path decides the action', 
     expect(treeLevel('/Skills/triage/SKILL.md', agent)).toBe('read');
     expect(treeLevel('/Skills/triage/SKILL.md', { ...agent, automerge: true })).toBe('write');
     expect(treeLevel('/Skills/triage/SKILL.md', { ...agent, grants: [{ path: '/Skills', level: 'write' }] })).toBe('write');
+  });
+});
+
+describe('PR4 with PR6b: the write decision takes the level tree path, the seed and the key scope', () => {
+  const grant = (path: string, level: FolderGrant['level'] = 'write') => ({ path, level });
+
+  test('an agent\'s prompt takes its agent file\'s level: a /Config write grant does not write agents/<n>.md; its agent\'s grant does', () => {
+    expect(writeLevel('agents/alpha.md', facts({ may: holds(FILE), grants: [grant('/Config')] }))).toBe('read');
+    expect(writeLevel('agents/alpha/prompt.md', facts({ grants: [grant('/Config/agents')] }))).toBe('read');
+    expect(writeLevel('agents/alpha.md', facts({ grants: [grant('/Agents/alpha.yaml')] }))).toBe('write');
+    expect(writeLevel('workflows/daily.md', facts({ grants: [grant('/Config')] }))).toBe('write');
+  });
+
+  test('AD20 holds for another agent\'s prompt: an agent that does not hold it writes neither its file nor its prompt', () => {
+    const writer = facts({ kind: 'agent', agent: 'me', automerge: true, may: holds(AGENT), holds: (name) => name !== 'wider' });
+    expect(writeLevel('agents/wider.yaml', writer)).toBe('read');
+    expect(writeLevel('agents/wider.md', writer)).toBe('read');
+    expect(writeLevel('agents/wider/prompt.md', writer)).toBe('read');
+    expect(writeLevel('agents/me.md', writer)).toBe('manage');
+    expect(writeLevel('agents/held.md', writer)).toBe('manage');
+  });
+
+  test('a seeded agent: its grants decide, its list and automerge do not (A2.3); unseeded: the live rule', () => {
+    const agent = (over: Partial<WriteLevelFacts>) => facts({ kind: 'agent', agent: 'me', automerge: true, may: holds(AGENT, SKILL, FILE), ...over });
+    expect(writeLevel('workflows/daily.md', agent({}))).toBe('write');
+    expect(writeLevel('workflows/daily.md', agent({ seeded: true }))).toBe('none');
+    expect(writeLevel('workflows/daily.md', agent({ seeded: true, grants: [grant('/Config', 'read')] }))).toBe('read');
+    expect(writeLevel('workflows/daily.md', agent({ seeded: true, grants: [grant('/Config')] }))).toBe('write');
+    expect(writeLevel('agents/me.yaml', agent({ seeded: true, grants: [grant('/Agents', 'read')] }))).toBe('read');
+    // A person and a service account keep their role rule on a seeded workspace.
+    expect(writeLevel('workflows/daily.md', facts({ may: holds(FILE), seeded: true }))).toBe('write');
+    expect(writeLevel('workflows/daily.md', facts({ kind: 'service_account', may: holds(FILE), seeded: true }))).toBe('write');
+  });
+
+  test('a key scope caps what a grant gives, at read; a rule IAM grants stays', () => {
+    const scoped = { permissions: ['project.file.read'] };
+    expect(writeLevel('workflows/daily.md', facts({ grants: [grant('/Config')], keyScopes: scoped }))).toBe('read');
+    expect(writeLevel('workflows/daily.md', facts({ grants: [grant('/Config')], keyScopes: { permissions: ['project.file.read', FILE] } }))).toBe('write');
+    // A key that may not read files: a grant gives it nothing (the save route asks project.file.read first); the rule's read stays.
+    expect(writeLevel('workflows/daily.md', facts({ grants: [grant('/Config')], keyScopes: { permissions: [FILE] } }))).toBe('read');
+    expect(writeLevel('workflows/daily.md', facts({ grants: [grant('/Config')] }))).toBe('write');
+    expect(treeLevel('/Agents/alpha.yaml', facts({ grants: [grant('/Agents', 'manage')], keyScopes: scoped }))).toBe('read');
+  });
+
+  test('accepting a suggestion (AD17): the level of a prompt is its agent file\'s, and the key scope caps the grants', async () => {
+    const req = (tree: string): SuggestionRequirements => ({ paths: [{ tree, need: 'write' }], actions: [], agents: [], skills: [] });
+    const accepter = (grants: SuggestionAccepter['grants'], keyScopes?: SuggestionAccepter['keyScopes']): SuggestionAccepter => ({ grants, may: async () => false, ...(keyScopes ? { keyScopes } : {}) });
+    expect(await requirementShortfall(req('/Config/agents/alpha.md'), accepter([grant('/Config')]), 'kortix.yaml')).toEqual({ tree: '/Config/agents/alpha.md', need: 'write', level: 'read' });
+    expect(await requirementShortfall(req('/Config/agents/alpha.md'), accepter([grant('/Agents/alpha.yaml')]), 'kortix.yaml')).toBeNull();
+    expect(await requirementShortfall(req('/Config/skills/triage/SKILL.md'), accepter([grant('/Config')]), 'config/kortix.yaml')).toEqual({
+      tree: '/Config/skills/triage/SKILL.md',
+      need: 'write',
+      level: 'read',
+    });
+    expect(await requirementShortfall(req('/Config/workflows/a.md'), accepter([grant('/Config')], { permissions: ['project.file.read'] }), 'kortix.yaml')).toEqual({
+      tree: '/Config/workflows/a.md',
+      need: 'write',
+      level: 'read',
+    });
   });
 });
 

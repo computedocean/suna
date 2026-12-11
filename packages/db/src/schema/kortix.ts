@@ -8047,7 +8047,7 @@ export const permissions = kortixSchema.table(
  * new scopable object type is data, not a branch.
  */
 export const objectPolicies = kortixSchema.table('object_policies', {
-  /** 'agent' | 'skill' | 'secret' | 'app' | 'trigger' | 'connection'. */
+  /** 'agent' | 'skill' | 'secret' | 'app' | 'trigger' | 'connection' | 'folder' | 'config'. */
   objectType: varchar('object_type', { length: 16 }).primaryKey(),
   /** 'closed' | 'open' — what a member-tier caller gets when the object has NO
    *  grant rows at all. Manager tier always gets the open default. */
@@ -8102,7 +8102,8 @@ export const roleAssignments = kortixSchema.table(
     scopeId: uuid('scope_id'),
     /** NULL = the whole scope. Otherwise the object TYPE this assignment is
      *  narrowed to ('agent' | 'skill' | 'secret' | 'app' | 'trigger' |
-     *  'connection'). */
+     *  'connection' | 'folder' (a Files folder) | 'config' (a config tree
+     *  path, Drive-style access)). */
     objectType: varchar('object_type', { length: 16 }),
     /** TEXT, not uuid: an agent name / skill slug from the git manifest, an
      *  uppercased secret identifier, or a `connector_connections.connection_id`. */
@@ -8110,9 +8111,11 @@ export const roleAssignments = kortixSchema.table(
     /** Optional auto-revoke. Filtered in SQL on every read. */
     expiresAt: timestamp('expires_at', { withTimezone: true }),
     grantedBy: uuid('granted_by'),
-    /** 'manual' | 'scim' | 'sso' | 'invite' | 'system' — who wrote the row.
-     *  SCIM and SSO JIT keep bypassing user-authz by design, but no longer
-     *  bypass the store or the audit event. */
+    /** 'manual' | 'scim' | 'sso' | 'invite' | 'system' | 'seed' — who wrote
+     *  the row. SCIM and SSO JIT keep bypassing user-authz by design, but no
+     *  longer bypass the store or the audit event. `seed`: a config grant the
+     *  `path_access` switch derived from an agent's live rule; a re-seed
+     *  rewrites only these. */
     source: varchar('source', { length: 16 }).default('manual').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),

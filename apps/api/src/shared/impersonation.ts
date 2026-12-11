@@ -177,6 +177,16 @@ const IMPERSONATION_FORBIDDEN_ROUTES: ForbiddenRoute[] = [
   // customer or an attributable admin route, not from inside the hour.
   { re: /^\/v1\/projects\/[^/]+\/agents\/[^/]+\/scope(\/|$)/ },
   { re: /^\/v1\/projects\/[^/]+\/secrets\/[^/]+\/grant(\/|$)/ },
+  // Drive access: a share of a Files folder with an agent, and (`path_access`
+  // on) a share of a config path with a person, a team or an agent. Each is a
+  // durable grant row that outlives the hour and reaches every later session.
+  // The routes write it as Kortix, past the assignment writer's own refusal of
+  // act-as, so the route is refused here. Reading who has access stays open.
+  // The Files writes beside it (content, move, delete) stay open for the
+  // Drive; in the config tree (`path_access` on) they save the config, so the
+  // config tree writer refuses them with the same 403 (drives/routes.ts
+  // `configTreeWriterFor`).
+  { re: /^\/v1\/drives\/[^/]+\/access(\/|$)/ },
   // Audit webhooks. Pointing the customer's audit stream at an operator URL
   // exfiltrates their events and survives the grant.
   { re: /^\/v1\/accounts\/[^/]+\/audit\/webhooks(\/|$)/ },

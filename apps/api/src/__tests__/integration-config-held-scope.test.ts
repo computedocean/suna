@@ -350,7 +350,7 @@ describe("the request's record names no file of a secret finding", () => {
 });
 
 describe('path_access on: a read config grant opens the diff of a hidden path, never its merge; a write grant opens the merge', () => {
-  test("a manager scoped out of `secretive` with a read grant on its prompt file sees it in the diff and gets the scope's 404 on the merge; with a write grant the merge saves it", async () => {
+  test("a manager scoped out of `secretive` with a read grant on its agent file sees its prompt in the diff and gets the scope's 404 on the merge; with a write grant the merge saves it; a /Config grant on the prompt opens nothing", async () => {
     const { w, writers, manager } = await scopedWorkspace({ 'docs/open.md': 'open v1\n' });
     // The `config` object type, as the migration that lets a share write config grants will add it. This suite's database is its own.
     await db.execute(sql`
@@ -359,14 +359,20 @@ describe('path_access on: a read config grant opens the diff of a hidden path, n
     const [row] = await db.select({ metadata: projects.metadata }).from(projects).where(eq(projects.projectId, w.projectId));
     const metadata = row!.metadata as { experimental?: Record<string, unknown> };
     await db.update(projects).set({ metadata: { ...metadata, experimental: { ...metadata.experimental, path_access: true } } }).where(eq(projects.projectId, w.projectId));
-    const grant = (level: 'reader' | 'writer') =>
+    // A prompt in the agents folder takes the access of its agent's file (`/Agents/secretive.yaml`), never a /Config path's.
+    const grant = (level: 'reader' | 'writer', path = '/Agents/secretive.yaml') =>
       db.execute(sql`
         insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id, object_type, object_id, source)
-        select ${w.accountId}, 'user', ${manager.userId}, r.role_id, 'project', ${w.projectId}, 'config', '/Config/agents/secretive.md', 'manual'
+        select ${w.accountId}, 'user', ${manager.userId}, r.role_id, 'project', ${w.projectId}, 'config', ${path}, 'manual'
           from kortix.roles r where r.account_id is null and r.key = ${`folder-${level}`}`);
-    await grant('reader');
+    await grant('writer', '/Config/agents/secretive.md');
     clearAuthorizeCaches();
     const crId = await hold(w, writers.ownerId, { 'agents/secretive.md': 'Synthetic hidden prompt v2.\n', 'docs/open.md': 'open v2\n' });
+    const hidden = await call(manager.bearer, 'GET', fx.changeRequestsPath(w, `/${crId}/diff`));
+    expect([hidden.status, (hidden.body.files as Array<{ path: string }>).map((f) => f.path)]).toEqual([200, ['docs/open.md']]);
+    await db.execute(sql`delete from kortix.role_assignments where account_id = ${w.accountId} and object_type = 'config' and principal_id = ${manager.userId}`);
+    await grant('reader');
+    clearAuthorizeCaches();
 
     const diff = await call(manager.bearer, 'GET', fx.changeRequestsPath(w, `/${crId}/diff`));
     expect([diff.status, (diff.body.files as Array<{ path: string }>).map((f) => f.path)]).toEqual([200, ['agents/secretive.md', 'docs/open.md']]);

@@ -94,6 +94,48 @@ export function countWorkspaceMembers(accountId: string, projectId: string) {
        )`);
 }
 
+/**
+ * The users of `userIds` who reach the workspace, by the rule the engine
+ * reads (iam/authorize.ts `effectiveProjectRole`): account owners and admins;
+ * every account member when `projectId` is the account's one workspace
+ * (membership is access, design.md §3.2 C3: `addWorkspaceMember` writes no
+ * project row for them); and account members with an unexpired role on the
+ * project (a system role or a custom one), directly or through a team they
+ * are in. Wider than {@link countWorkspaceMembers}, which counts system roles
+ * only: a custom project role reaches the workspace too. The one read model
+ * of "reaches the workspace" for config grants: the config share route
+ * refuses any other person, and the `path_access` switch and the reconcile
+ * prune their grants.
+ */
+export async function workspaceMembersAmong(accountId: string, projectId: string, userIds: readonly string[]): Promise<Array<{ user_id: string }>> {
+  if (userIds.length === 0) return [];
+  // Read lazily: the workspace facts reach workspaces/, which reads this module.
+  const { workspaceFactsOf } = await import('./workspace-facts');
+  const sole = (await workspaceFactsOf(accountId)).soleProjectId === projectId;
+  return [
+    ...(await db.execute<{ user_id: string }>(sql`
+    select am.user_id::text as user_id
+      from kortix.account_members am
+     where am.account_id = ${accountId}::uuid
+       and am.user_id in (${sql.join(userIds.map((id) => sql`${id}::uuid`), sql`, `)})
+       and (
+         am.account_role in ('owner', 'admin')
+         or ${sole ? sql`am.account_role = 'member'` : sql`false`}
+         or exists (
+           select 1 from kortix.role_assignments ra
+            where ra.account_id = am.account_id
+              and ra.scope_type in ('project', 'workspace') and ra.scope_id = ${projectId}::uuid
+              and ra.object_type is null
+              and (ra.expires_at is null or ra.expires_at > now())
+              and (
+                (ra.principal_type = 'user' and ra.principal_id = am.user_id)
+                or (ra.principal_type = 'group' and exists (
+                  select 1 from kortix.group_members gm where gm.group_id = ra.principal_id and gm.user_id = am.user_id))
+              ))
+       )`)),
+  ];
+}
+
 /** The full `account_members` row when the user is in the account. */
 export function accountMemberRow(accountId: string, userId: string) {
   // A malformed account id (a slug, a truncated id, a stray path segment) is

@@ -32,7 +32,7 @@
  */
 import { timeStage } from '../lib/server-timing';
 import { and, eq, gt, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
-import { accountGroupMembers, accountMembers, iamRoleActions, iamRoles, roleAssignments, serviceAccounts } from '@kortix/db';
+import { accountGroupMembers, accountMembers, iamRoleActions, iamRoles, roleAssignments, serviceAccounts, type AgentGrant } from '@kortix/db';
 import { ssoProviderIdOf } from '../shared/auth-identity';
 import { db } from '../shared/db';
 import { qualifiedColumn } from '../shared/sql-qualified-column';
@@ -434,6 +434,41 @@ export async function agentEffectiveVerdict(actor: Actor, action: string, projec
   const target = projectId ?? c.projectId;
   if (!target) return deny('project_target_required');
   return authorize(actor, action, { type: 'project', id: target });
+}
+
+/**
+ * Step 5a of `authorize` for an agent with no token: what agent `grant` may
+ * do on project `projectId` as its service account `serviceAccountId`, its
+ * `kortix_permissions` ∩ its ceiling (the roles bound to the service account,
+ * else the default ceiling) − HUMAN_ONLY. The steps before 5a that read the
+ * token (act-as, key scope, token scope) do not apply; a service account
+ * that does not resolve (missing, disabled) may nothing, as step 3 asks.
+ * `null`: the agent has no service account yet, so no role is bound to it
+ * and the default ceiling applies. The Drive-style seed (A2.3) freezes an
+ * agent's live config rule with it.
+ */
+export async function agentPrincipalMay(input: {
+  accountId: string;
+  projectId: string;
+  serviceAccountId: string | null;
+  grant: AgentGrant;
+}): Promise<(action: string) => boolean> {
+  const { accountId, projectId, serviceAccountId, grant } = input;
+  const decide = (raw: string, ceilingAllows: (action: string) => boolean) =>
+    agentPrincipalDecision({ action: toLegacyAction(raw), scope: 'project', targetProjectId: projectId, tokenProjectId: projectId, grant, ceilingAllows }).allowed;
+  if (serviceAccountId === null) return (raw) => decide(raw, (a) => AGENT_DEFAULT_CEILING.has(a));
+  // Loaded here: suites that stub ./actor name only the exports they use.
+  const { loadServiceAccountActivation } = await import('./actor');
+  const [rec, facts, activated] = await Promise.all([
+    resolvePrincipal({ type: 'service_account', id: serviceAccountId }, accountId),
+    workspaceFactsOf(accountId),
+    loadServiceAccountActivation(serviceAccountId, accountId),
+  ]);
+  if (!rec) return () => false;
+  const systemRole = activated ? effectiveProjectRole(await loadSystemRoles(), rec, projectId, facts.soleProjectId) : null;
+  const obj: Obj = { type: 'project', id: projectId };
+  return (raw) =>
+    decide(raw, (a) => (activated ? (systemRole !== null && systemRole.actions.has(a)) || customRoleAllows(rec, 'project', a, obj) : AGENT_DEFAULT_CEILING.has(a)));
 }
 
 /** `authorize`, but a denial throws the 403 the route layer surfaces. */

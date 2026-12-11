@@ -159,6 +159,21 @@ export function repositorySpecs(raw: Record<string, unknown>): Array<{ provider:
 }
 
 /**
+ * The agents of a merged manifest document (`raw`) by the file each names as
+ * its `prompt_file` (a repository path, as {@link configReferences} reads it):
+ * file → agent names. That file is its agent's for the write decision (AD20,
+ * AD28), wherever it lives.
+ */
+export function promptFileAgents(raw: Record<string, unknown>): Map<string, string[]> {
+  const owners = new Map<string, string[]>();
+  for (const [name, entry] of Object.entries(table(raw.agents) ?? {})) {
+    const file = referencePath(table(entry)?.prompt_file);
+    if (file) owners.set(file, [...(owners.get(file) ?? []), name]);
+  }
+  return owners;
+}
+
+/**
  * The files and folders a merged manifest document names (`raw`, imports
  * resolved), plus the imported files themselves (`importFiles`): `prompt_file`
  * of agents and commands, skill folders, tool modules, environment

@@ -144,6 +144,9 @@ const DURABLE_ACCESS_PATHS = [
   // Agent governance written into kortix.yaml.
   '/v1/projects/p1/agents/researcher/scope',
   '/v1/projects/p1/secrets/OPENAI_API_KEY/grant',
+  // Drive access: Files shares with agents and config shares with people, teams and agents.
+  '/v1/drives/d1/access',
+  '/v1/drives/d1/access/g1',
   // Connector credentials + OAuth state, both mounts; channel binds; and
   // the 7-day public setup-link mints.
   '/v1/projects/p1/connections/me',
@@ -393,6 +396,16 @@ describe('decideImpersonation', () => {
       expect(isImpersonationForbiddenPath(path, 'POST'), `POST ${path}`).toBe(true);
     }
     expect(isImpersonationForbiddenPath('/v1/projects/p1', 'PATCH')).toBe(true);
+  });
+
+  test('an impersonated session gets route_forbidden on every Drive access write, and keeps reading who has access', () => {
+    for (const [method, path] of [
+      ['PUT', '/v1/drives/d1/access'],
+      ['DELETE', '/v1/drives/d1/access/g1'],
+    ] as const) {
+      expect(decide({ path, method })).toEqual({ ok: false, reason: 'route_forbidden' });
+    }
+    expect(decide({ path: '/v1/drives/d1/access', method: 'GET' })).toEqual({ ok: true, grantId: GRANT, targetAccountId: TARGET });
   });
 
   test('an impersonated session gets route_forbidden on every Browser account write, and keeps reading', () => {

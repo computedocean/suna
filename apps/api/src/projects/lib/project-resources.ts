@@ -14,7 +14,22 @@
 import type { ProjectConfigSummary } from '../git/types';
 import { filterAccessibleObjects, objectRuleFor, type ObjectRule } from '../../iam';
 import type { Actor } from '../../iam/actor';
-import { type ConfigAccessFacts, loadConfigPrincipal, NO_CONFIG_WRITES, pathLevel, pathLevelAtLeast, type PathFacts, type PathLevel, treePath } from '../../iam/path-access';
+import {
+  CONFIG_TREE,
+  type ConfigAccessFacts,
+  configPrincipalKind,
+  grantLevel,
+  levelTreePath,
+  loadConfigPrincipal,
+  NO_CONFIG_WRITES,
+  pathAccessSeedOf,
+  pathLevel,
+  pathLevelAtLeast,
+  type PathFacts,
+  type PathLevel,
+  skillsFolderOf,
+  treePath,
+} from '../../iam/path-access';
 import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { agentFilePath } from '../agent-files';
 import { servedConfigVolumeHead } from './config-volume-head';
@@ -28,7 +43,7 @@ import { savedProjectConfig } from '../config-summary/service';
 import { ttlMemo } from '../../shared/ttl-memo';
 import { errorMessage } from '../../shared/error-message';
 import { logger } from '../../lib/logger';
-import { legacyAgentPromptFiles, MANIFEST_FILENAME, manifestCandidatePaths } from '@kortix/manifest-schema';
+import { AGENT_FILES_DIR, legacyAgentPromptFiles, MANIFEST_FILENAME, manifestCandidatePaths } from '@kortix/manifest-schema';
 
 /**
  * Load a project's config WITH its repo file list: a registered skill's
@@ -251,14 +266,17 @@ function isManifestPointer(file: string, name: string): boolean {
 const AGENTS_TREE = '/Agents/';
 
 /**
- * `path_access` on: whether repo path `path` is an agent file
- * (`/Agents/<name>.yaml`, `treePath` for root manifest `root`) of an agent
- * IAM closes to the caller. The file name names the agent, as the Files
- * tree names it ({@link configTreeLevels}, Drive-style Access Plan PR6a).
+ * `path_access` on: whether repo path `path` belongs to an agent IAM closes
+ * to the caller: its level tree path (`levelTreePath` for root manifest
+ * `root`) is that agent's file `/Agents/<name>.yaml`. So are the agent file
+ * itself and every path of the `agents` folder that names the agent
+ * (`agents/<name>.md`, `agents/<name>/prompt.md`). The file name names the
+ * agent, as the Files tree names it ({@link configTreeLevels}, Drive-style
+ * Access Plan PR6a).
  */
 function closedAgentFile(root: string, closedAgent: (name: string) => boolean): (path: string) => boolean {
   return (path) => {
-    const tree = treePath(path, root);
+    const tree = levelTreePath(path, root);
     return tree.startsWith(AGENTS_TREE) && closedAgent(tree.slice(AGENTS_TREE.length).replace(/\.ya?ml$/i, ''));
   };
 }
@@ -302,7 +320,7 @@ async function scopeRules(ctx: ResourceAccessContext): Promise<ScopeRules | null
     objectRuleFor(ctx.actor, ctx.projectId, 'agent'),
     objectRuleFor(ctx.actor, ctx.projectId, 'skill'),
   ]);
-  if (agent.everyUsable && skill.everyUsable) return null;
+  if (agent.everyUsable && skill.everyUsable) return seededAgentScope(ctx, agent, skill);
   // Flag off: no further await, so the scope answers on the same turn as before.
   if (!resolveFeatureFlag(ctx.row.metadata, 'path_access')) return { agent, skill };
   const access = ctx.access ?? (await readAccessOf(ctx));
@@ -310,17 +328,54 @@ async function scopeRules(ctx: ResourceAccessContext): Promise<ScopeRules | null
 }
 
 /**
+ * The scope of a caller IAM lets use every agent and every skill: none, but
+ * for an agent of a seeded workspace (Q5, Drive-style Access Plan design §1:
+ * a seeded agent's level is its config grants, never its live rule) whose
+ * grants leave a config path below read ({@link seededGrantsDecide}). Its
+ * reads take those grants only, as the Files tree does
+ * (projects/config-tree.ts), whatever its `kortix_permissions` add since
+ * the seed (T10). A write keeps today's scope: the write decision of
+ * `applyConfigChange` asks the grants. Null with no query while
+ * `path_access` is off, the workspace is not seeded, or the caller is no
+ * agent (a person, My Kortix, a service account).
+ */
+async function seededAgentScope(ctx: ResourceAccessContext, agent: ObjectRule, skill: ObjectRule): Promise<ScopeRules | null> {
+  const need = ctx.need ?? 'read';
+  if (need === 'write' || !resolveFeatureFlag(ctx.row.metadata, 'path_access') || pathAccessSeedOf(ctx.row.metadata) === null) return null;
+  if (configPrincipalKind(ctx.actor.credential, null) !== 'agent') return null;
+  const access = ctx.access ?? (await readAccessOf(ctx));
+  return seededGrantsDecide(access) ? { agent, skill, access, need } : null;
+}
+
+/**
+ * Whether `access` is an agent of a seeded workspace whose config grants
+ * leave a top folder of the config tree (`/Agents`, `/Skills`, `/Config`)
+ * below read: its reads take its grants only, and some config path is
+ * denied. A grant covers every path below it, so an agent with a grant on
+ * each top folder reads every path, and nothing is denied.
+ */
+function seededGrantsDecide(access: ConfigAccessFacts | null | undefined): access is ConfigAccessFacts {
+  return access?.kind === 'agent' && access.seeded === true && Object.values(CONFIG_TREE).some((top) => grantLevel(access.grants, top) === 'none');
+}
+
+/**
  * The caller's Drive-style config facts for a read (Drive-style Access Plan
  * A4.1), asked only when the scope applies and `path_access` is on (the
  * request's row, no query; {@link scopeRules} asks it): with the config
  * volume serving the workspace (one indexed read), the principal and the config grants that reach it
- * (`loadConfigPrincipal`, one read). Null otherwise, and the scope is
- * today's. The read decides nothing by `project.file.read`: every reader of
- * the scope asked its own read right first (`ConfigAccessFacts.fileRead`).
+ * (`loadConfigPrincipal`, one read), and whether the workspace was seeded
+ * (the row, no query: a seeded agent reads by its grants only, Q5). Null
+ * otherwise, and the scope is today's. The read decides nothing by
+ * `project.file.read`: every reader of the scope asked its own read right
+ * first (`ConfigAccessFacts.fileRead`).
  */
 async function readAccessOf(ctx: ResourceAccessContext): Promise<ConfigAccessFacts | null> {
   if (!(await servedConfigVolumeHead(ctx.row))) return null;
-  return { ...(await loadConfigPrincipal(ctx.actor, ctx.projectId)), root: ctx.row.manifestPath ?? MANIFEST_FILENAME };
+  return {
+    ...(await loadConfigPrincipal(ctx.actor, ctx.projectId)),
+    root: ctx.row.manifestPath ?? MANIFEST_FILENAME,
+    seeded: pathAccessSeedOf(ctx.row.metadata) !== null,
+  };
 }
 
 /**
@@ -420,19 +475,27 @@ export function buildResourceDenier(
 ): ResourceDenier | null {
   const { access, need } = terms;
   const { deniedExact, deniedPrefixes, agentFileClosed, hides, levelPath } = scopeFactsOf(config, okAgent, okSkill, terms);
-  if (deniedExact.size === 0 && deniedPrefixes.length === 0 && !agentFileClosed) return null;
+  // A seeded agent's read (Q5, {@link seededAgentScope}): its grants deny what they leave out, whatever IAM closes.
+  const grantsOnly = need !== 'write' && seededGrantsDecide(access);
+  if (!grantsOnly && deniedExact.size === 0 && deniedPrefixes.length === 0 && !agentFileClosed) return null;
   const isDenied = scopeTest(hides, { access, need, levelPath });
   // A denied file, or skill folder, that a config grant opens is denied no more.
   const exact = access ? [...deniedExact].filter((file) => isDenied(file)) : [...deniedExact];
   const prefixes = access ? deniedPrefixes.filter((pre) => isDenied(pre.slice(0, -1))) : deniedPrefixes;
-  if (exact.length === 0 && prefixes.length === 0 && !agentFileClosed) return null;
-  // `path_access` on, with a closed agent name: the agent folder beside the root. Any `<name>.yaml` in it may be a
-  // closed agent's file, declared or not (an undeclared one is never listed here), so an archive that holds it is refused.
-  const agentFolder = access && agentFileClosed ? agentFilePath(access.root, 'x').replace(/\/[^/]*$/, '') : null;
+  if (!grantsOnly && exact.length === 0 && prefixes.length === 0 && !agentFileClosed) return null;
+  const agentFolder = access ? agentFilePath(access.root, 'x').replace(/\/[^/]*$/, '') : '';
+  // `path_access` on, with a closed agent name: the agent folder beside the root, and the `agents` config folder (an
+  // agent's prompt, `agents/<name>.md`, takes its agent's level). Any file in either may be a closed agent's, declared or
+  // not (an undeclared one is never listed here), so an archive that holds either is refused.
+  const agentFolders = access && agentFileClosed ? [...new Set([agentFolder, AGENT_FILES_DIR])] : [];
+  // A seeded agent's read: the folders whose paths take another top folder's level than the folder above them (the
+  // agents folders take `/Agents`, the skills folders `/Skills`). An archive that holds one it cannot read is refused.
+  const grantFolders = grantsOnly ? [...new Set([agentFolder, AGENT_FILES_DIR, skillsFolderOf(access.root), 'skills'])] : [];
   const containsDenied = (subtree: string) => {
     const root = trimPath(subtree || '');
     if (!root) return true; // whole-repo archive always includes the denied files
-    if (agentFolder !== null && (root === agentFolder || agentFolder.startsWith(`${root}/`))) return true;
+    if (agentFolders.some((folder) => root === folder || folder.startsWith(`${root}/`))) return true;
+    if (grantFolders.some((folder) => (root === folder || folder.startsWith(`${root}/`)) && isDenied(folder))) return true;
     if (isDenied(root)) return true; // the subtree root itself is/under a denied resource
     const under = root + '/';
     for (const d of exact) if (d.startsWith(under)) return true;
@@ -468,11 +531,17 @@ function scopeFactsOf(config: DeclaredResources, okAgent: Set<string>, okSkill: 
   // (`legacyAgentPromptFiles`), whether the conversion read it or not. The
   // block of an agent stays in the shared manifest, which stays readable.
   const deniedExact = new Set<string>();
+  // With `access`: a denied agent's prompt file takes the level of its agent's file (`agents/<name>.yaml`), where
+  // ever it is (`prompt_file`, a legacy OpenCode folder): a grant that opens the agent opens its prompt, and a
+  // `/Config` grant opens neither.
+  const agentLevelFile = new Map<string, string>();
   for (const a of config.agents ?? []) {
     if (okAgent.has(a.name)) continue;
     for (const path of [a.path, ...legacyAgentPromptFiles(a.name, config.opencodeDir)]) {
       const file = agentFile(a.name, path);
-      if (file) deniedExact.add(file);
+      if (!file) continue;
+      deniedExact.add(file);
+      if (access) agentLevelFile.set(file, agentFilePath(access.root, a.name));
     }
   }
   // Denied skills → block the whole skill directory (SKILL.md + references/…).
@@ -504,10 +573,13 @@ function scopeFactsOf(config: DeclaredResources, okAgent: Set<string>, okSkill: 
     if (deniedExact.has(p) || agentFileClosed?.(p)) return true;
     return deniedPrefixes.some((pre) => p === pre.slice(0, -1) || p.startsWith(pre));
   };
-  // The path a level is asked at: a denied skill's file outside `skills/` at its `skills/<slug>/` path.
+  // The path a level is asked at: a denied agent's prompt file at its agent's file; a denied skill's file outside
+  // `skills/` at its `skills/<slug>/` path.
   const levelPath =
-    access && skillLevelFolder.size > 0
+    access && (skillLevelFolder.size > 0 || agentLevelFile.size > 0)
       ? (p: string) => {
+          const agentAt = agentLevelFile.get(p);
+          if (agentAt) return agentAt;
           for (const [dir, named] of skillLevelFolder) {
             if (p === dir.slice(0, -1)) return named.slice(0, -1);
             if (p.startsWith(dir)) return named + p.slice(dir.length);

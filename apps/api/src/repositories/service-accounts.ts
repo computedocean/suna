@@ -201,6 +201,22 @@ export async function listAgentServiceAccounts(
     .orderBy(asc(serviceAccounts.name));
 }
 
+/**
+ * The rows of `serviceAccountIds` in `accountId`: each one's project and
+ * agent name (null for a bot). An id with no row is absent from the map.
+ */
+export async function serviceAccountsAmong(
+  accountId: string,
+  serviceAccountIds: readonly string[],
+): Promise<Map<string, { projectId: string | null; agentName: string | null }>> {
+  if (serviceAccountIds.length === 0) return new Map();
+  const rows = await db
+    .select({ id: serviceAccounts.serviceAccountId, projectId: serviceAccounts.projectId, agentName: serviceAccounts.agentName })
+    .from(serviceAccounts)
+    .where(and(eq(serviceAccounts.accountId, accountId), inArray(serviceAccounts.serviceAccountId, [...serviceAccountIds])));
+  return new Map(rows.map((r) => [r.id, { projectId: r.projectId, agentName: r.agentName }] as const));
+}
+
 function agentIdentityWhere(
   args: { accountId: string; projectId: string; agentName: string },
   opts?: { activeOnly?: true },

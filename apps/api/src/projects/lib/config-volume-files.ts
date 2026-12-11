@@ -73,6 +73,12 @@ export async function fileStoreFor(row: ProjectRow, ref: string | null | undefin
   return cv ? { kind: 'volume', files: { cv, at: cv.head!, source: configSourceFor(row) } } : { kind: 'git' };
 }
 
+/** Whether a read of `ref` is served from the config volume head (not git, not an older version): {@link fileStoreFor}'s decision. */
+export async function readsConfigVolumeHead(row: ProjectRow, ref: string | null | undefined): Promise<boolean> {
+  const store = await fileStoreFor(row, ref);
+  return store.kind === 'volume' && store.files.at === store.files.cv.head;
+}
+
 /**
  * The store a response names as its `source` (P3.10 follow-up): the decision
  * {@link fileStoreFor} made, so a reader never infers it from the flag. With

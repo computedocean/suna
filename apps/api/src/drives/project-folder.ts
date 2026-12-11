@@ -108,7 +108,7 @@ export interface ProjectDriveState {
    * `path_access` resolves on (it needs `config_volume`): a share with a
    * person or a team made on or after 2026-11-03 counts for them, never for
    * their sessions (drives/service.ts `listFolderGrants`, Drive-style Access
-   * Plan A2.6).
+   * Plan A2.6), and a grant made in `/Project` counts (A2.7).
    */
   pathAccess: boolean;
 }

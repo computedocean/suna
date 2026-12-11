@@ -253,6 +253,41 @@ describe('A2.4 (AD20 + AD28): an agent writes another agent\'s file only when it
     const manager = await personWithId(w, { actions: [...READS, AGENT] }, 'peoplemanager');
     expect((await change(w, manager.bearer, [editWide('Edited by a person.')])).status).toBe(200);
   });
+
+  test('PR4 with PR6b: an agent\'s prompt is its agent\'s (`levelTreePath`): AD20 holds a wider agent\'s prompt; a /Config grant opens no prompt', async () => {
+    const w = await workspace();
+    const session = async () => (await fx.agentSession(w, w.owner, [...AGENT_READS, AGENT, FILE, AUTOMERGE])).bearer.token;
+    const prompt = (name: string, text: string) => ({ path: `agents/${name}.md`, content: `${text}\n` });
+    const wide = await change(w, await session(), [prompt('wide', 'A prompt by worker.')]);
+    expect(wide.status).toBe(202);
+    expect(String((wide.body.reason as { text: string }).text)).toContain('does not hold every grant of agent "wide"');
+    expect((await change(w, await session(), [prompt('narrow', 'A prompt by worker.')])).status).toBe(200);
+    // A person who writes files and reads agents: a /Config write grant saves a workflow, and holds an agent's prompt.
+    const filer = await personWithId(w, { actions: READS }, 'configwriter');
+    await storeGrant(w, 'config', '/Config', { type: 'user', id: filer.userId }, 'write');
+    expect((await change(w, filer.bearer, [{ path: 'workflows/by-filer.md', content: '# filer\n' }])).status).toBe(200);
+    const held = await change(w, filer.bearer, [prompt('narrow', 'A prompt by a /Config writer.')]);
+    expect(held).toMatchObject({ status: 202, body: { held: true, reason: { code: 'config_level_insufficient' } } });
+    expect(String((held.body.reason as { text: string }).text)).toContain('/Config/agents/narrow.md');
+  });
+});
+
+describe("AD20 + AD28: a file named as an agent's `prompt_file` is that agent's, wherever it lives", () => {
+  test("a prompt_file outside agents/: the worker's edit of a wider agent's prompt is held (202), of a narrower one's saves (200)", async () => {
+    const promptFile = (name: string, file: string) => agentFile(name, `Prompt in ${file}.`).replace('    tools:', `    prompt_file: ${file}\n    tools:`);
+    const w = await workspace({
+      'agents/wide.yaml': promptFile('wide', 'prompts/wide.md').replace('secrets: []', 'secrets: [WIDE_KEY]'),
+      'agents/narrow.yaml': promptFile('narrow', 'prompts/narrow.md'),
+      'prompts/wide.md': 'The wide prompt.\n',
+      'prompts/narrow.md': 'The narrow prompt.\n',
+    });
+    const session = async () => (await fx.agentSession(w, w.owner, [...AGENT_READS, AGENT, FILE, AUTOMERGE])).bearer.token;
+    const wide = await change(w, await session(), [{ path: 'prompts/wide.md', content: 'Rewritten by worker.\n' }]);
+    expect(wide.status).toBe(202);
+    expect(String((wide.body.reason as { text: string }).text)).toContain('does not hold every grant of agent "wide"');
+    expect(fx.fileAtHead(w, 'prompts/wide.md')).toBe('The wide prompt.\n');
+    expect((await change(w, await session(), [{ path: 'prompts/narrow.md', content: 'Rewritten by worker.\n' }])).status).toBe(200);
+  });
 });
 
 describe('A3.2 (AD17): a person with write on every held path reads and merges a suggestion', () => {
@@ -621,5 +656,32 @@ describe('AD20 and AD28, fail closed: an activated session with no agent grant h
     const saved = await change(w, second.bearer.token, [{ path: 'agents/worker.yaml', content: own }]);
     expect([saved.status, saved.body.status]).toEqual([200, 'applied']);
     expect(fx.fileAtHead(w, 'agents/worker.yaml')).toContain('Edited by its own session.');
+  });
+
+  test("another agent's prompt, in the agents folder or a prompt_file, with write on that agent's file and on /Config: 202, never 200; the reason names the agent (Strix 2)", async () => {
+    const w = await workspace({
+      'agents/beta.yaml': agentFile('beta', 'Another agent.'),
+      'agents/beta.md': 'The beta prompt.\n',
+      'agents/gamma.yaml': agentFile('gamma', 'A third agent.').replace('    tools:', '    prompt_file: prompts/gamma.md\n    tools:'),
+      'prompts/gamma.md': 'The gamma prompt.\n',
+    });
+    const worker = await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'worker' });
+    await activate(w, worker, ['project.read', ...AGENT_READS, FILE]);
+    for (const path of ['/Agents/beta.yaml', '/Agents/gamma.yaml', '/Config']) await storeGrant(w, 'config', path, { type: 'service_account', id: worker }, 'write');
+    const head = fx.headOf(w);
+    for (const [agent, path] of [
+      ['beta', 'agents/beta.md'],
+      ['gamma', 'prompts/gamma.md'],
+    ] as const) {
+      const session = await ungovernedSession(w, w.owner, worker);
+      const held = await change(w, session.bearer.token, [{ path, content: 'Rewritten by the session of worker.\n' }]);
+      expect([path, held.status]).toEqual([path, 202]);
+      expect(held.body).toMatchObject({ reason: { code: 'config_level_insufficient' } });
+      expect(String((held.body.reason as { text: string }).text)).toContain(`holds no grant of agent "${agent}"`);
+      expect((await heldRequest(w, held.body)).headRef).toBe(`held:${session.sessionId}`);
+    }
+    expect(fx.headOf(w)).toBe(head);
+    expect(fx.fileAtHead(w, 'agents/beta.md')).toBe('The beta prompt.\n');
+    expect(fx.fileAtHead(w, 'prompts/gamma.md')).toBe('The gamma prompt.\n');
   });
 });

@@ -115,9 +115,16 @@ const accountReachRoles = (accountId: string) => sql`
    WHERE (r.account_id IS NULL AND r.scope_type = 'account' AND r.key IN ('owner', 'admin'))
       OR (r.account_id = ${accountId} AND NOT r.is_system)`;
 
-/** An unexpired grant `ra` that reaches `projectId`: on the project, or a reaching account-scope role. */
+/**
+ * An unexpired grant `ra` that reaches `projectId`: on the project, or a
+ * reaching account-scope role. A config grant (`object_type = 'config'`, a
+ * Files share of a config path) reaches nothing: the share route accepts
+ * any team of the account, and a share alone never makes its grantee a
+ * person of the workspace ({@link dropUnreachedConfigGrants}).
+ */
 const reachingGrant = (accountId: string, projectId: string) => sql`
   (ra.expires_at IS NULL OR ra.expires_at > now())
+  AND ra.object_type IS DISTINCT FROM 'config'
   AND ((ra.scope_type = 'project' AND ra.scope_id = ${projectId})
     OR (ra.scope_type = 'account' AND ra.role_id IN (${accountReachRoles(accountId)})))`;
 
@@ -168,6 +175,7 @@ export async function projectGrantCounts(tx: TransferTx, accountId: string, proj
      WHERE ra.account_id = ${accountId}
        AND (ra.expires_at IS NULL OR ra.expires_at > now())
        AND ra.principal_type IN ('user', 'group', 'service_account', 'project')
+       AND ra.object_type IS DISTINCT FROM 'config'
        AND ((ra.scope_type = 'project' AND ra.scope_id = ${projectId})
          OR (ra.scope_type = 'account' AND (
                (ra.principal_type = 'user' AND ra.principal_id IN (${reachingUsersSql(accountId, projectId)}))
@@ -554,6 +562,26 @@ async function restoreSourceName(tx: TransferTx, accountId: string): Promise<voi
 }
 
 /**
+ * Before the copy: delete the config grants on `projectId` of a person or a
+ * team the split leaves behind (no grant that reaches the project, by
+ * {@link reachingUsersSql} and {@link reachingGroupsSql}). They would point at
+ * a person who is no member of the new account, or at a team it never
+ * copies, and count for nothing there (the config grant prune deletes them,
+ * projects/path-access-seed.ts `staleConfigGrants`). Agent and service
+ * account grants move with the project. Returns the number deleted.
+ */
+async function dropUnreachedConfigGrants(tx: TransferTx, accountId: string, projectId: string): Promise<number> {
+  const dropped = await tx.execute<{ id: string }>(sql`
+    DELETE FROM kortix.role_assignments ra
+     WHERE ra.account_id = ${accountId} AND ra.object_type = 'config' AND ra.scope_id = ${projectId}
+       AND ((ra.principal_type = 'user' AND ra.principal_id NOT IN (${reachingUsersSql(accountId, projectId)}))
+         OR (ra.principal_type = 'group' AND ra.principal_id NOT IN (${reachingGroupsSql(accountId, projectId)})))
+    RETURNING ra.assignment_id::text AS id`);
+  if (dropped.length > 0) logger.info('[workspace-split] config grants of people and teams left behind deleted', { projectId, deleted: dropped.length });
+  return dropped.length;
+}
+
+/**
  * Split `projectId` out of `fromAccountId` into the new account `toAccountId`,
  * inside the caller's transaction. Refuses unless the source still holds 2+
  * active projects (`not_legacy`). The caller copied the project's site blobs
@@ -579,6 +607,7 @@ export async function splitProjectIntoNewAccount(
     rotatingLogins: [], modelPreferences: [],
   };
   const invites = await pendingInvitesForProject(tx, projectId, fromAccountId);
+  await dropUnreachedConfigGrants(tx, fromAccountId, projectId);
   await copyDirectory(tx, projectId, fromAccountId, toAccountId, invites.map((invite) => invite.email), out);
   await copyAccountSecrets(tx, projectId, fromAccountId, toAccountId, out);
   await copyModelDefaults(tx, fromAccountId, toAccountId, out);

@@ -49,6 +49,7 @@ const { ensureProjectDrive } = await import('../drives/service');
 const { bustVolumeListCache } = await import('../drives/volumes');
 const { upsertResourceGrant } = await import('../iam');
 const { setNoticeBatchHoldForTests } = await import('../projects/session-notice-batch');
+const { ensureAgentServiceAccount } = await import('../repositories/service-accounts');
 
 const fake = fakePlatinum();
 const cache = createLocalGitUpstream('files-config-tree');
@@ -304,13 +305,98 @@ describe('path_access on: the config in the Files tree, at the caller\'s level',
     expect(read).toMatchObject({ status: 200, text: DAILY });
     expect((await files(m.token, 'GET', `${driveId}/files/content?path=${q('/Config/kortix.yaml')}`)).status).toBe(404);
 
-    // A read grant writes nothing: a member has no project.file.read, which every config write asks first (as
-    // POST /config/changes asks it), and the head stays.
+    // A read grant saves nothing directly. It stands for project.file.read on the paths it opens (S4, as POST
+    // /config/changes takes it), and the write decision holds a reader's change for a person (PR4: read suggests).
     const head = fx.headOf(w);
     const write = await files(m.token, 'PUT', `${driveId}/files/content?path=${q('/Config/workflows/daily.md')}`, { body: `${DAILY}\nBy a member.\n` });
-    expect(write.status).toBe(403);
-    expect(write.json).toMatchObject({ code: 'project_role_insufficient', action: 'project.file.read' });
+    expect(write.status).toBe(202);
+    expect(write.json).toMatchObject({ held: true, status: 'held', reason: { code: 'config_level_insufficient' } });
     expect(fx.headOf(w)).toBe(head);
+    // A path no grant opens: the member has no project.file.read, which every config write asks first.
+    const outside = await files(m.token, 'PUT', `${driveId}/files/content?path=${q('/Config/kortix.yaml')}`, { body: ROOT });
+    expect(outside.status).toBe(403);
+    expect(outside.json).toMatchObject({ code: 'project_role_insufficient', action: 'project.file.read' });
+
+    // Another member with a write grant there saves directly (S4 passes the gate; PR4 asks a person no
+    // project.gitops.push). Not `m`: a person's later write of a path of their open suggestion joins it (held whole).
+    const writer = await member(w);
+    await storeConfigGrant(w, '/Config/workflows', writer.userId, 'write');
+    const edited = `${DAILY}\nBy a writer.\n`;
+    expect((await files(writer.token, 'PUT', `${driveId}/files/content?path=${q('/Config/workflows/daily.md')}`, { body: edited })).status).toBe(200);
+    expect(fx.fileAtHead(w, 'workflows/daily.md')).toBe(edited);
+    // A move asks the gate on both paths: inside the grant it saves; out of it, 403 and nothing moves.
+    expect((await files(writer.token, 'POST', `${driveId}/files/move`, { json: { from: '/Config/workflows/daily.md', to: '/Config/workflows/weekly.md' } })).status).toBe(200);
+    const out = await files(writer.token, 'POST', `${driveId}/files/move`, { json: { from: '/Config/workflows/weekly.md', to: '/Config/weekly.md' } });
+    expect(out.status).toBe(403);
+    expect(out.json).toMatchObject({ code: 'project_role_insufficient', action: 'project.file.read' });
+    expect([fx.fileAtHead(w, 'workflows/weekly.md'), fx.fileAtHead(w, 'weekly.md')]).toEqual([edited, null]);
+  });
+
+  test('a seeded workspace (Q5): an agent session takes its config grants only, never its list', async () => {
+    const w = await treeWorkspace(true);
+    const { driveId } = await driveOf(w, {});
+    const session = await fx.agentSession(w, w.owner, [...AGENT_READS, FILE_WRITE]);
+    const tops = async () => configTops(await files(session.bearer.token, 'GET', `${driveId}/files?path=/`));
+    const daily = async () => (await files(session.bearer.token, 'GET', `${driveId}/files/content?path=${q('/Config/workflows/daily.md')}`)).status;
+    // Not seeded: the live agent rule, its list: /Config at write.
+    expect((await tops()).find((t) => t.path === '/Config')).toEqual({ path: '/Config', type: 'dir', access: 'write' });
+    expect(await daily()).toBe(200);
+
+    // Seeded (the switch's marker), and no config grant of its own: no config folder, no config file.
+    await db
+      .update(projects)
+      .set({ metadata: { experimental: { config_volume: true, path_access: true }, path_access_seed: { version: 'synthetic', at: new Date(0).toISOString() } } })
+      .where(eq(projects.projectId, w.projectId));
+    expect(await tops()).toEqual([]);
+    expect(await daily()).toBe(404);
+
+    // A read grant on /Config: /Config at read, and only it.
+    const serviceAccount = await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'worker' });
+    await db.execute(sql`
+      insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id, object_type, object_id, source)
+      select ${w.accountId}, 'service_account', ${serviceAccount}, r.role_id, 'project', ${w.projectId}, 'config', '/Config', 'manual'
+        from kortix.roles r where r.account_id is null and r.key = 'folder-reader'`);
+    expect(await tops()).toEqual([{ path: '/Config', type: 'dir', access: 'read' }]);
+    expect(await daily()).toBe(200);
+  });
+
+  test('a seeded workspace (Q5): the raw file routes read an agent session by its config grants only, as the tree does', async () => {
+    const w = await treeWorkspace(true);
+    // Its list holds project.file.read: the live rule reads /Skills and /Config.
+    const session = await fx.agentSession(w, w.owner, [...AGENT_READS, FILE_WRITE]);
+    const read = async (path: string) => (await rawRead(w, session.bearer.token, `files/content?path=${q(path)}`)).status;
+    const archive = async (path: string) => (await rawRead(w, session.bearer.token, `files/archive?path=${q(path)}`)).status;
+    const reads = async () => ({ skill: await read('skills/triage/SKILL.md'), daily: await read('workflows/daily.md'), agent: await read('agents/worker.yaml'), root: await read('kortix.yaml') });
+    // Not seeded: the live rule reads every path.
+    expect(await reads()).toEqual({ skill: 200, daily: 200, agent: 200, root: 200 });
+    expect((await rawRead(w, session.bearer.token, 'files?path=skills/triage')).paths).toEqual(['skills/triage/SKILL.md']);
+
+    // Seeded, with grants on /Agents and /Config but none on /Skills: its list's project.file.read opens no skill.
+    await db
+      .update(projects)
+      .set({ metadata: { experimental: { config_volume: true, path_access: true }, path_access_seed: { version: 'synthetic', at: new Date(0).toISOString() } } })
+      .where(eq(projects.projectId, w.projectId));
+    const serviceAccount = await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'worker' });
+    const grant = (path: string) => db.execute(sql`
+      insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id, object_type, object_id, source)
+      select ${w.accountId}, 'service_account', ${serviceAccount}, r.role_id, 'project', ${w.projectId}, 'config', ${path}, 'manual'
+        from kortix.roles r where r.account_id is null and r.key = 'folder-reader'`);
+    await grant('/Agents');
+    await grant('/Config');
+    expect(await reads()).toEqual({ skill: 404, daily: 200, agent: 200, root: 200 });
+    // A listing leaves the skill out; an archive that holds it is refused, one inside the grants is not.
+    expect((await rawRead(w, session.bearer.token, 'files?path=skills/triage')).paths).toEqual([]);
+    expect(await archive('skills')).toBe(403);
+    expect(await archive('')).toBe(403);
+    expect(await archive('workflows')).toBe(200);
+    // The Files tree agrees: no /Skills.
+    const { driveId } = await driveOf(w, {});
+    expect(configTops(await files(session.bearer.token, 'GET', `${driveId}/files?path=/`)).map((t) => t.path)).toEqual(['/Agents', '/Config']);
+
+    // A grant on /Skills: every top folder reads, and the skill reads again.
+    await grant('/Skills');
+    expect(await reads()).toEqual({ skill: 200, daily: 200, agent: 200, root: 200 });
+    expect(await archive('')).toBe(200);
   });
 
   test('writes go through the config write path: a writer saves a version, an agent session\'s change is held (202, unchanged)', async () => {
@@ -358,6 +444,39 @@ describe('path_access on: the config in the Files tree, at the caller\'s level',
     expect(fx.headOf(w)).toBe(heldHead);
     const [request] = (await fx.requestsOf(w)).slice(-1);
     expect(await fx.heldFiles(request!.crId)).toEqual([{ path: 'workflows/weekly.md', content: `${edited}\nBy an agent.\n`, mode: 0o644 }]);
+  });
+
+  test("act-as never writes the config through Files: content, move and delete in the config tree → 403 impersonation_invalid, nothing saved; a Drive path keeps today's answer (Strix 4)", async () => {
+    const w = await treeWorkspace(true);
+    const { driveId, volume } = await driveOf(w, { 'team/a.md': 'team notes\n' });
+    const minted = await app.request('/v1/admin/api/impersonate', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${operator.token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ account_id: w.accountId, reason: 'synthetic: Strix 4' }),
+    });
+    expect(minted.status).toBe(200);
+    const { grant_id: grantId } = (await minted.json()) as { grant_id: string };
+    const actAs = { 'x-kortix-impersonate': grantId };
+    const head = fx.headOf(w);
+    const refusals = [
+      await files(operator.token, 'PUT', `${driveId}/files/content?path=${q('/Agents/worker.yaml')}`, { body: agentFile('worker', 'Rewritten by act-as.'), headers: actAs }),
+      await files(operator.token, 'PUT', `${driveId}/files/content?path=${q('/Agents/intruder.yaml')}`, { body: agentFile('intruder', 'Synthetic.'), headers: actAs }),
+      await files(operator.token, 'POST', `${driveId}/files/move`, { json: { from: '/Agents/worker.yaml', to: '/Agents/renamed.yaml' }, headers: actAs }),
+      await files(operator.token, 'DELETE', `${driveId}/files?path=${q('/Agents/worker.yaml')}`, { headers: actAs }),
+      await files(operator.token, 'DELETE', `${driveId}/files?path=${q('/Config/workflows/daily.md')}`, { headers: actAs }),
+    ];
+    for (const r of refusals) expect([r.status, r.json]).toEqual([403, { error: 'Impersonation grant is not valid', code: 'impersonation_invalid' }]);
+    expect(fx.headOf(w)).toBe(head);
+    expect(fx.fileAtHead(w, 'agents/worker.yaml')).toBe(CONFIG['agents/worker.yaml']!);
+    // Reads stay open under act-as, in the config tree and the Drive.
+    expect(await files(operator.token, 'GET', `${driveId}/files/content?path=${q('/Agents/worker.yaml')}`, { headers: actAs })).toMatchObject({ status: 200, text: CONFIG['agents/worker.yaml'] });
+    expect(await files(operator.token, 'GET', `${driveId}/files/content?path=${q('/team/a.md')}`, { headers: actAs })).toMatchObject({ status: 200, text: 'team notes\n' });
+    // A Drive write under act-as: the answer the owner gets, as before (this fake stores no Drive upload).
+    const asOwner = await files(w.token, 'PUT', `${driveId}/files/content?path=${q('/team/b.md')}`, { body: 'notes\n' });
+    const asActAs = await files(operator.token, 'PUT', `${driveId}/files/content?path=${q('/team/b.md')}`, { body: 'notes\n', headers: actAs });
+    expect([asActAs.status, asActAs.json.code]).toEqual([asOwner.status, asOwner.json.code]);
+    expect(asActAs.json.code).not.toBe('impersonation_invalid');
+    expect([...fake.volumes.get(volume)!.get('')!.keys()]).toEqual(['team/a.md']);
   });
 
   test('nothing moves between the config tree and the Drive: 409 files_move_crosses_config', async () => {

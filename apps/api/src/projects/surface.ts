@@ -154,6 +154,18 @@ export function loadAgentSplit(): Promise<typeof import('./agent-split')> {
   return import('./agent-split');
 }
 
+// Then each agent's live config rule becomes config grants (Drive-style Access Plan A2.3; consumed by
+// feature-flags/write.ts, whose refusal the two `features` routes answer with `agentSplitHttpAnswer`, and the operator script).
+export async function seedPathAccess(
+  ...args: Parameters<typeof import('./path-access-seed').seedPathAccess>
+): ReturnType<typeof import('./path-access-seed').seedPathAccess> {
+  const { seedPathAccess: seed } = await import('./path-access-seed');
+  return seed(...args);
+}
+export function loadPathAccessSeed(): Promise<typeof import('./path-access-seed')> {
+  return import('./path-access-seed');
+}
+
 // A person's pins and archive (consumed by account erasure and offboarding).
 export { deleteMemberSessionStates, deleteUserSessionStates } from './lib/session-user-state';
 
@@ -218,6 +230,8 @@ export { isSpawnAncestor, loadVisibleSession, loadVisibleSessionsForList, sessio
 // The workspace gate of the session routes, for a service that acts on many
 // sessions at once (accounts/data-boundary-sessions.ts).
 export { authorizeProjectAccess, loadProjectRow } from './lib/project-access';
+// Sharing a config tree path from the Drive access routes (Drive-style Access Plan A2.5).
+export { configGrantById, configGranteeInWorkspace, configShareView, removalDropsAgentRead, shareConfigPath, unshareConfigGrant } from './config-share';
 export { resolveHandlerAgent } from './lib/handler-agent';
 export { callerHasManagerStanding } from './lib/session-visibility';
 export { sessionHoldsLiveTurn } from './session-lifecycle/inbox-admission';

@@ -274,6 +274,7 @@ async function levelAt(drive: DriveRow, path: string, viewer: Viewer): Promise<F
           admin: viewer.projectWrite && !viewer.channelFolder,
           privateChannelFolders: viewer.allPrivateFolders,
           projectFolderMade: state ? state.projectFolderMade : false,
+          pathAccess: state?.pathAccess === true,
         },
       },
     },

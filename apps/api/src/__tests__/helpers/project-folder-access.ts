@@ -90,11 +90,16 @@ export let volumeName = '';
 export const keys: Record<string, string> = {};
 export const tokenIds: Record<string, string> = {};
 
-/** The project's flags and folder record, as the import and an operator leave them. */
-export async function setProject(state: { configVolume: boolean; made: boolean }) {
+/** The project's flags and folder record, as the import and an operator leave them. `pathAccess` turns `path_access` on. */
+export async function setProject(state: { configVolume: boolean; made: boolean; pathAccess?: boolean }) {
   await db
     .update(projects)
-    .set({ metadata: { experimental: { shared_drives: true, config_volume: state.configVolume }, ...(state.made ? { project_folder: MADE } : {}) } })
+    .set({
+      metadata: {
+        experimental: { shared_drives: true, config_volume: state.configVolume, ...(state.pathAccess ? { path_access: true } : {}) },
+        ...(state.made ? { project_folder: MADE } : {}),
+      },
+    })
     .where(eq(projects.projectId, PROJECT));
 }
 

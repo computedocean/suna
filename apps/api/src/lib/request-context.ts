@@ -105,6 +105,11 @@ export function requestMemo<T>(key: string, loader: () => Promise<T>): Promise<T
   return value;
 }
 
+/** What {@link requestMemo} holds for `key` in this request, without loading it: undefined when nothing loaded it. */
+export function peekRequestMemo<T>(key: string): Promise<T> | undefined {
+  return memoStore()?.get(key) as Promise<T> | undefined;
+}
+
 /** Drop one memo entry — call from any write that invalidates it. */
 export function invalidateRequestMemo(key: string): void {
   memoStore()?.delete(key);

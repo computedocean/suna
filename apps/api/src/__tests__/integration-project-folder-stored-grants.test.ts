@@ -27,7 +27,11 @@
  *   reads whom a grant names, so it holds without that filter;
  * - the same grant outside `/Project` counts;
  * - before the import made the folder, with `config_volume` off, a grant on
- *   `/Project` counts as before.
+ *   `/Project` counts as before;
+ * - with `path_access` on (Drive-style Access Plan A2.7), every grant counts:
+ *   a write grant on a folder in `/Project` mounts it read-write and its
+ *   Files write lands, while `/Project` itself keeps the level Kortix
+ *   computes from repository access.
  */
 import { afterEach, beforeAll, describe, expect, test } from 'bun:test';
 import {
@@ -176,5 +180,19 @@ describe('before the import made the folder, a grant on /Project counts as befor
     expect(await projectMounts()).toEqual([['/Project', false]]);
     expect(await sessionWrites('/Project/docs/before-import.md')).toEqual({ status: 200, written: true });
     expect((await listing('/Project')).access).toBe('write');
+  });
+});
+
+describe('with path_access on, a grant in /Project counts (A2.7)', () => {
+  test('a write grant of helper on /Project/docs: the folder mounts read-write and the write lands; /Project stays read-only', async () => {
+    await setProject({ configVolume: true, made: true, pathAccess: true });
+    await storeGrant('/Project/docs');
+    const mounts = await projectMounts();
+    expect(mounts).toContainEqual(['/Project', true]);
+    expect(mounts).toContainEqual(['/Project/docs', false]);
+    expect(await sessionWrites('/Project/docs/path-access.md')).toEqual({ status: 200, written: true });
+    expect(await sessionWrites('/Project/other.md')).toEqual({ status: 403, written: false });
+    expect((await listing('/Project')).entries.find((e) => e.path === '/Project/docs')).toMatchObject({ access: 'write' });
+    expect(inProject(await agentMountPaths())).toContain('/Project/docs');
   });
 });

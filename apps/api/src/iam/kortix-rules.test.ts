@@ -385,3 +385,53 @@ test('My Kortix acts as its person: the agent boundary does not decide for it', 
   expect(decideAgentBoundary({ projectPolicies: [], boundary: { caller: 'mykortix', targets: ['*'] } })).toBeNull();
   expect(decideAgentBoundary({ projectPolicies: [], boundary: { caller: 'worker', targets: ['*'] } })?.action).toBe('block');
 });
+
+describe('a seeded Drive-style workspace: a config level write passes the list, its grants decide (A2.3, T9)', () => {
+  const changes = op('config.changes.create', 'project.file.write');
+  const restore = op('config.restore', 'project.file.write');
+  const revert = op('config.versions.revert', 'project.file.write');
+  const setConfig = op('agents.config.set', 'project.agent.write', 'agent', 'PUT');
+  const skillCreate = op('skills.create', 'project.skill.write');
+  const secretsGrant = op('secrets.grant', 'project.agent.write');
+  const agentAccessSet = op('connectors.agent_access.set', 'project.agent.write', 'agent', 'PUT');
+  const reads = grant(['project.file.read']);
+  const decide = (input: Partial<Parameters<typeof decideKortixOperation>[0]>) =>
+    decideKortixOperation({ operation: changes, grant: reads, projectPolicies: [], pathWritesByLevel: true, ...input });
+
+  test('a list without the action: the config change, the restore and the revert run (the handler decides by the path level)', () => {
+    expect(decide({})).toEqual({ action: 'always_run', source: 'agent_permissions' });
+    expect(decide({ operation: restore }).action).toBe('always_run');
+    expect(decide({ operation: revert }).action).toBe('always_run');
+  });
+
+  test('every other operation with a config write action keeps the list: secrets.grant, connectors.agent_access.set, agents.config.set, skills.create', () => {
+    for (const operation of [secretsGrant, agentAccessSet, setConfig, skillCreate]) {
+      expect(decide({ operation, boundary: { caller: 'worker', targets: ['worker'] } })).toEqual({ action: 'block', source: 'agent_permissions' });
+    }
+    // A config write grant changes nothing for them either: the list holds no project.agent.write.
+    expect(decide({ operation: secretsGrant, grant: grant(['project.file.write', 'project.skill.write']) }).action).toBe('block');
+  });
+
+  test('not seeded: the same list blocks the config level writes, as before', () => {
+    for (const operation of [changes, restore, revert]) {
+      expect(decideKortixOperation({ operation, grant: reads, projectPolicies: [] })).toEqual({ action: 'block', source: 'agent_permissions' });
+    }
+  });
+
+  test('an Off list still blocks; an action that is no config write still needs the list', () => {
+    expect(decide({ grant: grant([]) })).toEqual({ action: 'block', source: 'agent_permissions' });
+    expect(decide({ operation: secretsSet })).toEqual({ action: 'block', source: 'agent_permissions' });
+    expect(decide({ operation: op('sessions.create', 'project.session.start') }).action).toBe('block');
+  });
+
+  test("the @agents boundary, a workspace rule and the agent's rule set still decide", () => {
+    expect(decide({ boundary: { caller: 'worker', targets: ['sales'] } })).toEqual({ action: 'block', source: 'boundary' });
+    expect(decide({ projectPolicies: [{ match: 'kortix.*', action: 'block' }] }).action).toBe('block');
+    expect(decide({ projectPolicies: [{ match: 'kortix.config.*', action: 'require_approval' }] }).action).toBe('require_approval');
+    expect(decide({ connectorPolicies: [{ match: 'config.changes.create', action: 'block' }] }).action).toBe('block');
+  });
+
+  test('the kill switch (KORTIX_AGENT_RULES off) reads only the list, as before', () => {
+    expect(decideListOnly(changes, reads)).toEqual({ action: 'block', source: 'agent_permissions' });
+  });
+});

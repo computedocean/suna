@@ -123,6 +123,12 @@ export interface FolderSubject {
    * built without it would let the admin rule into `/Project`.
    */
   projectFolderMade: boolean;
+  /**
+   * `path_access` resolves on (Drive-style Access Plan A2.7): a grant someone
+   * made in the project folder counts too (`grantCounts`). The level Kortix
+   * computes from repository access stays a live rule beside them (T11).
+   */
+  pathAccess?: boolean;
 }
 
 /** `/a/b` within `/a`; everything is within `/`. */
@@ -223,8 +229,9 @@ export function grantableFolder(path: string, channels: PrivateChannelFolders): 
  * grants asks this: the access and visibility rules below, the mount plan, the
  * Drive listings and search.
  */
-export function grantCounts(grant: Pick<FolderGrant, 'path' | 'source'>, projectFolderMade: boolean): boolean {
-  return !projectFolderMade || grant.source === 'system' || !pathWithinFolder(grant.path, PROJECT_FOLDER_DIR);
+export function grantCounts(grant: Pick<FolderGrant, 'path' | 'source'>, projectFolderMade: boolean, pathAccess = false): boolean {
+  // With `path_access` on, every grant counts (A2.7): a share in /Project reaches its principal.
+  return !projectFolderMade || pathAccess || grant.source === 'system' || !pathWithinFolder(grant.path, PROJECT_FOLDER_DIR);
 }
 
 /**
@@ -284,7 +291,7 @@ export function folderAccess(path: string, grants: readonly FolderGrant[], subje
 export function folderVisible(path: string, grants: readonly FolderGrant[], subject: FolderSubject): boolean {
   if (folderAccess(path, grants, subject) !== 'none') return true;
   if (subject.admin && adminReaches(path, subject.privateChannelFolders ?? NO_PRIVATE_CHANNEL_FOLDERS, subject)) return true;
-  return grants.some((g) => g.path !== path && pathWithinFolder(g.path, path) && grantCounts(g, subject.projectFolderMade) && grantReaches(g, subject));
+  return grants.some((g) => g.path !== path && pathWithinFolder(g.path, path) && grantCounts(g, subject.projectFolderMade, subject.pathAccess) && grantReaches(g, subject));
 }
 
 /** The grants that reach `subject` and cover `path`, nearest folder first. */
@@ -556,6 +563,8 @@ export function sessionMountCandidates(
      * would mount a grant someone made in the folder at that grant's level.
      */
     projectFolderMade: boolean;
+    /** `path_access` resolves on: a grant made in the project folder is a candidate too (`grantCounts`, A2.7). */
+    pathAccess?: boolean;
     /**
      * With `chat` on, the files folder of the public channel or DM the session's
      * thread is filed in (its thread files live there, `memory/thread-files.ts`);
@@ -591,7 +600,7 @@ export function sessionMountCandidates(
   // thread cannot copy the channel's content where others read it.
   const level = (l: FolderLevel): FolderLevel => (who.channelFolder ? 'read' : l);
   for (const g of grants) {
-    if (touchesPrivateChannel(g.path, who.privateChannelFolders) || !grantCounts(g, who.projectFolderMade)) continue;
+    if (touchesPrivateChannel(g.path, who.privateChannelFolders) || !grantCounts(g, who.projectFolderMade, who.pathAccess)) continue;
     const viaAgent = grantReaches(g, { agentId: who.agentId });
     const viaPerson = !!who.owner && grantReachesSessions(g) && grantReaches(g, { userId: who.owner, groupIds: who.groupIds });
     if (!viaAgent && !viaPerson) continue;

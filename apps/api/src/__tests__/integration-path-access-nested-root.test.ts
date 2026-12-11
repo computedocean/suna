@@ -378,3 +378,25 @@ describe('a change of manifest_path needs every manifest write permission: the n
     expect((await row(w.projectId)).manifestPath).toBe(ROOT_PATH);
   });
 });
+
+describe('a root in a folder with path_access on: /Skills is the skills folder beside it (PR6b with #14151)', () => {
+  test('removing the last skill beside config/kortix.yaml takes the skill\'s config grants and keeps the /Skills grant', async () => {
+    const { w } = await nestedWorkspace(true);
+    await db.execute(sql`
+      insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id, object_type, object_id, source)
+      select ${w.accountId}, 'user', ${w.owner}, r.role_id, 'project', ${w.projectId}, 'config', p.path, 'manual'
+        from kortix.roles r, (values ('/Skills'), ('/Skills/triage')) as p(path)
+       where r.account_id is null and r.key = 'folder-writer'`);
+    const r = await call(w, 'POST', `/v1/projects/${w.projectId}/config/changes`, {
+      base: fx.headOf(w),
+      message: 'synthetic: the last skill goes',
+      files: [{ path: ROOT_PATH, content: ROOT.replace('skills:\n  triage: config/skills/triage\n', '') }],
+      removes: ['config/skills/triage/SKILL.md', 'config/skills/triage/notes.md'],
+    });
+    expect([r.status, r.body.status]).toEqual([200, 'applied']);
+    const rows = await db.execute<{ path: string }>(sql`
+      select object_id as path from kortix.role_assignments
+       where scope_id = ${w.projectId} and object_type = 'config' order by object_id`);
+    expect(rows.map((row) => row.path)).toEqual(['/Skills']);
+  });
+});

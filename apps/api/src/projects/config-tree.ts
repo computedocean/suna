@@ -16,7 +16,10 @@
  * rule (`roleRule` / `agentRule`, with IAM's config write actions and its
  * `project.file.read` answer as `fileRead`) where the scope does not hide
  * the path (the file of an agent, or the folder of a skill, IAM closes to
- * the principal), and the config grants that reach it. A top folder takes
+ * the principal), and the config grants that reach it, at its level tree
+ * path (`levelTreePath`: an agent's prompt at its agent file). Once the
+ * workspace is seeded (`path_access_seed`), an agent has no rule: its config
+ * grants decide (Q5). A top folder takes
  * the rule at its config folder and its grants (`configTreeTopLevel`). A path
  * at level none is absent from a listing and answers 404, naming nothing:
  * where a raw file route answers 404 too. IAM's answers are the raw routes'
@@ -59,6 +62,7 @@ import {
   loadConfigPrincipal,
   loadConfigTreeWrites,
   NO_CONFIG_WRITES,
+  pathAccessSeedOf,
   treePath,
   type ConfigAccessFacts,
   type ConfigWriteAction,
@@ -159,8 +163,9 @@ export async function loadConfigTree(row: ProjectRow, caller: ConfigTreeCaller):
   // Every raw config write asks `project.file.read` first (`POST /config/changes`), and `/Skills` and `/Config` read
   // only with it: without it, no write action counts (a config grant still opens its path).
   const writes = fileRead ? await loadConfigTreeWrites(caller.may) : NO_CONFIG_WRITES;
-  // The root manifest as the read scope names it (`readAccessOf`), so both trees map the same paths.
-  const access: ConfigAccessFacts = { ...principal, root: row.manifestPath ?? MANIFEST_FILENAME, fileRead };
+  // The root manifest as the read scope names it (`readAccessOf`), so both trees map the same paths. A seeded
+  // workspace (A2.3): an agent's level is its config grants only (Q5).
+  const access: ConfigAccessFacts = { ...principal, root: row.manifestPath ?? MANIFEST_FILENAME, fileRead, seeded: pathAccessSeedOf(row.metadata) !== null };
   const level = await configTreeLevels({ actor: caller.actor, projectId, row, access }, cv.head);
   return { row, actor: caller.actor, cv, head: cv.head, access, writes, repository, level };
 }

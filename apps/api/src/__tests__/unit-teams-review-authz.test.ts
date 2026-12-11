@@ -71,7 +71,10 @@ mock.module('../channels/core/threads', () => ({
 // The project's `teams` flag, which gates card actions as it gates messages.
 let teamsOn = true;
 const flagChecks: string[] = [];
+// Spread the real module: `mock.module` replaces it wholesale, and the config write path imports its other exports.
+const realForProject = await import('../feature-flags/for-project');
 mock.module('../feature-flags/for-project', () => ({
+  ...realForProject,
   projectFeatureFlagEnabled: async (projectId: string, key: string) => {
     flagChecks.push(`${projectId}:${key}`);
     return teamsOn;

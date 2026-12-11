@@ -2,7 +2,8 @@
  * Session trust as the rules enforce it (shared/session-trust.ts records it):
  * behind the workspace flag `untrusted_sessions`, off by default.
  */
-import { projectFeatureFlagEnabled } from '../feature-flags/for-project';
+import { requestProjectMetadata } from '../feature-flags/for-project';
+import { resolveFeatureFlag } from '../feature-flags/registry';
 import { requestMemo } from '../lib/request-context';
 import { sessionTrust, type SessionTrust } from '../shared/session-trust';
 
@@ -13,8 +14,12 @@ import { sessionTrust, type SessionTrust } from '../shared/session-trust';
  */
 export async function enforcedSessionTrust(projectId: string | null, sessionId: string): Promise<SessionTrust> {
   if (!projectId) return sessionTrust(sessionId);
-  // Read once per request: the rule gate and the gateway both ask.
-  const on = await requestMemo(`flag:untrusted_sessions:${projectId}`, () => projectFeatureFlagEnabled(projectId, 'untrusted_sessions'));
+  // Read once per request: the rule gate and the gateway both ask. The metadata stays in the request for the gate's
+  // other flag reads (`pathWritesByLevel`, middleware/agent-operation-gate.ts).
+  const on = await requestMemo(`flag:untrusted_sessions:${projectId}`, async () => {
+    const metadata = await requestProjectMetadata(projectId);
+    return metadata !== undefined && resolveFeatureFlag(metadata, 'untrusted_sessions');
+  });
   if (!on) return 'principal';
   return sessionTrust(sessionId);
 }

@@ -42,7 +42,7 @@ import {
   storedAction,
 } from './workspace-scope';
 
-export type AssignmentSource = 'manual' | 'scim' | 'sso' | 'invite' | 'system';
+export type AssignmentSource = 'manual' | 'scim' | 'sso' | 'invite' | 'system' | 'seed';
 
 /** The principal vocabulary, as a nameable type for route-layer validation. */
 export type PrincipalKind = PrincipalRef['type'];
