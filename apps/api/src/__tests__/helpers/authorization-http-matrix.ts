@@ -13,13 +13,19 @@ import { projectsView, updateProjectRows } from '../../workspaces/rows';
 import { deleteFromView, insertIntoView } from './compat-views';
 import { localTestDatabaseUrl, removeSeeded, seedProject, type SeededProject } from './integration-fixtures';
 
-// Only the remote Git read is replaced. Authentication, rules, approvals,
-// dispatch and both route handlers run against the isolated migrated DB.
+// Keep remote Git and sandbox delivery inert. Authentication, held operation
+// dispatch and durable resume enqueue still run against the isolated DB.
 // eslint-disable-next-line kortix-api/projects-surface -- Import the exact module replaced by the local Git fixture.
 const grants = await import('../../projects/lib/session-token-grant');
 mock.module('../../projects/lib/session-token-grant', () => ({
   ...grants,
   reconcileStoredSessionAgentGrant: async (input: { storedGrant?: AgentGrant | null }) => input.storedGrant ?? null,
+}));
+// eslint-disable-next-line kortix-api/projects-surface -- Replace only the delivery worker, not the queue store or approval runner.
+const lifecycle = await import('../../projects/session-lifecycle/drain');
+mock.module('../../projects/session-lifecycle/drain', () => ({
+  ...lifecycle,
+  drainSessionLifecycleQueue: async () => ({ claimed: 0, succeeded: 0, failed: 0, queued: 0, released: 0 }),
 }));
 // eslint-disable-next-line kortix-api/layers -- Integration test drives the assembled application over HTTP.
 const { app } = await import('../../app');

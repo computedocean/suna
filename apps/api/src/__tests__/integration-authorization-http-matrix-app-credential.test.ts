@@ -1,6 +1,7 @@
 import { expect } from 'bun:test';
-import { connectorCalls, projectSecrets } from '@kortix/db';
+import { connectorCalls, projectSecrets, sessionLifecycleCommands } from '@kortix/db';
 import { eq } from 'drizzle-orm';
+import { observeWorkerTicks } from '../shared/audit-scope';
 import { db } from '../shared/db';
 import { registerAuthorizationMatrix, type AuthorizationMatrixCell } from './helpers/authorization-http-matrix';
 
@@ -37,7 +38,14 @@ async function assertCredential(cell: AuthorizationMatrixCell) {
     return;
   }
   expect(await held(id)).toMatchObject({ state: 'queued' });
-  await runHeldCall(id);
+  const workers: string[] = [];
+  observeWorkerTicks((worker) => { workers.push(worker); return undefined; });
+  try {
+    await runHeldCall(id);
+  } finally {
+    observeWorkerTicks(null);
+  }
+  expect(workers).not.toContain('session-lifecycle');
   const final = await stored();
   // The local connector transport answers 200; its envelope records the
   // real route response. Assert the route result, not the transport status.
@@ -48,6 +56,10 @@ async function assertCredential(cell: AuthorizationMatrixCell) {
   await runHeldCall(id);
   expect(await stored()).toEqual(final);
   expect((await resolve(id, 'approve')).status).toBe(409);
+  const resumes = await db.select({ commandType: sessionLifecycleCommands.commandType, sessionId: sessionLifecycleCommands.sessionId,
+    status: sessionLifecycleCommands.status, attempts: sessionLifecycleCommands.attempts })
+    .from(sessionLifecycleCommands).where(eq(sessionLifecycleCommands.idempotencyKey, `approval-run:${id}`));
+  expect(resumes).toMatchObject([{ commandType: 'continue_session', sessionId: cell.sessionId, status: 'queued', attempts: 0 }]);
   if (role === 'owner') {
     const second = await request(CREDENTIAL, { body: { secret_name: 'MATRIX_REVOKED', name: 'matrix-revoked', role: 'member' } });
     const nextId = await approvalId(second, CREDENTIAL);
