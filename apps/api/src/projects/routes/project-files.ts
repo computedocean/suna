@@ -1159,7 +1159,7 @@ export function registerProjectFilesRoutes(): void {
       ...auth,
         request: {
           params: z.object({ workspaceId: z.string() }),
-          query: z.object({}).passthrough(),
+          query: z.object({ ref: z.string().optional(), path: z.string().optional(), limit: z.string().optional(), skip: z.string().optional() }).passthrough(),
         },
       responses: {
           200: json(z.object({ commits: z.array(CommitSchema), hasMore: z.boolean(), ref: z.string(), path: z.string().nullable(), source: FileSourceSchema }), 'Commits'),
@@ -1295,7 +1295,7 @@ export function registerProjectFilesRoutes(): void {
       ...auth,
         request: {
           params: z.object({ workspaceId: z.string(), sha: z.string() }),
-          query: z.object({}).passthrough(),
+          query: z.object({ path: z.string().optional() }).passthrough(),
         },
       responses: {
           200: json(z.any(), 'OK'),
@@ -1365,7 +1365,7 @@ export function registerProjectFilesRoutes(): void {
       ...auth,
         request: {
           params: z.object({ workspaceId: z.string() }),
-          query: z.object({}).passthrough(),
+          query: z.object({ from: z.string().optional(), into: z.string().optional(), head: z.string().optional(), base: z.string().optional() }).passthrough(),
         },
       responses: {
           200: json(z.any(), 'OK'),
