@@ -77,6 +77,11 @@ const SERVICE_EXTERNALS = {
     at('../../packages/api-contract/src/secret-env-value.ts'),
   ],
   'egress-shim': [...pkg('node-forge'), ...API_CONTRACT],
+  // The Chrome bridge consumes only its shared WebSocket contract.
+  chrome: [
+    `${apiContract}/websocket-auth.ts`,
+    at('../../packages/api-contract/src/websocket-auth.ts'),
+  ],
   // The computer link wire (`@kortix/api-contract/computer-link`).
   'computer-link': API_CONTRACT,
   // MONITOR_INGEST_MAX_EVENTS and the ingest body.
