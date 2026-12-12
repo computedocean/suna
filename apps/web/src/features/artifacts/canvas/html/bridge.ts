@@ -41,7 +41,9 @@ export type BridgeIn =
   /** A drag started or ended: the editor's toolbar steps aside meanwhile, so it never takes the pointer. */
   | { type: 'dragging'; on: boolean }
   /** The words being typed went out (a `text` before it when there were any): the editor may save. */
-  | { type: 'committed' };
+  | { type: 'committed' }
+  /** The corner handle dropped: the element's new CSS width (and height, unless it holds words), in px. */
+  | { type: 'resize'; tid: number; width: number; height: number | null };
 
 export type BridgeOut =
   | { type: 'select'; tid: number | null }
@@ -75,7 +77,10 @@ function box(color,width,chip){var d=document.createElement('div');d.setAttribut
 function mount(){if(ui||!document.body)return;
 // A drawn arrow is a thin line in a small svg: its whole box takes the pointer here, so it is easy to pick.
 var st=document.createElement('style');st.setAttribute('data-kx-ui','');st.textContent='svg{pointer-events:bounding-box}';(document.head||document.body).appendChild(st);
-ui={hov:box(ACC,1,false),sel:box(ACC,2,true),line:box(ACC,0,false)};ui.line.style.background=ACC;ui.line.style.borderRadius='2px';document.documentElement.appendChild(ui.hov);document.documentElement.appendChild(ui.sel);document.documentElement.appendChild(ui.line);}
+ui={hov:box(ACC,1,false),sel:box(ACC,2,true),line:box(ACC,0,false)};ui.line.style.background=ACC;ui.line.style.borderRadius='2px';
+// The corner handle: drag it to resize the selection.
+ui.grip=document.createElement('div');ui.grip.setAttribute('data-kx-ui','');ui.grip.setAttribute('data-kx-grip','');ui.grip.style.cssText='position:fixed;z-index:2147483647;width:10px;height:10px;box-sizing:border-box;background:#fff;border:2px solid '+ACC+';border-radius:2px;cursor:nwse-resize;display:none;';
+document.documentElement.appendChild(ui.hov);document.documentElement.appendChild(ui.sel);document.documentElement.appendChild(ui.line);document.documentElement.appendChild(ui.grip);}
 function anyTid(el){el=blockOf(svgRoot(el));while(el&&el.nodeType===1){if(el.hasAttribute('data-kx-tid')&&!el.hasAttribute('data-kx-ui'))return el;el=el.parentNode;}return null;}
 var BOXES=/^(div|section|main|header|footer|nav|article|aside|figure|ul|ol|form|li|td)$/;
 function dropAt(x,y){var hit=document.elementFromPoint(x,y);var t=anyTid(hit);var d=drag.el;if(!t||t===d||d.contains(t)||t.tagName==='HTML')return null;
@@ -91,7 +96,8 @@ return {parent:P,before:before,line:side?{x:(after?r.right:r.left)-1,y:r.top,w:3
 function showLine(l){if(!ui)return;if(!l){ui.line.style.display='none';return;}var s=ui.line.style;s.display='block';s.left=l.x+'px';s.top=l.y+'px';s.width=l.w+'px';s.height=l.h+'px';}
 function place(d,el){if(!el||!el.isConnected){d.style.display='none';return;}var r=el.getBoundingClientRect();d.style.display='block';d.style.left=r.left+'px';d.style.top=r.top+'px';d.style.width=r.width+'px';d.style.height=r.height+'px';}
 function info(){if(!sel)return;var el=byTid(sel);if(!el)return;var cs=getComputedStyle(el),c={};for(var i=0;i<PROPS.length;i++)c[PROPS[i]]=cs.getPropertyValue(PROPS[i]);var r=el.getBoundingClientRect();var m={type:'info',tid:+sel,tag:el.tagName.toLowerCase(),rect:{x:Math.round(r.left),y:Math.round(r.top),w:Math.round(r.width),h:Math.round(r.height)},computed:c,editing:editing===el};var k=JSON.stringify(m);if(k===lastInfo)return;lastInfo=k;send(m);}
-function draw(){mount();if(!ui)return;var s=byTid(sel);place(ui.sel,s);if(s&&ui.sel.firstChild)ui.sel.firstChild.textContent=s.tagName.toLowerCase();place(ui.hov,hov&&hov!==s?hov:null);}
+function draw(){mount();if(!ui)return;var s=byTid(sel);place(ui.sel,s);if(s&&ui.sel.firstChild)ui.sel.firstChild.textContent=s.tagName.toLowerCase();place(ui.hov,hov&&hov!==s?hov:null);
+if(s&&!editing&&!drag&&s.isConnected){var r=s.getBoundingClientRect();ui.grip.style.display='block';ui.grip.style.left=(r.right-5)+'px';ui.grip.style.top=(r.bottom-5)+'px';}else ui.grip.style.display='none';}
 function select(t,notify){sel=t==null?null:String(t);lastInfo='';draw();if(notify)send({type:'select',tid:t==null?null:+t});info();}
 function stopEdit(){if(!editing)return;var el=editing;editing=null;el.removeAttribute('contenteditable');el.style.outline='';var t=+el.getAttribute('data-kx-tid');var clone=el.cloneNode(true);var tagged=clone.querySelectorAll('[data-kx-tid]');for(var i=0;i<tagged.length;i++)tagged[i].removeAttribute('data-kx-tid');send({type:'text',tid:t,html:clone.innerHTML});info();}
 function startEdit(el){if(editing===el)return;stopEdit();editing=el;el.setAttribute('contenteditable','true');el.focus();try{var r=document.createRange();
@@ -105,6 +111,11 @@ document.addEventListener('mouseleave',function(){hov=null;draw();send({type:'ho
 ['mousedown','mouseup','pointerdown','pointerup','submit','auxclick'].forEach(function(n){document.addEventListener(n,function(e){if(!(editing&&editing.contains(e.target))){e.preventDefault();e.stopPropagation();
 // Cancelling the press keeps focus where it was (the app around the frame): take it, so keys reach this page.
 if(n==='pointerdown'||n==='mousedown'){try{window.focus();if(document.activeElement&&document.activeElement!==document.body&&document.activeElement.blur)document.activeElement.blur();}catch(x){}}}},true);});
+var sizing=null;
+document.addEventListener('pointerdown',function(e){if(e.button!==0||!ui||e.target!==ui.grip)return;var el=byTid(sel);if(!el)return;e.preventDefault();e.stopImmediatePropagation();var cs=getComputedStyle(el);
+sizing={el:el,x:e.clientX,y:e.clientY,w:parseFloat(cs.width)||el.getBoundingClientRect().width,h:parseFloat(cs.height)||el.getBoundingClientRect().height,words:/^(h[1-6]|p|span|a|li|label|blockquote|figcaption|td|th|dt|dd|button|caption|legend)$/i.test(el.tagName)&&!el.style.height,to:null};send({type:'dragging',on:true});},true);
+document.addEventListener('pointermove',function(e){if(!sizing)return;e.stopImmediatePropagation();var w=Math.max(8,Math.round(sizing.w+e.clientX-sizing.x)),h=Math.max(8,Math.round(sizing.h+e.clientY-sizing.y));sizing.el.style.width=w+'px';if(!sizing.words)sizing.el.style.height=h+'px';sizing.to={w:w,h:sizing.words?null:h};draw();},true);
+document.addEventListener('pointerup',function(e){if(!sizing)return;e.stopImmediatePropagation();var z=sizing;sizing=null;send({type:'dragging',on:false});justDragged=true;setTimeout(function(){justDragged=false;},0);if(z.to)send({type:'resize',tid:+z.el.getAttribute('data-kx-tid'),width:z.to.w,height:z.to.h});draw();},true);
 document.addEventListener('pointerdown',function(e){if(e.button!==0||(editing&&editing.contains(e.target)))return;var el=tidOf(e.target);
 // Inside the selection, a drag moves the selection (a selected card drags by its heading too), as in a design tool.
 var s=byTid(sel);if(el&&s&&s!==el&&s.contains(el)&&!/^(body|html)$/i.test(s.tagName))el=s;

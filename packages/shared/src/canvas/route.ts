@@ -73,7 +73,8 @@ function length(route: Point[]): number {
 /** The items an arrow should not run across: everything on its page but sections, ink and its own ends. */
 function obstacles(doc: CanvasDoc, note: CanvasNote): Box[] {
   const skip = new Set([note.from, note.to]);
-  const page = (doc.boards[note.from ?? ''] ?? doc.notes[note.from ?? ''])?.page ?? null;
+  // An item with no page is on the first page: only what shares that page is in the way.
+  const page = (doc.boards[note.from ?? ''] ?? doc.notes[note.from ?? ''])?.page ?? doc.pages[0]?.id ?? null;
   const out: Box[] = [];
   for (const [file, b] of Object.entries(doc.boards)) if (!skip.has(file) && onPage(doc, b, page)) out.push({ x: b.x, y: b.y, w: b.w, h: b.h });
   for (const [id, n] of Object.entries(doc.notes)) {

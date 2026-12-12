@@ -243,7 +243,8 @@ export function sectionContents(doc: CanvasDoc, id: string): string[] {
   const section = itemBox(doc, id);
   const note = doc.notes[id];
   if (!section || !note || noteKind(note) !== 'section') return [];
-  return itemsOnPage(doc, note.page ?? null).filter((other) => {
+  // A section carries only what is on its own page (no page: the first).
+  return itemsOnPage(doc, note.page ?? doc.pages[0]?.id ?? null).filter((other) => {
     if (other === id) return false;
     const otherNote = doc.notes[other];
     if (otherNote && (noteKind(otherNote) === 'arrow' || noteKind(otherNote) === 'line') && (otherNote.from || otherNote.to)) return false;

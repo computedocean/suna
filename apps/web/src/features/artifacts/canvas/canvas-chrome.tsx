@@ -47,7 +47,7 @@ import {
   TrashIcon,
   type Icon,
 } from '@phosphor-icons/react';
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 
 import { useTranslations } from '@/i18n/use-translations';
 
@@ -217,6 +217,8 @@ export function CanvasPageBar({
 }) {
   const t = useTranslations('artifacts.canvas');
   const [renaming, setRenaming] = useState(false);
+  // Rename from the menu starts once the menu has closed, so the field keeps the focus.
+  const renameNext = useRef(false);
   const pages = doc.pages.length ? doc.pages : [{ id: '', name: t('pageN', { n: 1 }) }];
   const current = pages.find((p) => p.id === (page ?? '')) ?? pages[0]!;
   return (
@@ -250,7 +252,16 @@ export function CanvasPageBar({
               <CaretDownIcon aria-hidden className="size-3.5" />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="min-w-52">
+          <DropdownMenuContent
+            align="start"
+            className="min-w-52"
+            onCloseAutoFocus={(e) => {
+              if (!renameNext.current) return;
+              renameNext.current = false;
+              e.preventDefault();
+              setRenaming(true);
+            }}
+          >
             {pages.map((p) => (
               <DropdownMenuItem key={p.id || 'first'} onSelect={() => onPage(p.id || null)} className={p.id === current.id ? 'font-medium' : undefined}>
                 <StackIcon aria-hidden />
@@ -264,7 +275,7 @@ export function CanvasPageBar({
                   <PlusIcon aria-hidden />
                   {t('addPage')}
                 </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => setTimeout(() => setRenaming(true), 0)}>
+                <DropdownMenuItem onSelect={() => { renameNext.current = true; }}>
                   <PencilSimpleIcon aria-hidden />
                   {t('renamePage')}
                 </DropdownMenuItem>
@@ -369,6 +380,7 @@ export function CanvasSelectionBar({
   const task = selection.length === 1 && notes[0] && noteKind(notes[0]) === 'task' ? notes[0] : null;
   const board = selection.length === 1 ? doc.boards[selection[0]!] : null;
   const locked = selection.every((id) => (doc.boards[id] ?? doc.notes[id])?.locked);
+  const removable = selection.filter((id) => !(doc.boards[id] ?? doc.notes[id])?.locked);
   const setAll = (set: Record<string, unknown>) => onOps(selection.map((id) => ({ op: 'update', id, set })));
   return (
     <div className="pointer-events-none absolute z-20" style={{ left, top, transform: 'translate(-50%, -100%)' }}>
@@ -512,7 +524,7 @@ export function CanvasSelectionBar({
                   </DropdownMenuContent>
                 </DropdownMenu>
                 <Hint label={t('delete')} side="top">
-                  <Button size="icon-sm" variant="ghost" aria-label={t('delete')} disabled={locked} onClick={() => onOps([{ op: 'remove', ids: selection }])}><TrashIcon aria-hidden /></Button>
+                  <Button size="icon-sm" variant="ghost" aria-label={t('delete')} disabled={!removable.length} onClick={() => onOps([{ op: 'remove', ids: removable }])}><TrashIcon aria-hidden /></Button>
                 </Hint>
               </>
             ) : null}

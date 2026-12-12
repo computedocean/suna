@@ -199,6 +199,30 @@ describe('arrow routes', () => {
     expect(Math.max(...route.map((p) => p.y))).toBeGreaterThan(700);
   });
 
+  test('an arrow on the first page ignores boxes on other pages', () => {
+    // A box on page 2 sits exactly between the two ends on page 1.
+    const { doc } = applyOps(emptyCanvas(), [
+      { op: 'page.add', name: 'Second' },
+      { op: 'add', item: { type: 'rect', id: 'a', x: 0, y: 0, w: 120, h: 80 } },
+      { op: 'add', item: { type: 'rect', id: 'b', x: 400, y: 0, w: 120, h: 80 } },
+      { op: 'add', item: { type: 'rect', id: 'other', x: 200, y: 0, w: 120, h: 80, page: 'p2' } },
+      { op: 'connect', from: 'a', to: 'b', id: 'x' },
+    ]);
+    expect(routeArrow(doc, doc.notes.x!)).toEqual([{ x: 120, y: 40 }, { x: 400, y: 40 }]);
+  });
+
+  test('moving a section on the first page leaves items on other pages where they are', () => {
+    const { doc } = applyOps(emptyCanvas(), [
+      { op: 'page.add', name: 'Second' },
+      { op: 'add', item: { type: 'section', id: 'lane', x: 0, y: 0, w: 400, h: 300, text: 'Lane' } },
+      { op: 'add', item: { type: 'sticky', id: 'mine', x: 40, y: 40, w: 120 } },
+      { op: 'add', item: { type: 'sticky', id: 'theirs', x: 40, y: 40, w: 120, page: 'p2' } },
+    ]);
+    const moved = applyOps(doc, [{ op: 'move', ids: ['lane'], dx: 100, dy: 0 }]).doc;
+    expect(moved.notes.mine!.x).toBe(140);
+    expect(moved.notes.theirs!.x).toBe(40);
+  });
+
   test('two items side by side join with one straight leg', () => {
     const { doc } = applyOps(seeded(), [
       { op: 'add', item: { type: 'board', file: 'Pay.html', near: { of: 'Main.html' } } },

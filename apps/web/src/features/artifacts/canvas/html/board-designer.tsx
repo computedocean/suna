@@ -125,6 +125,8 @@ export function BoardDesigner({
   const pendingSelect = useRef<number | null>(null);
   const codeDraft = useRef<string | null>(null);
   const committed = useRef<(() => void) | null>(null);
+  /** Ctrl+C in the page: the selected element's source, for Ctrl+V. */
+  const copied = useRef<string | null>(null);
   const base = useMemo(() => new URL('.', fileUrl(file)).href, [file, fileUrl]);
   const bridge = useMemo(() => bridgeScript(channel), [channel]);
 
@@ -268,6 +270,26 @@ export function BoardDesigner({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [edit, selected, info]);
 
+  /** Ctrl+V: the copied element goes after the selection (with none, at the end of the page); a placed copy sits 16 px off. */
+  const paste = () => {
+    const html = copied.current;
+    if (!html) return;
+    edit(once('paste'), (s) => {
+      const scratch = s.doc.createElement('div');
+      scratch.innerHTML = html;
+      const node = scratch.firstElementChild;
+      if (!node) return null;
+      const target = selected !== null ? byTid(s.doc, selected) : null;
+      if (target && editable(target)) target.after(node);
+      else (s.doc.body ?? s.doc.documentElement).appendChild(node);
+      const id = tidOf(s.doc, node);
+      const own = styleOf(node);
+      const left = Number.parseFloat(own.left ?? ''), top = Number.parseFloat(own.top ?? '');
+      if (/absolute/.test(own.position ?? '') && Number.isFinite(left) && Number.isFinite(top)) setStyles(s, id, { left: `${Math.round(left + 16)}px`, top: `${Math.round(top + 16)}px` });
+      return id;
+    }, { redraw: true });
+  };
+
   /** Nudge a placed element with the arrow keys: 1 px, 10 px with Shift. */
   const nudge = (dx: number, dy: number) => {
     if (selected === null || !placed() || !info) return;
@@ -300,6 +322,8 @@ export function BoardDesigner({
     if (mod && (key === 'z' || key === 'Z')) return shift ? redo() : undo();
     if (mod && key === 'y') return redo();
     if (mod && key === 'd') return act('duplicate');
+    if (mod && key === 'c') { if (selected !== null && src.current) copied.current = byTid(src.current.doc, selected)?.outerHTML ?? null; return; }
+    if (mod && key === 'v') return paste();
     if (mod && key === 'b') return toggleBold();
     if (mod && key === 'i') return toggleItalic();
     if (mod && key === 's') return void saveNow();
@@ -333,6 +357,9 @@ export function BoardDesigner({
         case 'move':
           edit(once('drag'), (s) => moveTo(s, m.tid, m.parent, m.before), { redraw: true });
           return;
+        case 'resize':
+          edit(once('resize'), (s) => setStyles(s, m.tid, { width: `${m.width}px`, ...(m.height !== null ? { height: `${m.height}px` } : {}) }), { redraw: true });
+          return;
         case 'committed':
           committed.current?.();
           return;
@@ -355,7 +382,7 @@ export function BoardDesigner({
       const el = e.target as HTMLElement | null;
       if (codeOpen || (el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName)))) return;
       const mod = e.metaKey || e.ctrlKey;
-      if (['Escape', 'Delete', 'Backspace'].includes(e.key) || (mod && ['z', 'Z', 'y', 'd', 's', 'b', 'i'].includes(e.key))) {
+      if (['Escape', 'Delete', 'Backspace'].includes(e.key) || (mod && ['z', 'Z', 'y', 'd', 's', 'b', 'i', 'c', 'v'].includes(e.key))) {
         e.preventDefault();
         e.stopPropagation();
         keyRef.current(e.key, mod, e.shiftKey);

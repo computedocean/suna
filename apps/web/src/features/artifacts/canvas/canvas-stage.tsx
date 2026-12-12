@@ -537,7 +537,14 @@ export function CanvasStage({
       if (e.shiftKey && e.code === 'Digit2' && selection.length) { e.preventDefault(); fit(contentBounds(docRef.current, null, selection)); return; }
       if (mod && key === 'a') { e.preventDefault(); setSelection(itemsOnPage(docRef.current, pageId)); return; }
       if (!editable) return;
-      if ((e.key === 'Delete' || e.key === 'Backspace') && selection.length) { e.preventDefault(); run([{ op: 'remove', ids: selection }]); return; }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selection.length) {
+        e.preventDefault();
+        // Locked items stay; the rest goes (one locked item no longer stops the whole delete).
+        const d = docRef.current;
+        const ids = selection.filter((id) => !(d.boards[id] ?? d.notes[id])?.locked);
+        if (ids.length) run([{ op: 'remove', ids }]);
+        return;
+      }
       if (mod && key === 'd' && selection.length) { e.preventDefault(); void duplicate(selection); return; }
       if (mod && key === 'c' && selection.length) {
         const d = docRef.current;
