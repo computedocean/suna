@@ -529,10 +529,14 @@ describe('kortix apps deploy (characterization)', () => {
     const register = calls.find(
       (c) => c.method === 'POST' && c.path === `/v1/workspaces/${PROJECT}/apps/artifacts`,
     );
-    expect(register?.body).toEqual({ kind: 'archive', media_type: 'application/gzip' });
-    // The directory went up as a gzip archive, not raw.
+    // The directory went up as a gzip archive, with its exact byte count declared.
     expect(uploaded?.[0]).toBe(0x1f);
     expect(uploaded?.[1]).toBe(0x8b);
+    expect(register?.body).toEqual({
+      kind: 'archive',
+      media_type: 'application/gzip',
+      size_bytes: uploaded?.byteLength,
+    });
     expect(deploymentCall()?.body).toEqual({ artifact_id: 'art-1', source: { kind: 'bundle' } });
     expect(r.stderr).toContain('Uploaded');
     expect(r.stdout).toContain('deployment ready');
