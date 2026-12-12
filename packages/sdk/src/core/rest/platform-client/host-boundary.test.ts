@@ -488,3 +488,16 @@ describe('public artifact', () => {
     expect(files).toEqual(['Pitch.pdf', 'Pitch.pptx']);
   });
 });
+
+test('avatar writes send raw bytes and bearer identity without a caller-selected path', async () => {
+  const opts = { backendUrl: 'https://api.example.test/v1', accessToken: 'test-session' };
+  const bytes = new Uint8Array([0, 255, 123]).buffer;
+  responseFactory = () => Response.json({ publicUrl: 'https://images.example.test/owned.png' });
+  expect(await boundary.uploadProfileAvatar(bytes, opts)).toEqual({ publicUrl: 'https://images.example.test/owned.png' });
+  expect(requests[0]?.url).toBe('https://api.example.test/v1/auth/avatar');
+  expect(requests[0]?.init?.body).toBe(bytes);
+  expect(new Headers(requests[0]?.init?.headers).get('authorization')).toBe('Bearer test-session');
+  responseFactory = () => Response.json({ error: 'failed' }, { status: 503 });
+  await expect(boundary.deleteProfileAvatar(opts)).rejects.toMatchObject({ status: 503 });
+  expect(requests[1]?.init?.method).toBe('DELETE');
+});

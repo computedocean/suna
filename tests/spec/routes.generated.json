@@ -1,6 +1,6 @@
 {
   "generatedAt": "static",
-  "count": 2071,
+  "count": 2073,
   "aliases": 827,
   "routes": [
     {
@@ -1296,6 +1296,14 @@
     {
       "method": "GET",
       "path": "/v1/artifacts/s/:token/*"
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/auth/avatar"
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/auth/avatar"
     },
     {
       "method": "GET",

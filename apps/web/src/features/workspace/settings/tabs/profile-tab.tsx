@@ -3,7 +3,8 @@
 import { AccountDeletionSection, AccountDeletionSectionView, DEFAULT_PROFILE_TAB_COPY, type AccountDeletionSectionViewProps, type ProfileTabCopy } from './account-deletion-section';
 export { DEFAULT_PROFILE_TAB_COPY } from './account-deletion-section';
 import { localizedCopy } from './localized-copy';
-import { removeProfileAvatar } from './profile-avatar';
+import { deleteProfileAvatar, uploadProfileAvatar } from '@kortix/sdk';
+import { getEnv } from '@/lib/env-config';
 import { PROFILE_QUERY_KEY, profileInitials as getInitials, useProfileIdentity } from './profile-query';
 
 /**
@@ -290,19 +291,11 @@ export function ProfileTab() {
 
   const uploadAvatarMutation = useMutation({
     mutationFn: async (file: File) => {
-      const { data: userData } = await supabase.auth.getUser();
-      const userId = userData.user?.id;
-      if (!userId) throw new Error(t('toasts.userNotFound'));
-      await removeProfileAvatar(supabase, userId);
-      const fileExt = (file.name.split('.').pop() || 'png').toLowerCase();
-      const filePath = `${userId}/${Date.now()}.${fileExt}`;
-      const { error: uploadError } = await supabase.storage
-        .from('avatars')
-        .upload(filePath, file, { cacheControl: '0', upsert: true });
-      if (uploadError) throw uploadError;
-      const {
-        data: { publicUrl },
-      } = supabase.storage.from('avatars').getPublicUrl(filePath);
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) throw new Error(t('toasts.userNotFound'));
+      const { publicUrl } = await uploadProfileAvatar(await file.arrayBuffer(), {
+        backendUrl: getEnv().BACKEND_URL, accessToken: session.access_token,
+      });
       const { error } = await supabase.auth.updateUser({ data: { avatar_url: publicUrl } });
       if (error) throw error;
       return publicUrl;
@@ -329,10 +322,11 @@ export function ProfileTab() {
 
   const removeAvatarMutation = useMutation({
     mutationFn: async () => {
-      const { data, error } = await supabase.auth.getUser();
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) throw new Error(t('toasts.userNotFound'));
+      await deleteProfileAvatar({ backendUrl: getEnv().BACKEND_URL, accessToken: session.access_token });
+      const { error } = await supabase.auth.updateUser({ data: { avatar_url: '' } });
       if (error) throw error;
-      if (!data.user) throw new Error(t('toasts.userNotFound'));
-      await removeProfileAvatar(supabase, data.user.id);
     },
     onSuccess: () => {
       successToast(tI18nComplete('text2fd3b5709d0d'));

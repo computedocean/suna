@@ -335,6 +335,18 @@
   },
   {
     "method": "DELETE",
+    "path": "/v1/auth/avatar",
+    "typed": true,
+    "operation_id": "auth.avatar.delete",
+    "action": "none",
+    "exposure": "human",
+    "summary": "Remove the signed-in user’s profile pictures",
+    "tags": [
+      "auth"
+    ]
+  },
+  {
+    "method": "DELETE",
     "path": "/v1/auth/mfa/factors/:factorId",
     "typed": true,
     "operation_id": "auth.mfa.factors.delete",
@@ -13633,6 +13645,18 @@
     "summary": "Set provider failover config",
     "tags": [
       "admin"
+    ]
+  },
+  {
+    "method": "PUT",
+    "path": "/v1/auth/avatar",
+    "typed": true,
+    "operation_id": "auth.avatar.upload",
+    "action": "none",
+    "exposure": "human",
+    "summary": "Store a profile picture for the signed-in user",
+    "tags": [
+      "auth"
     ]
   },
   {

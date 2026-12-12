@@ -635,3 +635,25 @@ export async function getPublicTemplate<T>(
 ): Promise<T> {
   throw retiredEndpointError('getPublicTemplate');
 }
+
+/** The API derives the destination from the signed-in user's identity. */
+export async function uploadProfileAvatar(
+  bytes: ArrayBuffer,
+  options: HostRequestOptions,
+): Promise<{ publicUrl: string }> {
+  const headers = requestHeaders(options, false);
+  headers.set('Content-Type', 'application/octet-stream');
+  const response = await fetch(`${platformApiBase(options.backendUrl)}/auth/avatar`, {
+    method: 'PUT', headers, body: bytes, signal: options.signal,
+  });
+  const body = await parseResponseBody(response);
+  if (!response.ok) throw new HostBoundaryError(errorMessage(response, body), response.status, body);
+  if (!body || typeof body !== 'object' || !('publicUrl' in body) || typeof body.publicUrl !== 'string') {
+    throw new HostBoundaryError('Missing avatar URL', response.status, body);
+  }
+  return { publicUrl: body.publicUrl };
+}
+
+export function deleteProfileAvatar(options: HostRequestOptions): Promise<{ ok: boolean }> {
+  return requestJson('/auth/avatar', options, { method: 'DELETE' });
+}

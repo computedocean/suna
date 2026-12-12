@@ -10,6 +10,8 @@
 //
 // Logout also revokes at GoTrue so the refresh token cannot revive this session.
 
+import { bodyLimit } from 'hono/body-limit';
+import { removeAvatar, storeAvatar } from './avatar';
 import { createRoute, z } from '@hono/zod-openapi';
 import { and, eq, sql } from 'drizzle-orm';
 import { accountSessionActivity } from '@kortix/db';
@@ -354,5 +356,47 @@ authRouter.openapi(
     }
     auditLogout({ c, userId, accountId, sessionId: sessionId ?? null });
     return c.json({ ok: true as const });
+  },
+);
+
+
+authRouter.openapi(
+  createRoute({
+    method: 'put', path: '/avatar', operationId: 'auth.avatar.upload',
+    'x-kortix-action': 'none', 'x-kortix-exposure': 'human', tags: ['auth'],
+    summary: 'Store a profile picture for the signed-in user', ...auth,
+    middleware: [bodyLimit({ maxSize: 5 * 1024 * 1024 })] as const,
+    request: { body: { content: { 'application/octet-stream': { schema: z.string().openapi({ format: 'binary' }) } } } },
+    responses: { 200: json(z.object({ publicUrl: z.string() }), 'Avatar URL'), ...errors(400, 401, 413, 503) },
+  }),
+  async c => {
+    const id = c.get('userId');
+    if (!id || c.get('authType') !== 'supabase') return c.json({ error: 'Session required' }, 401);
+    try {
+      const publicUrl = await storeAvatar(id, new Uint8Array(await c.req.arrayBuffer()));
+      if (!publicUrl) return c.json({ error: 'Invalid profile image' }, 400);
+      return c.json({ publicUrl }, 200);
+    } catch {
+      return c.json({ error: 'Could not save profile image' }, 503);
+    }
+  },
+);
+
+authRouter.openapi(
+  createRoute({
+    method: 'delete', path: '/avatar', operationId: 'auth.avatar.delete',
+    'x-kortix-action': 'none', 'x-kortix-exposure': 'human', tags: ['auth'],
+    summary: 'Remove the signed-in user’s profile pictures', ...auth,
+    responses: { 200: json(z.object({ ok: z.boolean() }), 'Removed'), ...errors(401, 503) },
+  }),
+  async c => {
+    const id = c.get('userId');
+    if (!id || c.get('authType') !== 'supabase') return c.json({ error: 'Session required' }, 401);
+    try {
+      await removeAvatar(id);
+      return c.json({ ok: true }, 200);
+    } catch {
+      return c.json({ error: 'Could not remove profile image' }, 503);
+    }
   },
 );

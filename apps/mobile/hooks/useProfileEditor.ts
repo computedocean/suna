@@ -6,6 +6,8 @@
  * Used by the Account page (components/settings/AccountPage.tsx).
  */
 
+import { uploadProfileAvatar } from '@kortix/sdk';
+import { API_URL, getAuthToken } from '@/api/config';
 import * as React from 'react';
 import * as ImagePicker from 'expo-image-picker';
 
@@ -52,19 +54,10 @@ export function useProfileEditor() {
 
     setIsUploadingPhoto(true);
     try {
-      const contentType = asset.mimeType || 'image/jpeg';
-      const extension = (contentType.split('/')[1] || 'jpeg').replace('jpeg', 'jpg');
-      const filePath = `${user.id}-${Date.now()}.${extension}`;
-      // Supabase Storage stores a React Native Blob or FormData as an empty
-      // file. An ArrayBuffer keeps the bytes (Supabase React Native guide).
-      const body = await fetch(asset.uri).then((response) => response.arrayBuffer());
-
-      const { error: uploadError } = await supabase.storage
-        .from('avatars')
-        .upload(filePath, body, { contentType, cacheControl: '3600', upsert: true });
-      if (uploadError) throw uploadError;
-
-      const publicUrl = supabase.storage.from('avatars').getPublicUrl(filePath).data.publicUrl;
+      const body = await fetch(asset.uri).then(response => response.arrayBuffer());
+      const { publicUrl } = await uploadProfileAvatar(body, {
+        backendUrl: API_URL, accessToken: await getAuthToken(),
+      });
       const { error: updateError } = await supabase.auth.updateUser({
         data: { full_name: displayName, avatar_url: publicUrl },
       });
