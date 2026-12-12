@@ -276,6 +276,7 @@ describe('native test-lane workflow', () => {
     const fixture = testWorkflow.slice(testWorkflow.indexOf('\n  authorization-fixture:'), testWorkflow.indexOf('\n  trunk-report:'));
     expect(fixture).toContain("if: github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.action != 'labeled' && !github.event.pull_request.draft");
     expect(fixture).toContain('run: pnpm test -- --db-only integration-authorization-http-matrix');
+    expect(fixture).toMatch(/^    timeout-minutes: 40$/m);
     expect(fixture).toContain('persist-credentials: false');
     expect(fixture).not.toContain('secrets.');
     // The full contract lanes and preview retain their explicit label gates.
