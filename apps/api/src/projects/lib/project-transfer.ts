@@ -30,7 +30,7 @@ import { db } from '../../shared/db';
 import { logger } from '../../lib/logger';
 import { decryptAccountSecret, encryptAccountSecret } from '../../secrets/account-resource';
 import { workspaceHasProjectDenial } from '../../workspaces/surface';
-import { blobKey, supabaseSiteStorage, type SiteStorage } from '../../apps/static-site';
+import { appSiteStorage, blobKey, type SiteStorage } from '../../apps/static-site';
 import { mapWithConcurrency } from '../../shared/map-with-concurrency';
 import { accountsView, moveProjectRowAccount, projectsView } from '../../workspaces/rows';
 
@@ -258,7 +258,7 @@ export async function projectSiteBlobs(projectId: string, accountId: string): Pr
  */
 export async function copyProjectSiteBlobs(
   input: { projectId: string; fromAccountId: string; toAccountId: string },
-  storage: SiteStorage = supabaseSiteStorage,
+  storage: SiteStorage = appSiteStorage(),
 ): Promise<{ copied: string[]; missing: string[] }> {
   const blobs = await projectSiteBlobs(input.projectId, input.fromAccountId);
   const missing = new Set<string>();

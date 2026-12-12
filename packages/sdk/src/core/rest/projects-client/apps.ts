@@ -367,12 +367,13 @@ export interface AppArtifact {
 }
 
 export type RegisterAppArtifactInput =
-  | { kind: 'archive'; media_type?: string }
+  | { kind: 'archive'; media_type?: string; size_bytes?: number }
   | { kind: 'oci_image'; image: string };
 
 export interface RegisterAppArtifactResponse {
   artifact: AppArtifact;
-  upload: { url: string; max_bytes: number } | null;
+  /** `headers`: send exactly these with the PUT when present (the URL signs them). */
+  upload: { url: string; max_bytes: number; headers?: Record<string, string> } | null;
 }
 
 export interface FinalizeAppArtifactInput {
@@ -725,7 +726,11 @@ export async function uploadAppArtifactArchive(
 ): Promise<AppArtifact> {
   const bytes = await archiveBytes(input);
   const mediaType = options.mediaType ?? 'application/gzip';
-  const registered = await registerAppArtifact(projectId, { kind: 'archive', media_type: mediaType });
+  const registered = await registerAppArtifact(projectId, {
+    kind: 'archive',
+    media_type: mediaType,
+    size_bytes: bytes.byteLength,
+  });
   if (!registered.upload) throw new Error('App artifact registration did not return an upload URL');
   if (bytes.byteLength > registered.upload.max_bytes) {
     throw new Error(`App artifact exceeds ${registered.upload.max_bytes} bytes`);
@@ -736,7 +741,7 @@ export async function uploadAppArtifactArchive(
     method: 'PUT',
     body: new Blob([Uint8Array.from(bytes).buffer], { type: mediaType }),
     signal: options.signal,
-    headers: {
+    headers: registered.upload.headers ?? {
       'content-type': mediaType,
       'x-upsert': 'false',
     },

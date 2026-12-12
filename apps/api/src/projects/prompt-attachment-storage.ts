@@ -6,6 +6,7 @@ import { HTTPException } from 'hono/http-exception';
 import { db } from '../shared/db';
 import { config } from '../config';
 import { logger } from '../lib/logger';
+import { type BucketStorage, bucketStorage } from '../object-store/bucket-storage';
 
 const BUCKET = 'staged-files';
 export const STORAGE_TIMEOUT_MS = 20_000;
@@ -47,7 +48,12 @@ export class PromptAttachmentError extends HTTPException {
 export function digest(bytes: Uint8Array): string {
   return createHash('sha256').update(bytes).digest('hex');
 }
-export function storage(): ReturnType<SupabaseClient['storage']['from']> {
+/** The `staged-files` bucket: Supabase Storage, or the S3-compatible object
+ * store when `KORTIX_STORAGE_BACKEND=s3` (object-store/bucket-storage.ts). */
+export function storage(): BucketStorage {
+  return bucketStorage(BUCKET, supabaseBucket, { timeoutMs: STORAGE_TIMEOUT_MS });
+}
+function supabaseBucket(): BucketStorage {
   storageClient ??= createClient(config.SUPABASE_URL, config.SUPABASE_SERVICE_ROLE_KEY, {
     auth: { persistSession: false, autoRefreshToken: false },
     global: {

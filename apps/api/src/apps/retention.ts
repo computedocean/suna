@@ -25,8 +25,7 @@ import { config } from '../config';
 import { logger } from '../lib/logger';
 import { db } from '../shared/db';
 import { qualifiedColumn } from '../shared/sql-qualified-column';
-import { getSupabase } from '../shared/supabase';
-import { APP_ARTIFACT_BUCKET } from './artifacts';
+import { appArtifactBucket } from './artifacts';
 import { releaseDeploymentImages, teardownAppRuntimes } from './images';
 
 /** Which ready deployments to retire: all but the active one and the newest `keep` others. */
@@ -232,7 +231,7 @@ export async function reclaimAppArtifacts(): Promise<number> {
   if (unused.length === 0) return 0;
   const paths = unused.map((artifact) => artifact.objectPath).filter((path): path is string => !!path);
   if (paths.length > 0) {
-    const { error } = await getSupabase().storage.from(APP_ARTIFACT_BUCKET).remove(paths);
+    const { error } = await appArtifactBucket().remove(paths);
     if (error) {
       logger.warn('[apps] artifact object removal failed; the next sweep retries', { error: error.message });
       return 0;

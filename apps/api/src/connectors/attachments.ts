@@ -2,6 +2,7 @@ import { connectorAttachments } from '@kortix/db';
 import { and, asc, eq, inArray, lt, or } from 'drizzle-orm';
 import { db } from '../shared/db';
 import { getSupabase, toPublicStorageUrl } from '../shared/supabase';
+import { bucketStorage } from '../object-store/bucket-storage';
 import type { InlineAttachmentFile } from './attachment-inline';
 import { isUuid } from '../shared/validate';
 
@@ -12,6 +13,9 @@ const ATTACHMENT_CLAIM_TTL_MS = 10 * 60 * 1000;
 const SIGNED_URL_TTL_SECONDS = 5 * 60;
 const CONSUMED_OBJECT_GRACE_MS = 10 * 60 * 1000;
 const ATTACHMENT_BUCKET = 'staged-files';
+/** `staged-files`, on whichever store `KORTIX_STORAGE_BACKEND` selects. */
+const attachmentBucket = () =>
+  bucketStorage(ATTACHMENT_BUCKET, () => getSupabase().storage.from(ATTACHMENT_BUCKET));
 const CLEANUP_BATCH_SIZE = 100;
 
 interface AttachmentCleanupCandidate {
@@ -146,7 +150,7 @@ class DbConnectorAttachmentStore implements ConnectorAttachmentStore {
     const attachmentId = crypto.randomUUID();
     const path = objectPath(scope, attachmentId);
     const expiresAt = new Date(Date.now() + CONNECTOR_ATTACHMENT_TTL_MS);
-    const supabase = getSupabase();
+    const bucket = attachmentBucket();
 
     // Persist the cleanup key before touching object storage. If the upload has
     // an ambiguous outcome (for example, the provider stored the bytes but the
@@ -166,14 +170,13 @@ class DbConnectorAttachmentStore implements ConnectorAttachmentStore {
       expiresAt,
     });
 
-    const { error: uploadError } = await supabase.storage
-      .from(ATTACHMENT_BUCKET)
+    const { error: uploadError } = await bucket
       .upload(path, input.bytes, {
         upsert: false,
         contentType: input.contentType,
       });
     if (uploadError) {
-      const { error: removeError } = await supabase.storage.from(ATTACHMENT_BUCKET).remove([path]);
+      const { error: removeError } = await bucket.remove([path]);
       // Delete metadata only after storage confirms cleanup. On an ambiguous
       // remove failure, retain the row so the expiry sweep can retry safely.
       if (!removeError) {
@@ -225,12 +228,11 @@ class DbConnectorAttachmentStore implements ConnectorAttachmentStore {
 
     const { claimToken, rows } = await this.lockAndClaim(scope, ids);
 
-    const supabase = getSupabase();
+    const bucket = attachmentBucket();
     try {
       const signed = await Promise.all(
         rows.map(async (row) => {
-          const { data, error } = await supabase.storage
-            .from(ATTACHMENT_BUCKET)
+          const { data, error } = await bucket
             .createSignedUrl(row.objectPath, SIGNED_URL_TTL_SECONDS, {
               download: row.filename,
             });
@@ -277,12 +279,11 @@ class DbConnectorAttachmentStore implements ConnectorAttachmentStore {
     }
 
     const { claimToken, rows } = await this.lockAndClaim(scope, attachmentIds);
-    const supabase = getSupabase();
+    const bucket = attachmentBucket();
     try {
       const downloaded = await Promise.all(
         rows.map(async (row) => {
-          const { data, error } = await supabase.storage
-            .from(ATTACHMENT_BUCKET)
+          const { data, error } = await bucket
             .download(row.objectPath);
           if (error || !data) throw error ?? new Error('failed to read attachment');
           const bytes = new Uint8Array(await data.arrayBuffer());
@@ -413,7 +414,7 @@ export async function cleanupExpiredConnectorAttachments(now = new Date()): Prom
     .limit(CLEANUP_BATCH_SIZE);
   return cleanupConnectorAttachmentCandidates(rows, {
     removeObjects: async (paths) => {
-      const { data, error } = await getSupabase().storage.from(ATTACHMENT_BUCKET).remove(paths);
+      const { data, error } = await attachmentBucket().remove(paths);
       return {
         deletedPaths: data && data.length > 0 ? data.map((item) => item.name) : null,
         error: Boolean(error),

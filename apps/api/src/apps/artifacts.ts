@@ -4,8 +4,12 @@ import { mkdir, readdir, readlink, realpath, rm, stat } from 'node:fs/promises';
 import { dirname, join, posix, relative, resolve, sep } from 'node:path';
 import * as tar from 'tar';
 import { getSupabase, toPublicStorageUrl } from '../shared/supabase';
+import { type BucketStorage, bucketStorage, storageBackend } from '../object-store/bucket-storage';
 
 export const APP_ARTIFACT_BUCKET = 'app-artifacts';
+/** `app-artifacts`, on whichever store `KORTIX_STORAGE_BACKEND` selects. */
+export const appArtifactBucket = () =>
+  bucketStorage(APP_ARTIFACT_BUCKET, () => getSupabase().storage.from(APP_ARTIFACT_BUCKET));
 // Managed Supabase Storage rejects bucket limits above the project's global
 // fileSizeLimit. Kortix cloud currently exposes the standard 50 MiB tier.
 // OCI deployments bypass this source-archive limit.
@@ -69,6 +73,14 @@ export class AppArtifactStorageRefusedError extends Error {
   }
 }
 
+/** The declared archive size is over {@link MAX_ARCHIVE_BYTES}: refused before any URL is signed. */
+export class AppArtifactTooLargeError extends Error {
+  constructor(readonly sizeBytes: number) {
+    super(`App artifact exceeds ${MAX_ARCHIVE_BYTES} bytes`);
+    this.name = 'AppArtifactTooLargeError';
+  }
+}
+
 export async function retryAppArtifactStorage<T>(
   operation: () => Promise<T>,
   sleep: (delayMs: number) => Promise<void> = Bun.sleep,
@@ -103,6 +115,8 @@ export function appArtifactObjectPath(
 }
 
 export async function ensureAppArtifactBucket(): Promise<void> {
+  // An S3-compatible bucket is infrastructure: this API never creates one.
+  if (storageBackend() === 's3') return;
   const supabase = getSupabase();
   const { data, error } = await supabase.storage.getBucket(APP_ARTIFACT_BUCKET);
   if (data) {
@@ -128,18 +142,33 @@ export async function createAppArtifactUploadUrl(
   accountId: string,
   projectId: string,
   artifactId: string,
-): Promise<{ uploadUrl: string; objectPath: string; maxBytes: number }> {
+  mediaType?: string,
+  sizeBytes?: number,
+): Promise<{ uploadUrl: string; objectPath: string; maxBytes: number; headers?: Record<string, string> }> {
+  if (sizeBytes !== undefined && sizeBytes > MAX_ARCHIVE_BYTES) throw new AppArtifactTooLargeError(sizeBytes);
   try {
     return await retryAppArtifactStorage(async () => {
       await ensureAppArtifactBucket();
       const objectPath = appArtifactObjectPath(accountId, projectId, artifactId);
-      const { data, error } = await getSupabase().storage
-        .from(APP_ARTIFACT_BUCKET)
-        .createSignedUploadUrl(objectPath, { upsert: false });
+      // An S3-compatible store signs the type into the URL; with a declared size
+      // also the length and create-only, so the store refuses a larger body and
+      // a second PUT. A client that declares its size sends the returned
+      // headers; an older one does not, so its URL signs neither. Supabase
+      // ignores all of it and keeps its bucket size limit.
+      const { data, error } = await appArtifactBucket().createSignedUploadUrl(objectPath, {
+        upsert: false,
+        ...(mediaType ? { contentType: mediaType } : {}),
+        ...(sizeBytes !== undefined ? { contentLength: sizeBytes, createOnly: true } : {}),
+      });
       if (error || !data?.signedUrl) {
         throw error ?? new Error('failed to create App artifact upload URL');
       }
-      return { uploadUrl: toPublicStorageUrl(data.signedUrl), objectPath, maxBytes: MAX_ARCHIVE_BYTES };
+      return {
+        uploadUrl: toPublicStorageUrl(data.signedUrl),
+        objectPath,
+        maxBytes: MAX_ARCHIVE_BYTES,
+        ...(data.headers && sizeBytes !== undefined ? { headers: data.headers } : {}),
+      };
     });
   } catch (error) {
     throw isAppArtifactStorageRefusal(error)
@@ -151,23 +180,49 @@ export async function createAppArtifactUploadUrl(
 export async function downloadAppArtifact(
   objectPath: string,
   destination: string,
+  bucket: BucketStorage = appArtifactBucket(),
 ): Promise<{ sha256: string; sizeBytes: number }> {
-  const { data, error } = await getSupabase().storage
-    .from(APP_ARTIFACT_BUCKET)
-    .download(objectPath);
+  const { data, error } = await bucket.download(objectPath).asStream();
   if (error || !data) throw error ?? new Error('App artifact object is missing');
-  if (data.size > MAX_ARCHIVE_BYTES) {
-    throw new Error(`App artifact exceeds ${MAX_ARCHIVE_BYTES} bytes`);
+  return writeBoundedStream(data, destination, MAX_ARCHIVE_BYTES);
+}
+
+/**
+ * Write `body` to `destination` with a running byte count and SHA-256. Past
+ * `maxBytes` the read is cancelled and the partial file removed: the object is
+ * never held whole in memory, whatever size the store sends.
+ */
+export async function writeBoundedStream(
+  body: ReadableStream<Uint8Array>,
+  destination: string,
+  maxBytes: number,
+): Promise<{ sha256: string; sizeBytes: number }> {
+  const hash = createHash('sha256');
+  const sink = Bun.file(destination).writer();
+  const reader = body.getReader();
+  let size = 0;
+  try {
+    for (;;) {
+      const next = await reader.read();
+      if (next.done) break;
+      size += next.value.byteLength;
+      if (size > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        throw new Error(`App artifact exceeds ${maxBytes} bytes`);
+      }
+      hash.update(next.value);
+      sink.write(next.value);
+      await sink.flush();
+    }
+    await sink.end();
+  } catch (error) {
+    await Promise.resolve(sink.end()).catch(() => undefined);
+    await rm(destination, { force: true });
+    throw error;
+  } finally {
+    reader.releaseLock();
   }
-  const bytes = new Uint8Array(await data.arrayBuffer());
-  if (bytes.byteLength > MAX_ARCHIVE_BYTES) {
-    throw new Error(`App artifact exceeds ${MAX_ARCHIVE_BYTES} bytes`);
-  }
-  await Bun.write(destination, bytes);
-  return {
-    sha256: createHash('sha256').update(bytes).digest('hex'),
-    sizeBytes: bytes.byteLength,
-  };
+  return { sha256: hash.digest('hex'), sizeBytes: size };
 }
 
 function normalizedArchivePath(input: string, label: string, allowParentSegments = false): string {

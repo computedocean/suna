@@ -48,6 +48,13 @@ export interface ObjectStoreTarget {
    * the explicit pair. Used by the per-account capture store in role mode.
    */
   credentials?: S3ClientConfig['credentials'];
+  /**
+   * Send and check flexible checksums only where the operation requires one.
+   * The SDK default adds a CRC32 to every PutObject, which a presigned PUT
+   * then carries for an empty body, and which not every S3-compatible store
+   * accepts. Unset = the SDK default.
+   */
+  checksumsWhenRequired?: boolean;
 }
 
 export type PutOutcome = 'created' | 'exists';
@@ -173,6 +180,9 @@ export class ObjectStore {
       forcePathStyle: opts.forcePathStyle ?? Boolean(t.forcePathStyle),
       ...(endpoint ? { endpoint } : {}),
       ...(opts.useAccelerateEndpoint ? { useAccelerateEndpoint: true } : {}),
+      ...(t.checksumsWhenRequired
+        ? { requestChecksumCalculation: 'WHEN_REQUIRED' as const, responseChecksumValidation: 'WHEN_REQUIRED' as const }
+        : {}),
     };
     const accessKeyId = (t.accessKeyId ?? '').trim();
     const secretAccessKey = (t.secretAccessKey ?? '').trim();

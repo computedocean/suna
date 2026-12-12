@@ -36,6 +36,7 @@ import { config } from '../config';
 import { db } from '../shared/db';
 import { rewriteStorageOrigin } from '../shared/storage-url';
 import { getSupabase } from '../shared/supabase';
+import { bucketStorage, s3PublicBucketPrefix, storageBackend } from '../object-store/bucket-storage';
 import { AccountIdParam, accountsRouter, getMembership } from './core/app';
 import { readJsonObject } from '../shared/http-body';
 import { auditIam, requireEntitlement } from './iam/http-helpers';
@@ -43,6 +44,8 @@ import { accountIdParam } from '../shared/route-params';
 import { accountsView, updateAccountRowsReturning } from '../workspaces/rows';
 
 export const BRANDING_BUCKET = 'branding';
+/** The public `branding` bucket, on whichever store `KORTIX_STORAGE_BACKEND` selects. */
+const brandingBucket = () => bucketStorage(BRANDING_BUCKET, () => getSupabase().storage.from(BRANDING_BUCKET));
 /** Same ceiling the bucket enforces (`storage.buckets.file_size_limit`). */
 export const MAX_BRANDING_ASSET_BYTES = 1024 * 1024;
 export const MAX_APP_NAME_LENGTH = 60;
@@ -286,6 +289,13 @@ export async function brandingObjectPath(
 /** Recover the bucket-relative object path from one of our own public URLs. */
 export function brandingObjectPathFromUrl(url: string | null | undefined): string | null {
   if (!url) return null;
+  if (storageBackend() === 's3') {
+    const prefix = s3PublicBucketPrefix(BRANDING_BUCKET);
+    if (url.startsWith(prefix)) {
+      const rest = url.slice(prefix.length).split('?')[0] ?? '';
+      return rest.length > 0 ? decodeURIComponent(rest) : null;
+    }
+  }
   const marker = `/storage/v1/object/public/${BRANDING_BUCKET}/`;
   const i = url.indexOf(marker);
   if (i === -1) return null;
@@ -300,8 +310,7 @@ async function removeObjects(paths: Array<string | null>): Promise<void> {
   if (real.length === 0) return;
   // Best-effort: a dangling object costs a few KB; a failed remove must never
   // fail the user's request after the row already changed.
-  await getSupabase()
-    .storage.from(BRANDING_BUCKET)
+  await brandingBucket()
     .remove(real)
     .catch(() => {});
 }
@@ -503,7 +512,7 @@ export function registerBrandingRoutes(): void {
       const before = normalizeBranding(row.branding);
 
       const path = await brandingObjectPath(accountId, kind, bytes, sniffed.ext);
-      const storage = getSupabase().storage.from(BRANDING_BUCKET);
+      const storage = brandingBucket();
       const { error: uploadError } = await storage.upload(path, bytes, {
         contentType: sniffed.contentType,
         // Content-addressed: the URL changes whenever the bytes do.

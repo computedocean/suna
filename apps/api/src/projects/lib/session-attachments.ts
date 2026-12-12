@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
-import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   MAX_SESSION_ATTACHMENT_BYTES,
   sessionAttachmentRef,
   type SessionAttachmentScope,
 } from "@kortix/shared";
 import { getSupabase } from "../../shared/supabase";
+import { type BucketStorage, bucketStorage } from "../../object-store/bucket-storage";
 
 const BUCKET = "session-attachments";
 type StorageError = { statusCode?: string | number; code?: string; message?: string };
@@ -23,11 +23,12 @@ const key = (scope: SessionAttachmentScope) => {
 /**
  * The private `session-attachments` bucket. A migration creates it
  * (20261011231931109_session_attachments_bucket.sql); this store never creates
- * a bucket or changes its settings.
+ * a bucket or changes its settings. `KORTIX_STORAGE_BACKEND=s3` moves it to
+ * an S3-compatible object store (object-store/bucket-storage.ts).
  */
-export function createSessionAttachmentStore(
-  storage: SupabaseClient["storage"],
-) {
+export function createSessionAttachmentStore(storage: {
+  from(bucket: string): BucketStorage;
+}) {
   const read = async (scope: SessionAttachmentScope): Promise<Blob | null> => {
     const result = await storage.from(BUCKET).download(key(scope));
     if (result.error) {
@@ -140,5 +141,7 @@ export function createSessionAttachmentStore(
 
 let store: ReturnType<typeof createSessionAttachmentStore> | undefined;
 export function sessionAttachmentStore() {
-  return (store ??= createSessionAttachmentStore(getSupabase().storage));
+  return (store ??= createSessionAttachmentStore({
+    from: (bucket) => bucketStorage(bucket, () => getSupabase().storage.from(bucket)),
+  }));
 }

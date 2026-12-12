@@ -37,6 +37,8 @@ import { db } from '../shared/db';
 import { qualifiedColumn } from '../shared/sql-qualified-column';
 import { mapWithConcurrency } from '../shared/map-with-concurrency';
 import { getSupabase } from '../shared/supabase';
+import { GetObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
+import { createS3Bucket, s3StoreFor, safeObjectKey, storageBackend } from '../object-store/bucket-storage';
 import { retryAppArtifactStorage } from './artifacts';
 import { APP_EDGE_CACHEABLE_HEADER, appPublicResponseHeaders } from './public-proxy-headers';
 import { findSiteIcon } from './site-icon';
@@ -137,6 +139,67 @@ export const supabaseSiteStorage: SiteStorage = {
   },
 };
 
+function s3Status(error: unknown): number | undefined {
+  return (error as { $metadata?: { httpStatusCode?: number } })?.$metadata?.httpStatusCode;
+}
+
+/**
+ * `app-sites` on an S3-compatible object store (`KORTIX_STORAGE_BACKEND=s3`).
+ * Same keys, same answers: a missing object reads as null, a range read
+ * streams only the range. The bucket is infrastructure: never created here.
+ */
+export const s3SiteStorage: SiteStorage = {
+  async put(key, body, contentType) {
+    const store = s3StoreFor(APP_SITE_BUCKET);
+    await retryAppArtifactStorage(async () => {
+      // Bytes, not a stream: the API image's AWS SDK stalls on a Node stream body
+      // (object-store/s3.ts). A site file is at most MAX_SITE_FILE_BYTES.
+      const bytes = new Uint8Array(await body.arrayBuffer());
+      await store.client().send(
+        new PutObjectCommand({
+          Bucket: store.bucket,
+          Key: safeObjectKey(key),
+          Body: bytes,
+          ContentType: contentType,
+          CacheControl: 'max-age=31536000',
+        }),
+      );
+    });
+  },
+  async open(key, range) {
+    const store = s3StoreFor(APP_SITE_BUCKET);
+    try {
+      const res = await store.client().send(
+        new GetObjectCommand({
+          Bucket: store.bucket,
+          Key: safeObjectKey(key),
+          ...(range ? { Range: `bytes=${range.start}-${range.end}` } : {}),
+        }),
+      );
+      if (!res.Body) throw new Error('app-sites read answered no body');
+      if (range && !res.ContentRange) {
+        res.Body.transformToWebStream().cancel().catch(() => undefined);
+        throw new Error('app-sites read answered the whole object to a range request');
+      }
+      return res.Body.transformToWebStream() as ReadableStream<Uint8Array>;
+    } catch (error) {
+      const name = (error as { name?: string })?.name;
+      if (name === 'NoSuchKey' || name === 'NotFound' || s3Status(error) === 404) return null;
+      throw error;
+    }
+  },
+  async remove(keys) {
+    if (keys.length === 0) return;
+    const { error } = await createS3Bucket(s3StoreFor(APP_SITE_BUCKET)).remove(keys);
+    if (error) throw error;
+  },
+};
+
+/** The `app-sites` store `KORTIX_STORAGE_BACKEND` selects. Unset: Supabase Storage. */
+export function appSiteStorage(): SiteStorage {
+  return storageBackend() === 's3' ? s3SiteStorage : supabaseSiteStorage;
+}
+
 // ── Publish ──────────────────────────────────────────────────────────────────
 
 /**
@@ -214,7 +277,7 @@ export async function publishStaticSite(input: {
   root?: string;
   storage?: SiteStorage;
 }): Promise<PublishResult> {
-  const storage = input.storage ?? supabaseSiteStorage;
+  const storage = input.storage ?? appSiteStorage();
   const root = await containedRoot(input.sourceDir, input.root ?? '.');
   // `listFiles` skips symlinks, so no file below the real root leaves it.
   const { paths, skipped } = await listFiles(root);
@@ -480,7 +543,7 @@ async function forgetMissingBlob(storage: SiteStorage, accountId: string, file: 
 export async function readSmallSiteFile(
   accountId: string,
   file: SiteFile,
-  storage: SiteStorage = supabaseSiteStorage,
+  storage: SiteStorage = appSiteStorage(),
 ): Promise<Uint8Array | null> {
   if (file.sizeBytes > MAX_COMPRESS_BYTES) return null;
   const bytes = await readSmallBlob(storage, blobKey(accountId, file.sha256));
@@ -586,7 +649,7 @@ export async function serveStaticDeployment(input: {
     else headers.set('content-length', String(size));
     return new Response(null, { status: resolved.status, headers });
   }
-  const storage = input.storage ?? supabaseSiteStorage;
+  const storage = input.storage ?? appSiteStorage();
   const key = blobKey(input.accountId, file.sha256);
   const range = resolved.status === 200 ? parseRange(request.headers.get('range'), size) : null;
   if (range === 'invalid') {
@@ -639,7 +702,7 @@ const BLOB_RECLAIM_BATCH = 500;
  * and the objects go in one transaction, so a failed object delete keeps the
  * rows, and a publish never reuses a blob that is being deleted.
  */
-export async function reclaimAppSiteBlobs(storage: SiteStorage = supabaseSiteStorage): Promise<{ reclaimed: number }> {
+export async function reclaimAppSiteBlobs(storage: SiteStorage = appSiteStorage()): Promise<{ reclaimed: number }> {
   const unreferenced = sql`${qualifiedColumn(appSiteBlobs.createdAt)} < now() - ${BLOB_GRACE}::interval
     and not exists (select 1 from ${appSiteFiles}
       where ${appSiteFiles.accountId} = ${qualifiedColumn(appSiteBlobs.accountId)}
@@ -672,7 +735,7 @@ export async function reclaimAppSiteBlobs(storage: SiteStorage = supabaseSiteSto
  */
 export async function deleteAccountSiteObjects(
   accountId: string,
-  storage: SiteStorage = supabaseSiteStorage,
+  storage: SiteStorage = appSiteStorage(),
 ): Promise<{ removed: number }> {
   // ponytail: ledger-driven. An object whose row never committed (the process
   // died between upload and insert) is not found here or by reclaim; list the
