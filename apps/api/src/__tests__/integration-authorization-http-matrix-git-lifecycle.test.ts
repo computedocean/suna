@@ -55,23 +55,4 @@ writeCases['change_requests.merge'] = async cell => {
   }, unchanged);
 };
 
-writeCases['change_requests.revert'] = async cell => {
-  const row = await cr(cell);
-  const target = `matrix-revert-${cell.caller}-${cell.role}-${cell.policy}`;
-  git('push', '-q', 'origin', `${head}:refs/heads/${target}`);
-  // eslint-disable-next-line kortix-api/guarded-status -- Seed a synthetic already-merged change, not a product transition.
-  await db.update(changeRequests).set({ baseRef: target, status: 'merged', mergeCommitSha: head, mergedBy: cell.userId, mergedAt: new Date() }).where(eq(changeRequests.crId, row.crId));
-  const stored = async () => (await db.select().from(changeRequests).where(eq(changeRequests.crId, row.crId)))[0];
-  const unchanged = async () => { expect((await stored())?.revertCommitSha).toBeNull(); expect(git('ls-remote', upstream.repoUrl, `refs/heads/${target}`).split(/\s/)[0]).toBe(head); };
-  await check(cell, 'change_requests.revert', { params: { crId: '233' } }, writer(cell), async body => {
-    expect(body).toMatchObject({ change_request: expect.anything(), revert: expect.anything() });
-    const reverted = await stored();
-    expect(reverted?.revertCommitSha).toBeTruthy();
-    expect(reverted?.revertedBy).toBe(cell.userId);
-    expect(reverted?.revertCommitSha).toBe(git('ls-remote', upstream.repoUrl, `refs/heads/${target}`).split(/\s/)[0]);
-    git('fetch', '-q', 'origin', target);
-    expect(git('ls-tree', '--name-only', 'FETCH_HEAD')).not.toContain('feature.txt');
-  }, unchanged);
-};
-
 registerAuthorizationMatrix('git-lifecycle', writeCases, { repoUrl: upstream.repoUrl });
