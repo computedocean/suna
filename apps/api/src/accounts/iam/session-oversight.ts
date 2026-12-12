@@ -12,7 +12,7 @@ import { eq } from 'drizzle-orm';
 import { json, errors, auth } from '../../openapi';
 import { db } from '../../shared/db';
 import { ACCOUNT_ACTIONS, assertAuthorized } from '../../iam';
-import { actorOf } from '../../iam/actor';
+import { actingPrincipal, actorOf, type Actor } from '../../iam/actor';
 import { accountRoleFor } from '../../iam/read-models';
 import { invalidateSessionOversight } from '../../iam/session-oversight';
 import { iamRouter, AccountIdParam } from './app';
@@ -27,8 +27,9 @@ const SessionOversightStatus = z.object({
   can_change: z.boolean(),
 });
 
-async function callerIsOwner(accountId: string, userId: string): Promise<boolean> {
-  return (await accountRoleFor(accountId, userId)) === 'owner';
+async function callerIsOwner(actor: Actor): Promise<boolean> {
+  const principal = actingPrincipal(actor);
+  return principal.type === 'user' && (await accountRoleFor(actor.accountId, principal.id)) === 'owner';
 }
 
 export function registerIamSessionOversightRoutes(): void {
@@ -49,9 +50,9 @@ export function registerIamSessionOversightRoutes(): void {
       },
     }),
     async (c) => {
-      const userId = c.get('userId');
       const accountId = accountIdParam(c);
-      await assertAuthorized(await actorOf(c, accountId), ACCOUNT_ACTIONS.ACCOUNT_READ);
+      const actor = await actorOf(c, accountId);
+      await assertAuthorized(actor, ACCOUNT_ACTIONS.ACCOUNT_READ);
 
       const [row] = await db
         .select({ enabled: accountsView.adminsSeeAllSessions })
@@ -59,7 +60,7 @@ export function registerIamSessionOversightRoutes(): void {
         .where(eq(accountsView.accountId, accountId))
         .limit(1);
       if (!row) return c.json({ error: 'account not found' }, 404);
-      return c.json({ enabled: row.enabled, can_change: await callerIsOwner(accountId, userId) });
+      return c.json({ enabled: row.enabled, can_change: await callerIsOwner(actor) });
     },
   );
 
@@ -86,10 +87,10 @@ export function registerIamSessionOversightRoutes(): void {
       },
     }),
     async (c) => {
-      const userId = c.get('userId');
       const accountId = accountIdParam(c);
-      await assertAuthorized(await actorOf(c, accountId), ACCOUNT_ACTIONS.ACCOUNT_WRITE);
-      if (!(await callerIsOwner(accountId, userId))) {
+      const actor = await actorOf(c, accountId);
+      await assertAuthorized(actor, ACCOUNT_ACTIONS.ACCOUNT_WRITE);
+      if (!(await callerIsOwner(actor))) {
         return c.json(
           {
             error: 'Only an account owner can change who can open every session.',

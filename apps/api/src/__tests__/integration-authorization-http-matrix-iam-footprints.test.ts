@@ -4,7 +4,7 @@ import { accountGroups, accountSessionActivity, iamRoles, roleAssignments, scimT
 import { and, eq, isNull } from 'drizzle-orm';
 import { db } from '../shared/db';
 import { registerAuthorizationMatrix, type AuthorizationMatrixCell } from './helpers/authorization-http-matrix';
-import { accountAdmin, accountRead, assertIamOperation } from './helpers/authorization-http-matrix-iam';
+import { accountAdmin, accountRead, assertIamOperation, inherited } from './helpers/authorization-http-matrix-iam';
 
 const operations = ['iam.sessions.list', 'iam.scim_tokens.list', 'iam.session_oversight.get', 'iam.resource_grants.list'] as const;
 registerAuthorizationMatrix('iam-footprints', Object.fromEntries(operations.map(operation => [operation, async (cell: AuthorizationMatrixCell) => {
@@ -31,7 +31,7 @@ registerAuthorizationMatrix('iam-footprints', Object.fromEntries(operations.map(
     ip: '127.0.0.1', user_agent: 'synthetic-matrix' })] }
     : scim ? { tokens: [expect.objectContaining({ token_id: id, name: 'Synthetic SCIM', public_prefix: 'synthetic-only',
       status: 'active', created_at: time.toISOString(), expires_at: null, revoked_at: null })] }
-    : oversight ? { enabled: false, can_change: cell.caller !== 'service-account' && cell.role === 'owner' }
+    : oversight ? { enabled: false, can_change: inherited(cell) && cell.role === 'owner' }
     : { grants: [expect.objectContaining({ grant_id: id, project_id: cell.projectId, resource_type: 'agent',
       resource_id: 'fixture-agent', principal_type: 'group', principal_id: id, principal_label: 'Footprint target' })] };
   try {
