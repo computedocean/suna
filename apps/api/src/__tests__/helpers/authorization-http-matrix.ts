@@ -1,10 +1,13 @@
 import { afterAll, beforeAll, expect, mock, test } from 'bun:test';
 import { writeFile } from 'node:fs/promises';
 import { accountMembers, connectorHeldCalls, connectorProjectPolicies, projectSessions, sessionSandboxes, type AgentGrant } from '@kortix/db';
+import { createClient } from '@supabase/supabase-js';
 import { and, eq, sql } from 'drizzle-orm';
+import { config } from '../../config';
 import { createAccountToken } from '../../repositories/account-tokens';
 import { createServiceAccount, ensureAgentServiceAccount } from '../../repositories/service-accounts';
 import { db } from '../../shared/db';
+import { decodeSupabaseJwtPayload } from '../../shared/jwt-verify';
 import { allOperations, operationById } from '../../shared/operation-registry';
 import { projectsView, updateProjectRows } from '../../workspaces/rows';
 import { deleteFromView, insertIntoView } from './compat-views';
@@ -39,14 +42,53 @@ async function grantWorkspaceRole(workspace: SeededProject, principal: 'user' | 
   expect(rows).toHaveLength(1);
 }
 
-async function fixture(caller: Caller, role: Role, policy: Policy, operations: string[], projects: SeededProject[], people: string[], options: { metadata?: Record<string, unknown>; repoUrl?: string }) {
+type MatrixOptions = { metadata?: Record<string, unknown>; repoUrl?: string; browserAuth?: boolean };
+
+function localBrowserSignIns() {
+  const url = new URL(config.SUPABASE_URL);
+  if (url.protocol !== 'http:' || !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) || !config.SUPABASE_ANON_KEY) {
+    throw new Error('Browser authorization fixtures require the DB runner’s local Supabase Auth');
+  }
+  const options = { auth: { persistSession: false, autoRefreshToken: false } };
+  const admin = createClient(url.origin, config.SUPABASE_SERVICE_ROLE_KEY, options);
+  const browser = createClient(url.origin, config.SUPABASE_ANON_KEY, options);
+  const users: string[] = [];
+  return {
+    async create() {
+      const email = `auth-matrix-${crypto.randomUUID()}@example.com`;
+      const password = crypto.randomUUID();
+      const { data: created, error: createError } = await admin.auth.admin.createUser({ email, password, email_confirm: true });
+      if (createError || !created.user) throw new Error(`Local browser fixture could not create a user: ${createError?.message}`);
+      const userId = created.user.id;
+      users.push(userId);
+      const { data, error } = await browser.auth.signInWithPassword({ email, password });
+      if (error || !data.session || data.user.id !== userId) throw new Error(`Local browser fixture could not sign in: ${error?.message}`);
+      const token = data.session.access_token;
+      const sessionId = decodeSupabaseJwtPayload(token)?.session_id;
+      if (!sessionId) throw new Error('Local browser fixture returned no sign-in session');
+      return { userId, email, token, sessionId };
+    },
+    async cleanup() {
+      const results = await Promise.all(users.map(id => admin.auth.admin.deleteUser(id)));
+      const failure = results.find(result => result.error);
+      if (failure) throw new Error(`Local browser fixture could not delete a user: ${failure.error?.message}`);
+    },
+  };
+}
+
+async function fixture(caller: Caller, role: Role, policy: Policy, operations: string[], projects: SeededProject[], people: string[], options: MatrixOptions, browser?: ReturnType<typeof localBrowserSignIns>) {
   const workspace = await seedProject(`http-auth-${caller}-${role}-${policy}`, options);
   projects.push(workspace);
   if (options.repoUrl) await updateProjectRows(eq(projectsView.projectId, workspace.project_id), { repoUrl: options.repoUrl });
   const { account_id: accountId, project_id: projectId } = workspace;
-  const userId = crypto.randomUUID();
+  const browserSession = caller === 'person' ? await browser?.create() : undefined;
+  const userId = browserSession?.userId ?? crypto.randomUUID();
   people.push(userId);
-  await db.execute(sql`insert into auth.users (id, email) values (${userId}::uuid, ${`${userId}@example.test`})`);
+  await db.execute(sql`insert into auth.users (id, email) values (${userId}::uuid, ${browserSession?.email ?? `${userId}@example.test`})`);
+  if (browserSession) {
+    // GoTrue issues the JWT on its own DB; copy its identity into the suite DB.
+    await db.execute(sql`insert into auth.sessions (id, user_id, created_at, updated_at) values (${browserSession.sessionId}::uuid, ${userId}::uuid, now(), now())`);
+  }
   if (role !== 'none') {
     await insertIntoView(db, accountMembers, { accountId, userId, accountRole: role === 'owner' ? 'owner' : 'member' });
     if (role === 'manager') await grantWorkspaceRole(workspace, 'user', userId, 'manager');
@@ -63,7 +105,7 @@ async function fixture(caller: Caller, role: Role, policy: Policy, operations: s
     await deleteFromView(db, accountMembers, and(eq(accountMembers.accountId, accountId), eq(accountMembers.userId, userId)));
     await db.execute(sql`delete from kortix.role_assignments where account_id = ${accountId} and principal_type = 'user' and principal_id = ${userId}`);
   };
-  if (caller === 'person') return { accountId, projectId, userId, sessionId: null, person, token: person, revoke };
+  if (caller === 'person') return { accountId, projectId, userId, sessionId: null, person, token: person, revoke, browserSession };
   if (caller === 'service-account') {
     const sa = await createServiceAccount({ accountId, name: 'fixture-service', createdBy: userId });
     // A standalone service account has its own role, not its creator's.
@@ -150,19 +192,21 @@ export async function requireRegisteredRequest(
 export function registerAuthorizationMatrix(
   shard: string,
   contracts: Record<string, (cell: AuthorizationMatrixCell) => Promise<void>>,
-  options: { metadata?: Record<string, unknown>; repoUrl?: string } = {},
+  options: MatrixOptions = {},
 ) {
   if (!/^[a-z0-9][a-z0-9-]*$/.test(shard)) throw new Error(`Invalid authorization shard name: ${shard}`);
   const operations = Object.keys(contracts);
   if (!operations.length) throw new Error(`Empty authorization shard: ${shard}`);
   const projects: SeededProject[] = [];
   const people: string[] = [];
+  let browser: ReturnType<typeof localBrowserSignIns> | undefined;
   const cases: Array<{
     caller: Caller; personRole: Role; policy: Policy; operation: string;
     agentPolicyApplies: boolean; result: 'pass' | 'fail' | 'not-run';
   }> = [];
   beforeAll(() => {
     localTestDatabaseUrl();
+    if (options.browserAuth) browser = localBrowserSignIns();
     for (const id of operations) expect(operationById(id)?.operation.id, id).toBe(id);
   });
   afterAll(async () => {
@@ -170,6 +214,7 @@ export function registerAuthorizationMatrix(
       await removeSeeded(projects);
       for (const id of people) await db.execute(sql`delete from auth.users where id = ${id}::uuid`);
     } finally {
+      await browser?.cleanup();
       // eslint-disable-next-line no-restricted-properties -- The test runner supplies a per-process evidence path, not product configuration.
       const output = process.env.KORTIX_AUTHORIZATION_MATRIX_REPORT;
       if (output) {
@@ -189,7 +234,7 @@ export function registerAuthorizationMatrix(
     }));
     cases.push(...results);
     test(`${shard}/${caller}/${role}/${policy}`, async () => {
-      const cell = cellFor(caller, role, policy, await fixture(caller, role, policy, operations, projects, people, options));
+      const cell = cellFor(caller, role, policy, await fixture(caller, role, policy, operations, projects, people, options, browser));
       for (const result of results) {
         result.result = 'fail';
         const contract = contracts[result.operation];

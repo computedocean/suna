@@ -753,6 +753,13 @@ The lane also supplies local Supabase Storage's S3 endpoint to the one suite
 whose subject is an S3 round trip (`PROJECT_SNAPSHOT_SUITE` in
 `src/core/db-suites.ts`). No other suite gets the S3 variables.
 
+Authorization suites named `integration-authorization-http-matrix-browser-*.test.ts`
+receive the loopback GoTrue URL and local keys. With `{ browserAuth: true }`,
+the matrix helper issues a genuine, disposable app sign-in for each person
+cell, copies its user and sign-in IDs into that file's isolated database,
+and deletes the GoTrue user at teardown. The other caller credentials are
+unchanged.
+
 A test that needs a live cloud sandbox, a model, or another external service is
 not a DB suite. Name it `*.live.test.ts`; no lane runs it.
 
