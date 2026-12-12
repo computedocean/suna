@@ -56,6 +56,27 @@ test('callOperation sends every other argument as a query parameter', async () =
   expect(url.searchParams.get('limit')).toBe('5');
 });
 
+test('file reads document their optional query inputs and send them without path/body confusion', async () => {
+  const queries = {
+    'files.archive.get': ['path', 'ref'],
+    'files.content.get': ['path', 'ref'],
+    'files.raw.get': ['path', 'ref'],
+    'files.history.list': ['path', 'ref', 'limit', 'skip'],
+    'files.search': ['q', 'ref', 'content', 'limit'],
+  };
+  for (const [id, names] of Object.entries(queries)) {
+    const operation = listOperations().find(item => item.id === id);
+    expect(operation?.parameters.filter(parameter => parameter.in === 'query'))
+      .toEqual(names.map(name => ({ name, in: 'query', required: false })));
+  }
+  await callOperation('files.content.get', { workspaceId: 'w1', path: 'notes/one.md', ref: 'branch/one' });
+  const url = new URL(last().url);
+  expect(url.pathname).toBe('/workspaces/w1/files/content');
+  expect(url.searchParams.get('path')).toBe('notes/one.md');
+  expect(url.searchParams.get('ref')).toBe('branch/one');
+  expect(last().body).toBeUndefined();
+});
+
 test('a held call answers its pending approval instead of throwing', async () => {
   nextResponse = { status: 202, body: { status: 'pending_approval', execution_id: 'e1', runs_on_approval: true } };
   expect(await callOperation<Record<string, unknown>>('secrets.set', { workspaceId: 'w1', body: { name: 'K', value: 'v' } })).toEqual({
