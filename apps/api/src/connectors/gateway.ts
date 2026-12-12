@@ -1506,6 +1506,14 @@ async function enforceCallPolicies(
     };
   }
   if (decision.action === 'require_approval') {
+    // The Kortix connector carries JSON only. Dictation's multipart clip is
+    // never stored, so holding its parameters cannot produce a runnable call.
+    if (isKortix && input.actionPath === 'dictation.transcribe') {
+      const reason = 'approval_replay_unsupported';
+      const message = 'Dictation cannot run after approval: the recording is not stored for replay. A person can transcribe it directly, or allow the operation before sending a new clip.';
+      await audit(deps, input, connector, 'denied', action.risk, { reason }, requestDigest);
+      return { status: 'denied', reason, message };
+    }
     // SESSION-WIDE GRANTS ARE NO LONGER HONOURED.
     //
     // "Allow for this session" / "Allow everything" used to let one click

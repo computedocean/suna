@@ -1,5 +1,5 @@
 import { afterAll, expect, spyOn } from 'bun:test';
-import { gatewayRequestLogs, sessionLifecycleCommands, usageEvents } from '@kortix/db';
+import { connectorHeldCalls, gatewayRequestLogs, sessionLifecycleCommands, usageEvents } from '@kortix/db';
 import { eq } from 'drizzle-orm';
 import { config } from '../config';
 import { db } from '../shared/db';
@@ -44,24 +44,22 @@ registerAuthorizationMatrix('product-dictation', {
     const form = new FormData();
     form.set('audio', new File([wav], 'synthetic.wav', { type: 'audio/wav' }));
     form.set('surface', 'other');
+    expect((await cell.request(operation, { rawBody: form, credential: '' })).status).toBe(401);
     const response = await cell.request(operation, { rawBody: form });
-    let resumed = false;
     let succeeded = false;
     if (cell.sessionCaller && cell.policy === 'deny') {
       expect(response.status).toBe(403);
       expect(await response.json()).toMatchObject({ code: 'policy_block', operation });
     } else if (cell.sessionCaller && cell.policy.startsWith('ask')) {
-      const id = await cell.approvalId(response, operation);
-      expect(await state()).toEqual(before);
-      expect((await cell.resolve(id, cell.decision)).status).toBe(cell.role === 'none' ? 403 : 200);
-      if (cell.role !== 'none') {
-        await cell.runHeldCall(id);
-        resumed = true;
-        // The current JSON connector replay cannot carry the clip. This is explicitly not
-        // successful multipart replay coverage: its real, invalid-request failure is pinned.
-        expect(await cell.held(id)).toMatchObject(cell.decision === 'deny' ? { state: 'cancelled' }
-          : { state: 'error', outcome: { message: expect.stringContaining('answered HTTP 400') } });
-      }
+      expect(response.status).toBe(403);
+      expect(await response.json()).toMatchObject({ code: 'approval_replay_unsupported', operation });
+      const connector = await cell.request('connectors.call', { body: {
+        connector: 'kortix', action: operation, args: { workspaceId: cell.projectId },
+      } });
+      expect(connector.status).toBe(403);
+      expect(await connector.json()).toMatchObject(cell.caller === 'my-kortix' && cell.role === 'none'
+        ? { code: 'workspace_access_denied' }
+        : { reason: 'approval_replay_unsupported' });
     } else if (cell.role !== 'none' || cell.caller === 'service-account') {
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual({ text: transcript, seconds: 30, credits: 0.5 });
@@ -90,9 +88,7 @@ registerAuthorizationMatrix('product-dictation', {
       expect(after.settlement).toEqual(before.settlement);
       expect(after.network).toBe(before.network);
     }
-    if (resumed) {
-      expect(after.lifecycle).toHaveLength(1);
-      expect(after.lifecycle[0]).toMatchObject({ commandType: 'continue_session', sessionId: cell.sessionId, status: 'queued', attempts: 0 });
-    } else expect(after.lifecycle).toEqual(before.lifecycle);
+    expect(after.lifecycle).toEqual(before.lifecycle);
+    expect(await db.select().from(connectorHeldCalls).where(eq(connectorHeldCalls.projectId, cell.projectId))).toEqual([]);
   },
 });
