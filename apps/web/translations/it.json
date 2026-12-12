@@ -26401,6 +26401,8 @@
       "fill": "Riempimento",
       "size": "Dimensione",
       "interact": "Interagisci",
+      "playing": "{name} in esecuzione",
+      "stopPlaying": "Interrompi",
       "openBoard": "Apri in una nuova scheda",
       "duplicate": "Duplica",
       "more": "Disponi",

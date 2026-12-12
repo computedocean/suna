@@ -95,6 +95,7 @@ export function BoardDesigner({
   writeFiles,
   onExit,
   camera,
+  finishRef,
 }: {
   file: string;
   /** The board's name, for the pill. */
@@ -106,6 +107,8 @@ export function BoardDesigner({
   onExit: () => void;
   /** The canvas camera: the toolbar follows the selection when it moves. */
   camera: { x: number; y: number; z: number };
+  /** Set to this editor's Done, so the canvas can close it the same way (a click outside the board). */
+  finishRef?: { current: (() => void) | null };
 }) {
   const t = useTranslations('artifacts.canvas.design');
   const channel = useMemo(() => `kx-${Math.random().toString(36).slice(2)}`, []);
@@ -454,6 +457,18 @@ export function BoardDesigner({
     // A page that never answers (it failed to load) still closes.
     setTimeout(close, 400);
   }
+
+  // The canvas closes this editor through Done's path (a click outside the board).
+  const finishNow = useRef(finish);
+  finishNow.current = finish;
+  useEffect(() => {
+    if (!finishRef) return;
+    const close = () => finishNow.current();
+    finishRef.current = close;
+    return () => {
+      if (finishRef.current === close) finishRef.current = null;
+    };
+  }, [finishRef]);
 
   const name = title || file.replace(/\.html$/, '');
   const portal = host && srcdoc !== null

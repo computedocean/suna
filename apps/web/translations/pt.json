@@ -26401,6 +26401,8 @@
       "fill": "Preenchimento",
       "size": "Tamanho",
       "interact": "Interagir",
+      "playing": "Reproduzindo {name}",
+      "stopPlaying": "Parar",
       "openBoard": "Abrir em nova aba",
       "duplicate": "Duplicar",
       "more": "Organizar",

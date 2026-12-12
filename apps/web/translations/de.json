@@ -26401,6 +26401,8 @@
       "fill": "Füllung",
       "size": "Größe",
       "interact": "Bedienen",
+      "playing": "{name} läuft",
+      "stopPlaying": "Stopp",
       "openBoard": "In neuem Tab öffnen",
       "duplicate": "Duplizieren",
       "more": "Anordnen",

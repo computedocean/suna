@@ -155,6 +155,8 @@ export function CanvasStage({
   const [live, setLive] = useState<string | null>(null);
   /** The board whose HTML is open in the design editor. */
   const [designing, setDesigning] = useState<string | null>(null);
+  /** Closes the board editor as Done does: the words being typed are committed and saved first. */
+  const finishDesign = useRef<(() => void) | null>(null);
   const [designHost, setDesignHost] = useState<HTMLDivElement | null>(null);
   const [preview, setPreview] = useState<CanvasDoc | null>(null);
   const [gestureView, setGestureView] = useState<Gesture | null>(null);
@@ -269,6 +271,13 @@ export function CanvasStage({
     if ((e.target as HTMLElement).closest('.cv-ui, textarea')) return;
     const boardLive = (e.target as HTMLElement).closest('.cv-board[data-live]');
     if (boardLive) return;
+    // A click on the canvas outside the board being edited closes the editor (and does only that).
+    if (designing) {
+      e.preventDefault();
+      if (finishDesign.current) finishDesign.current();
+      else setDesigning(null);
+      return;
+    }
     // The canvas keeps focus where the editor puts it (a new note's text), not on itself.
     e.preventDefault();
     if (live) setLive(null);
@@ -771,6 +780,18 @@ export function CanvasStage({
         onPage={(id) => { setPage(id); setSelection([]); }}
         onOps={(ops) => { const made = run(ops); const added = ops.find((o) => o.op === 'page.add'); if (made && added) setPage(made[made.length - 1]!); }}
       />
+      {/* While a board plays, its clicks are its own: this says so, and is the way out (Escape cannot reach in). */}
+      {live && view.boards[live] ? (
+        <div
+          className="cv-ui absolute top-3 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full bg-[#1d1d1b] py-1 pr-1 pl-3.5 text-[13px] text-white shadow-lg"
+          role="status"
+        >
+          <span className="max-w-64 truncate">{t('playing', { name: view.boards[live]!.title || live.replace(/\.html$/i, '') })}</span>
+          <button type="button" onClick={() => setLive(null)} className="rounded-full bg-white px-3 py-1 font-medium text-[#1d1d1b] hover:bg-white/90">
+            {t('stopPlaying')}
+          </button>
+        </div>
+      ) : null}
       {designing ? (
         <BoardDesigner
           key={designing}
@@ -781,6 +802,7 @@ export function CanvasStage({
           fileUrl={fileUrl}
           writeFiles={writeFiles}
           onExit={() => setDesigning(null)}
+          finishRef={finishDesign}
         />
       ) : null}
       {selection.length && !gestureView && !preview && !editing && !designing ? (

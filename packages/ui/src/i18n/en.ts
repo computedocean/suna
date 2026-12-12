@@ -9675,6 +9675,8 @@ const catalog = {
       "fill": "Fill",
       "size": "Size",
       "interact": "Interact",
+      "playing": "Playing {name}",
+      "stopPlaying": "Stop",
       "openBoard": "Open in a new tab",
       "duplicate": "Duplicate",
       "more": "Arrange",

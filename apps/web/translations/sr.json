@@ -26401,6 +26401,8 @@
       "fill": "Ispuna",
       "size": "Veličina",
       "interact": "Koristi",
+      "playing": "Pokrenuto: {name}",
+      "stopPlaying": "Zaustavi",
       "openBoard": "Otvori u novoj kartici",
       "duplicate": "Dupliraj",
       "more": "Rasporedi",

@@ -26401,6 +26401,8 @@
       "fill": "塗り",
       "size": "サイズ",
       "interact": "操作する",
+      "playing": "{name} を操作中",
+      "stopPlaying": "停止",
       "openBoard": "新しいタブで開く",
       "duplicate": "複製",
       "more": "配置",

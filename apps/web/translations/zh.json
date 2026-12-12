@@ -26401,6 +26401,8 @@
       "fill": "填充",
       "size": "大小",
       "interact": "交互",
+      "playing": "正在运行 {name}",
+      "stopPlaying": "停止",
       "openBoard": "在新标签页中打开",
       "duplicate": "复制",
       "more": "排列",

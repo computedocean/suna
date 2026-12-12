@@ -26401,6 +26401,8 @@
       "fill": "Relleno",
       "size": "Tamaño",
       "interact": "Interactuar",
+      "playing": "Reproduciendo {name}",
+      "stopPlaying": "Detener",
       "openBoard": "Abrir en una pestaña nueva",
       "duplicate": "Duplicar",
       "more": "Organizar",

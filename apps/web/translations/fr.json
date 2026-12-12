@@ -26401,6 +26401,8 @@
       "fill": "Remplissage",
       "size": "Taille",
       "interact": "Interagir",
+      "playing": "{name} en lecture",
+      "stopPlaying": "Arrêter",
       "openBoard": "Ouvrir dans un nouvel onglet",
       "duplicate": "Dupliquer",
       "more": "Organiser",
