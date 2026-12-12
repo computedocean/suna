@@ -150,6 +150,9 @@ interface RequestOptions {
   params?: Record<string, string>;
   query?: Record<string, unknown>;
   body?: unknown;
+  /** Explicit non-JSON input for a route whose registry declares no JSON body. */
+  rawBody?: BodyInit;
+  headers?: HeadersInit;
   credential?: string;
 }
 
@@ -166,8 +169,12 @@ function cellFor(caller: Caller, role: Role, policy: Policy, seeded: Awaited<Ret
       if (!op) throw new Error(`Unknown authorization operation ${id}`);
       const workspace = op.parameters.some(p => p.in === 'path' && p.name === 'workspaceId') ? { workspaceId: projectId } : {};
       const req = operationRequest(op, { ...workspace, ...input.params, ...input.query, ...(input.body === undefined ? {} : { body: input.body }) });
+      if (input.rawBody !== undefined && (op.body !== null || input.body !== undefined)) {
+        throw new Error(`${id} must use its declared JSON body`);
+      }
+      new Headers(input.headers).forEach((value, name) => req.headers.set(name, value));
       req.headers.set('authorization', `Bearer ${input.credential ?? token}`);
-      return app.request(req);
+      return app.request(input.rawBody === undefined ? req : new Request(req, { body: input.rawBody }));
     },
   };
 }
