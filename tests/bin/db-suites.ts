@@ -22,6 +22,7 @@ import {
   migrationTemplateHash,
   parseJunitCounts,
   selectDbSuites,
+  selectDbSuiteShard,
   suiteDatabaseName,
   suiteDatabaseOwnerPid,
   suiteEnvironment,
@@ -342,7 +343,7 @@ async function main(): Promise<number> {
   const startedAt = performance.now();
   const { filters, workers } = dbSuiteArgs(process.argv.slice(2));
   const discovered = discoverDbSuites(root);
-  const suites = selectDbSuites(discovered, filters);
+  const suites = selectDbSuiteShard(selectDbSuites(discovered, filters), process.env.KORTIX_DB_SUITE_SHARD);
 
   const topology = resolveLocalTopology(root);
   const supabase = await ensureLocalSupabase(topology, { autoStart: false });

@@ -9,6 +9,7 @@ import {
   migrationTemplateHash,
   parseJunitCounts,
   selectDbSuites,
+  selectDbSuiteShard,
   suiteDatabaseName,
   suiteDatabaseOwnerPid,
   suiteEnvironment,
@@ -112,6 +113,16 @@ describe('db-suites selection', () => {
       'no DB suite matches typo',
     );
   });
+});
+
+test('partitions discovered files into balanced, nonoverlapping shards without losing any', () => {
+  const files = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map(path => ({ file: path, cwd: 'apps/api', path }));
+  const selected = ['1/3', '2/3', '3/3'].map(shard => selectDbSuiteShard(files, shard));
+  expect(selected.map(group => group.map(row => row.file))).toEqual([['a', 'd', 'g'], ['b', 'e'], ['c', 'f']]);
+  expect(selectDbSuiteShard(files, undefined)).toEqual(files);
+  expect(() => selectDbSuiteShard(files, '0/3')).toThrow('Invalid DB suite shard');
+  expect(() => selectDbSuiteShard(files, '1/8')).toThrow('Invalid DB suite shard');
+  expect(() => selectDbSuiteShard(files, '2/1')).toThrow('Invalid DB suite shard');
 });
 
 describe('db-suites databases', () => {

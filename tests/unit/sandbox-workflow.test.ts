@@ -276,6 +276,13 @@ describe('native test-lane workflow', () => {
     const fixture = testWorkflow.slice(testWorkflow.indexOf('\n  authorization-fixture:'), testWorkflow.indexOf('\n  trunk-report:'));
     expect(fixture).toContain("if: github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.action != 'labeled' && !github.event.pull_request.draft");
     expect(fixture).toContain('run: pnpm test -- --db-only integration-authorization-http-matrix');
+    expect(fixture).toContain('shard: [1, 2, 3, 4]');
+    expect(fixture).toContain('KORTIX_DB_SUITE_SHARD: ${{ matrix.shard }}/4');
+    expect(fixture).toContain('KORTIX_DB_SUITE_WORKERS: 2');
+    expect(fixture).toContain('name: authorization-http-matrix-${{ matrix.shard }}');
+    expect(fixture).toContain('needs: authorization-fixture');
+    expect(fixture).toContain('name: Authorization HTTP fixture');
+    expect(fixture).toContain('run: bun tests/bin/authorization-http-artifact.ts');
     expect(fixture).toMatch(/^    timeout-minutes: 40$/m);
     expect(fixture).toContain('persist-credentials: false');
     expect(fixture).not.toContain('secrets.');

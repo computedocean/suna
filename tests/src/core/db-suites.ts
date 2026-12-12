@@ -135,6 +135,18 @@ export function selectDbSuites(suites: DbSuite[], filters: string[]): DbSuite[] 
   return suites.filter((suite) => filters.some((filter) => suite.file.includes(filter)));
 }
 
+/** Discovery sorts by file, so round-robin assigns new files without a CI allowlist. */
+export function selectDbSuiteShard(suites: DbSuite[], shard: string | undefined): DbSuite[] {
+  if (shard === undefined) return suites;
+  const match = /^(\d+)\/(\d+)$/.exec(shard);
+  const index = Number(match?.[1]);
+  const total = Number(match?.[2]);
+  if (!match || index < 1 || index > total || total > suites.length) {
+    throw new Error(`Invalid DB suite shard ${JSON.stringify(shard)} for ${suites.length} suites`);
+  }
+  return suites.filter((_, offset) => offset % total === index - 1);
+}
+
 /**
  * Monday 00:00 UTC of `now`'s week, as an ISO date: the template's calendar key.
  */
