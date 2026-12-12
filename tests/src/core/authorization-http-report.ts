@@ -22,9 +22,9 @@ interface Shard {
 }
 
 /** Combine only shards from a single run, never from a previous workspace tree. */
-export function authorizationHttpReport(shards: Shard[]) {
+export function authorizationHttpReport(shards: Shard[], missingSuites: string[] = []) {
   const inventory = [...(shards[0]?.inventory ?? [])].sort((a, b) => a.id.localeCompare(b.id));
-  if (!inventory.length) throw new Error('Authorization HTTP registry is empty');
+  if (!inventory.length && (shards.length > 0 || !missingSuites.length)) throw new Error('Authorization HTTP registry is empty');
   const inventoryKey = JSON.stringify(inventory);
   const registered = new Map(inventory.map(row => [row.id, row]));
   if (registered.size !== inventory.length) throw new Error('Duplicate registry operation');
@@ -66,5 +66,5 @@ export function authorizationHttpReport(shards: Shard[]) {
     if (!rows.length) uncovered.push(id);
     families.set(family, tally);
   }
-  return { cases, inventory, families: Object.fromEntries(families), uncovered };
+  return { cases, inventory, families: Object.fromEntries(families), uncovered, missingSuites };
 }

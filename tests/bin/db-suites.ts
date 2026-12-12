@@ -369,6 +369,7 @@ async function main(): Promise<number> {
   const reportDir = await mkdtemp(join(tmpdir(), 'kortix-db-suites-'));
   log(`running ${suites.length} suites, ${workers} at a time`);
   let results: SuiteResult[];
+  const missingReports: string[] = [];
   try {
     const runs = suites.map((suite, index) => ({
       suite, index,
@@ -382,12 +383,20 @@ async function main(): Promise<number> {
         localAuth: authorizationBrowserSuite(suite.file) ? localAuth : undefined,
       }),
     );
-    const paths = runs.flatMap(run => run.authorizationReport ? [run.authorizationReport] : []);
-    if (paths.length) {
+    const shards = [];
+    for (const { suite, authorizationReport } of runs) {
+      if (!authorizationReport) continue;
+      const body = await readFile(authorizationReport, 'utf8').catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT') throw error;
+        return null;
+      });
+      if (body === null) missingReports.push(suite.file);
+      else shards.push(JSON.parse(body));
+    }
+    if (shards.length || missingReports.length) {
       const output = join(root, 'tests/test-results');
       await mkdir(output, { recursive: true });
-      const shards = await Promise.all(paths.map(async path => JSON.parse(await readFile(path, 'utf8'))));
-      await writeFile(join(output, 'authorization-http-matrix.json'), JSON.stringify(authorizationHttpReport(shards), null, 2));
+      await writeFile(join(output, 'authorization-http-matrix.json'), JSON.stringify(authorizationHttpReport(shards, missingReports), null, 2));
     }
   } finally {
     await rm(reportDir, { recursive: true, force: true });
@@ -398,10 +407,12 @@ async function main(): Promise<number> {
   const slowest = [...results].sort((a, b) => b.durationMs - a.durationMs).slice(0, 5);
   log(`slowest: ${slowest.map((r) => `${r.suite.file} ${seconds(r.durationMs)}`).join(', ')}`);
   for (const result of failed) log(`FAILED ${result.suite.file}: ${result.reason}`);
+  for (const file of missingReports) log(`MISSING authorization report: ${file}`);
+  const valid = failed.length === 0 && missingReports.length === 0;
   log(
-    `${failed.length === 0 ? 'PASS' : 'FAIL'} ${results.length - failed.length}/${results.length} suites, ${tests} tests, ${seconds(performance.now() - startedAt)}`,
+    `${valid ? 'PASS' : 'FAIL'} ${results.length - failed.length}/${results.length} suites, ${tests} tests, ${seconds(performance.now() - startedAt)}`,
   );
-  return failed.length === 0 ? 0 : 1;
+  return valid ? 0 : 1;
 }
 
 process.exitCode = await main();

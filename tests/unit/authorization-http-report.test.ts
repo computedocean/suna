@@ -29,6 +29,20 @@ test('aggregates only complete, successful operations across family shards', () 
   expect(report.uncovered).toEqual(['a.list']);
 });
 
+test('preserves verified cases while identifying a missing report from the same run', () => {
+  const report = authorizationHttpReport([{ inventory, cases: cases('a.get') }], ['integration-missing.test.ts']);
+  expect(report.cases).toHaveLength(96);
+  expect(report.uncovered).toEqual(['a.list', 'b.get', 'b.list']);
+  expect(report.missingSuites).toEqual(['integration-missing.test.ts']);
+});
+
+test('marks an all-missing run without inventing inventory or passing cases', () => {
+  expect(authorizationHttpReport([], ['integration-timed-out.test.ts'])).toEqual({
+    cases: [], inventory: [], families: {}, uncovered: [], missingSuites: ['integration-timed-out.test.ts'],
+  });
+  expect(() => authorizationHttpReport([])).toThrow('Authorization HTTP registry is empty');
+});
+
 test('rejects duplicate verdicts and overlapping shard ownership rather than inflating coverage', () => {
   const full = cases('a.get');
   expect(() => authorizationHttpReport([{ inventory, cases: [...full.slice(1), full[1]] }])).toThrow('Duplicate authorization verdict');
