@@ -322,6 +322,18 @@ describe('normalizeGraphql', () => {
 });
 
 describe('normalizeMcp', () => {
+  test('keeps registered Kortix operation IDs exact in dotted catalogs', () => {
+    const names = ['sessions.chatMessages.create', 'sessions.chatMessages.list', 'session_groups.memory.update'];
+    const actions = normalizeMcp(names.map(name => ({ name })), { dotted: true });
+    expect(actions.map(action => action.path)).toEqual(names);
+    expect(actions.map(action => action.binding)).toEqual(names.map(tool => ({ kind: 'mcp', tool })));
+  });
+
+  test('other MCP catalogs keep lowercase, single-segment paths', () => {
+    expect(normalizeMcp([{ name: 'sessions.chatMessages.list' }, { name: 'Do-Thing' }])
+      .map(action => action.path)).toEqual(['sessions_chatmessages_list', 'do_thing']);
+  });
+
   test('honors readOnlyHint / destructiveHint, default write', () => {
     const actions = normalizeMcp([
       { name: 'search', annotations: { readOnlyHint: true } },
