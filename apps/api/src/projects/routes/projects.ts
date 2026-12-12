@@ -10,6 +10,7 @@ import { actorOf } from '../../iam/actor';
 import { setContextField } from '../../lib/request-context';
 import { analyticsSource } from '../../middleware/analytics-source';
 import { supabaseAuth } from '../../middleware/auth';
+import { limitEventEmitBody } from './events';
 import { auth, errors, json, lenientBody } from '../../openapi';
 import { db } from '../../shared/db';
 import { kickProjectTemplatePrebuilds } from '../../snapshots/builder';
@@ -200,6 +201,7 @@ async function listAccountProjects(c: Context, scope: AccountScope) {
 }
 
 export function registerProjectsRoutes(): void {
+  projectsApp.use('/*', limitEventEmitBody);
   projectsApp.use('/*', supabaseAuth);
 
   projectsApp.openapi(

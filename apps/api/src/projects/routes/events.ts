@@ -11,7 +11,7 @@
  * Emitting takes `project.trigger.fire`: an event can fire every trigger that
  * names its type. An agent session's credential reads and emits as itself.
  */
-import type { Context } from 'hono';
+import type { Context, MiddlewareHandler } from 'hono';
 import { workspaceEventCatalog } from '../events/catalog';
 import { createRoute, z } from '@hono/zod-openapi';
 import type { AppEnv } from '../../types';
@@ -20,6 +20,7 @@ import { isProjectSessionPrincipal } from '../../iam/agent-scope';
 import { callerKortixSessionId } from '../../middleware/caller-session';
 import { auth, errors, json, lenientBody } from '../../openapi';
 import { readJsonObject } from '../../shared/http-body';
+import { requestOperation } from '../../shared/operation-registry';
 import { bodyLimit } from 'hono/body-limit';
 import { EVENT_DATA_MAX_BYTES, EVENT_EMIT_MAX_BATCH } from '../../events/envelope';
 import { isUuid } from '../../shared/validate';
@@ -125,6 +126,10 @@ const EMIT_BODY_LIMIT = bodyLimit({
   maxSize: EMIT_BODY_MAX_BYTES,
   onError: (c) => c.json({ error: `the request body is over ${Math.floor(EMIT_BODY_MAX_BYTES / 1024 / 1024)} MiB`, code: 'payload_too_large' }, 413),
 });
+
+/** Run before auth: boundary and conditional policy evaluation can consume the JSON stream. */
+export const limitEventEmitBody: MiddlewareHandler<AppEnv> = (c, next) =>
+  requestOperation(c)?.operation.id === 'events.emit' ? EMIT_BODY_LIMIT(c, next) : next();
 
 /** Who reads: the person, and the session credential they call with. */
 function readerOf(c: Context<AppEnv>, loaded: Loaded): EventReader {
@@ -275,8 +280,6 @@ function tailResponse(c: Context<AppEnv>, reader: EventReader, query: EventQuery
 }
 
 export function registerEventsRoutes(): void {
-  // Before the route's body validation reads the body (POST only: a list or a tail has none).
-  projectsApp.on('POST', '/:workspaceId/events', EMIT_BODY_LIMIT);
   projectsApp.openapi(
     createRoute({
       method: 'get',
