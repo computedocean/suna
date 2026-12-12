@@ -1,6 +1,7 @@
 import { asLegacyWorkspaceRoute, renameWorkspaceRouteParams } from '@kortix/shared/workspace-routes';
 import type { UiTranslator } from '@/i18n/translator';
 import {
+  AUDIT_ROUTE_LABELS,
   auditFamilyDetail,
   auditLabelForAction,
   auditLabelForRoute,
@@ -73,7 +74,14 @@ interface RouteMatcher {
   specificity: number;
 }
 
-const HTTP_ROUTE_MATCHERS: RouteMatcher[] = AUDIT_HTTP_ROUTES.map((signature) => {
+// The manifest is the cloud route table; the catalog also names the routes
+// only some deployments mount (the self-hosted /v1/setup/* router).
+const HTTP_ROUTE_MATCHERS: RouteMatcher[] = [
+  ...new Set([
+    ...AUDIT_HTTP_ROUTES,
+    ...Object.keys(AUDIT_ROUTE_LABELS).filter((key) => !key.startsWith('ENTRY ')),
+  ]),
+].map((signature) => {
   const separator = signature.indexOf(' ');
   const method = signature.slice(0, separator);
   const path = signature.slice(separator + 1);

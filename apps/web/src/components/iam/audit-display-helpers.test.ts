@@ -2,6 +2,7 @@ import { testUiTranslator } from '@/i18n/test-translator';
 import { createTranslator } from 'next-intl';
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
+import { AUDIT_ROUTE_LABELS } from '@kortix/shared/audit-labels';
 import deMessages from '../../../translations/de.json';
 import {
   AUDIT_HTTP_ROUTES,
@@ -47,6 +48,25 @@ describe('audit HTTP route registry', () => {
         /^(GET|POST|PUT|PATCH|DELETE|OPTIONS) \/?/,
       );
     }
+  });
+
+  // The manifest is the cloud route table; the catalog also labels routes only
+  // some deployments mount, such as the self-hosted /v1/setup/* router.
+  test('maps every route the audit catalog labels', () => {
+    for (const key of Object.keys(AUDIT_ROUTE_LABELS).filter((k) => !k.startsWith('ENTRY '))) {
+      const [method, path] = key.split(' ');
+      const display = describeAuditAction(`${method} ${materializeRoute(path)}`, testUiTranslator);
+      expect(display.mapped, key).toBe(true);
+      expect(display.route, key).toBe(path);
+    }
+    expect(describeAuditAction('GET /v1/setup/health', testUiTranslator)).toMatchObject({
+      title: 'Checked instance service health',
+      mapped: true,
+      route: '/v1/setup/health',
+    });
+    expect(describeAuditAction('POST /v1/setup/bootstrap-owner', testUiTranslator).title).toBe(
+      'Created instance owner account',
+    );
   });
 
   test('uses specific labels for common audit routes', () => {

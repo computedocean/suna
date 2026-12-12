@@ -70,6 +70,25 @@ describe('route lookup', () => {
     });
     expect(auditLabelForRoute('POST', '/v1/billing/trial')?.action).toBe('billing.trial.start');
   });
+  test('avatar, canvas, and stored chat routes have distinct readable actions', () => {
+    const routes = [
+      ['PUT', '/auth/avatar', 'auth.avatar.upload', 'Uploaded profile picture'],
+      ['DELETE', '/auth/avatar', 'auth.avatar.delete', 'Removed profile picture'],
+      ['GET', '/projects/:workspaceId/artifacts/:artifactId/canvas', 'project.artifact.canvas.read', 'Read artifact canvas'],
+      ['POST', '/projects/:workspaceId/artifacts/:artifactId/canvas', 'project.artifact.canvas.update', 'Updated artifact canvas'],
+      ['GET', '/projects/:workspaceId/bots/:botId/messages', 'bot.message.list', 'Listed agent chat messages'],
+      ['GET', '/projects/:workspaceId/sessions/:sessionId/chat-messages', 'bot.session_message.list', 'Read agent chat from session'],
+      ['POST', '/projects/:workspaceId/sessions/:sessionId/chat-messages', 'bot.session_message.create', 'Posted to agent chat'],
+    ];
+    for (const [method, suffix, action, title] of routes) {
+      const route = `/v1${suffix}`;
+      expect(auditLabelForRoute(method, route)).toEqual({ action, title });
+      expect(auditLabelForAction(action)).toEqual({ action, title });
+      expect(auditRouteForAction(action)).toEqual({ method, route });
+      expect(auditLabelForHttpAction(`${method} ${route.replace('/projects/', '/workspaces/')}`)).toEqual({ action, title });
+    }
+  });
+
   test('a workspace route links its emitted event across canonical and legacy templates', () => {
     for (const route of [
       '/v1/accounts/:workspaceId/iam/assignments',
